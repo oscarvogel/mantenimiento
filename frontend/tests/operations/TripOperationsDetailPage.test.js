@@ -1453,6 +1453,11 @@ describe('cargas del viaje y mapa de secciones', () => {
     expect(wrapper.find('#viaje-tramos').exists()).toBe(true)
     expect(wrapper.find('#viaje-liquidacion').exists()).toBe(true)
     expect(wrapper.find('#viaje-cierre').exists()).toBe(true)
+    // El salto tiene que dejar libre el encabezado y el mapa: si no, el
+    // título del bloque queda tapado.
+    expect(wrapper.attributes('style')).toContain('--trip-scroll-offset')
+    expect(wrapper.get('#viaje-tramos').classes()).toContain('scroll-mt-[calc(var(--trip-scroll-offset))]')
+    expect(wrapper.get('#viaje-liquidacion').classes()).toContain('scroll-mt-[calc(var(--trip-scroll-offset))]')
     wrapper.unmount()
   })
 

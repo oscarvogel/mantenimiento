@@ -835,12 +835,23 @@ const jumpTo = (id) => {
 // La barra del mapa se pega debajo del encabezado de la aplicación: su alto
 // cambia con el ancho de la pantalla, así que se mide en vez de estimarlo.
 const headerOffset = ref('4.5rem')
+// Al saltar a un bloque hay que dejar libre el encabezado y la barra del mapa:
+// si no, el título del bloque queda tapado.
+const scrollOffset = ref('7.5rem')
+const sectionNavEl = ref(null)
 let headerResizeObserver = null
 const measureHeader = () => {
   const header = document.querySelector('.ui-vt-header')
-  if (!header) return
-  const height = header.getBoundingClientRect().height
-  if (height > 0) headerOffset.value = `${Math.round(height)}px`
+  if (header) {
+    const height = header.getBoundingClientRect().height
+    if (height > 0) headerOffset.value = `${Math.round(height)}px`
+  }
+  const nav = sectionNavEl.value
+  if (nav) {
+    const navHeight = nav.getBoundingClientRect().height
+    const headerHeight = header?.getBoundingClientRect().height ?? 0
+    if (navHeight > 0) scrollOffset.value = `${Math.round(headerHeight + navHeight + 12)}px`
+  }
 }
 onMounted(() => {
   measureHeader()
@@ -849,6 +860,7 @@ onMounted(() => {
     headerResizeObserver = new ResizeObserver(measureHeader)
     const header = document.querySelector('.ui-vt-header')
     if (header) headerResizeObserver.observe(header)
+    if (sectionNavEl.value) headerResizeObserver.observe(sectionNavEl.value)
   }
 })
 onBeforeUnmount(() => {
@@ -923,7 +935,7 @@ const facts = computed(() => {
 </script>
 
 <template>
-  <div>
+  <div :style="{ '--trip-scroll-offset': scrollOffset }">
     <PageHeading eyebrow="Viajes · Operativo" :title="`Viaje #${trip.numero}`" description="Seguimiento del recorrido, equipo, choferes, combustible, gastos y caja. Los movimientos de caja del chofer no son costo del viaje." :back="{ href: data.backUrl ?? '/viajes/operativos', label: 'Volver a viajes operativos' }">
       <template #actions>
         <div class="flex flex-wrap items-center gap-2 sm:justify-end" data-testid="trip-header-actions">
@@ -972,13 +984,13 @@ const facts = computed(() => {
 
     <!-- Mapa de la pantalla: el viaje es largo y el operador tiene que llegar
          a la parte que necesita (tramos, liquidación, cierre) sin recorrer todo. -->
-    <nav aria-label="Secciones del viaje" class="sticky z-10 mb-5 bg-surface-subtle py-2" :style="{ top: headerOffset }" data-testid="trip-section-nav">
+    <nav ref="sectionNavEl" aria-label="Secciones del viaje" class="sticky z-10 mb-5 bg-surface-subtle py-2" :style="{ top: headerOffset }" data-testid="trip-section-nav">
       <div class="flex gap-2 overflow-x-auto">
         <button v-for="section in sectionNav" :key="section.id" type="button" class="ui-interactive shrink-0 rounded-pill bg-surface-raised px-3.5 py-2 text-sm font-semibold text-ink-muted shadow-card hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-focus" :data-testid="`trip-nav-${section.id}`" @click="jumpTo(section.id)">{{ section.label }}</button>
       </div>
     </nav>
 
-    <PanelCard id="viaje-cargas" title="Cargas del viaje" class="mb-5">
+    <PanelCard id="viaje-cargas" title="Cargas del viaje" class="mb-5 scroll-mt-[calc(var(--trip-scroll-offset))]">
       <template #header-actions>
         <span class="text-xs font-semibold text-ink-muted">Lo que ya cargaste</span>
       </template>
@@ -1054,7 +1066,7 @@ const facts = computed(() => {
       <p v-if="financialNote" class="mt-3 rounded-lg border border-info/30 bg-info-subtle px-3 py-2 text-sm text-info-strong">{{ financialNote }}</p>
     </section>
 
-    <PanelCard id="viaje-tramos" title="Tramos" :count="legs.length" class="mb-5" allow-overflow>
+    <PanelCard id="viaje-tramos" title="Tramos" :count="legs.length" class="mb-5 scroll-mt-[calc(var(--trip-scroll-offset))]" allow-overflow>
       <template #header-actions>
         <span class="rounded-pill bg-surface-muted px-2.5 py-1 text-xs font-bold text-ink-muted">Recorrido</span>
       </template>
@@ -1168,7 +1180,7 @@ const facts = computed(() => {
       </article>
     </section>
 
-    <PanelCard id="viaje-liquidacion" title="Liquidación del chofer" class="mb-5" allow-overflow>
+    <PanelCard id="viaje-liquidacion" title="Liquidación del chofer" class="mb-5 scroll-mt-[calc(var(--trip-scroll-offset))]" allow-overflow>
       <template #header-actions>
         <span class="rounded-pill bg-surface-muted px-2.5 py-1 text-xs font-bold text-ink-muted">Chofer</span>
       </template>
@@ -1298,7 +1310,7 @@ const facts = computed(() => {
         </ul>
       </PanelCard>
 
-      <PanelCard id="viaje-cierre" :title="canClose ? 'Cierre del viaje' : 'Acciones del viaje'" v-if="data.canStart || canClose">
+      <PanelCard id="viaje-cierre" :title="canClose ? 'Cierre del viaje' : 'Acciones del viaje'" class="scroll-mt-[calc(var(--trip-scroll-offset))]" v-if="data.canStart || canClose">
         <form v-if="data.canStart" method="post" :action="`${data.links?.detail ?? ''}/iniciar`" class="mb-5 rounded-2xl bg-surface-subtle p-4">
           <input type="hidden" :name="csrf.name" :value="csrf.hash" />
           <h3 class="flex items-center gap-2 text-sm font-bold text-ink"><CheckCircleIcon class="size-4 text-success" aria-hidden="true" />Registrar salida real</h3>
@@ -1357,7 +1369,7 @@ const facts = computed(() => {
       </PanelCard>
     </div>
 
-    <div id="viaje-cargas-detalle" class="space-y-5">
+    <div id="viaje-cargas-detalle" class="space-y-5 scroll-mt-[calc(var(--trip-scroll-offset))]">
       <PanelCard title="Combustible" :count="fuel.length">
         <p v-if="!canRegisterCosts" class="mb-4 rounded-lg bg-surface p-3 text-sm text-ink-muted">El viaje está cancelado o finalizado; sus costos quedan de solo lectura<template v-if="fuelWithoutPrice > 0 && canCompleteFuelPrices">, salvo el precio del combustible que falta</template>.</p>
         <div v-if="fuelWithoutPrice > 0" class="mb-4 flex flex-col gap-2 rounded-lg border border-warning/30 bg-warning-subtle px-3 py-2 text-sm text-warning-strong sm:flex-row sm:items-center sm:justify-between" data-fuel-pending-banner>
