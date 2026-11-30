@@ -253,7 +253,7 @@ const methodLabel = (item) => {
     </PanelCard>
 
     <PanelCard title="Buscar y filtrar" class="mb-6">
-      <form method="get" :action="data.routes.index" class="grid gap-3 lg:grid-cols-[minmax(15rem,1fr)_11rem_11rem_13rem_13rem_auto] lg:items-end">
+      <form method="get" :action="data.routes.index" class="grid grid-cols-1 items-end gap-3 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-[minmax(15rem,1fr)_11rem_11rem_13rem_13rem_auto]">
         <FormField label="Equipo, patente, chasis o chofer" for-id="reading-control-search">
           <div class="relative">
             <MagnifyingGlassIcon class="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-ink-muted" aria-hidden="true" />
