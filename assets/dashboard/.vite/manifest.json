@@ -1,6 +1,6 @@
 {
-  "_admin-CdiJGqqt.js": {
-    "file": "assets/admin-CdiJGqqt.js",
+  "_admin-DiZH88Lz.js": {
+    "file": "assets/admin-DiZH88Lz.js",
     "name": "admin",
     "imports": [
       "_vendor-CYfzuk1k.js"
@@ -21,11 +21,11 @@
     "file": "assets/chatbot-p1890OXW.css",
     "src": "_chatbot-p1890OXW.css"
   },
-  "_reports-Blw18P4L.js": {
-    "file": "assets/reports-Blw18P4L.js",
+  "_reports-B1fQA728.js": {
+    "file": "assets/reports-B1fQA728.js",
     "name": "reports",
     "imports": [
-      "_admin-CdiJGqqt.js",
+      "_admin-DiZH88Lz.js",
       "_vendor-CYfzuk1k.js"
     ]
   },
@@ -87,15 +87,15 @@
     "src": "src/assets/platform/trips-card.jpg"
   },
   "src/main.js": {
-    "file": "assets/main-9KiNjI8g.js",
+    "file": "assets/main-Bie2q2Bl.js",
     "name": "main",
     "src": "src/main.js",
     "isEntry": true,
     "imports": [
       "_vendor-CYfzuk1k.js",
       "_chatbot-DyybNhyC.js",
-      "_admin-CdiJGqqt.js",
-      "_reports-Blw18P4L.js"
+      "_admin-DiZH88Lz.js",
+      "_reports-B1fQA728.js"
     ],
     "dynamicImports": [
       "_chatbot-DyybNhyC.js",
@@ -135,7 +135,7 @@
     ]
   },
   "src/profiles/cliente_piloto/profile.js": {
-    "file": "assets/profile-BGC_UQD0.js",
+    "file": "assets/profile-D0qM2vhM.js",
     "name": "profile",
     "src": "src/profiles/cliente_piloto/profile.js",
     "isDynamicEntry": true,
@@ -143,15 +143,15 @@
       "src/main.js",
       "_vendor-CYfzuk1k.js",
       "_chatbot-DyybNhyC.js",
-      "_admin-CdiJGqqt.js",
-      "_reports-Blw18P4L.js"
+      "_admin-DiZH88Lz.js",
+      "_reports-B1fQA728.js"
     ],
     "css": [
       "assets/profile-DV70kWFs.css"
     ]
   },
   "src/profiles/platform/profile.js": {
-    "file": "assets/profile-DSrO7bTW.js",
+    "file": "assets/profile-hvxPE6ZE.js",
     "name": "profile",
     "src": "src/profiles/platform/profile.js",
     "isDynamicEntry": true,
@@ -159,12 +159,12 @@
       "src/main.js",
       "_vendor-CYfzuk1k.js",
       "_chatbot-DyybNhyC.js",
-      "_admin-CdiJGqqt.js",
-      "_reports-Blw18P4L.js"
+      "_admin-DiZH88Lz.js",
+      "_reports-B1fQA728.js"
     ]
   },
   "src/profiles/vogel/profile.js": {
-    "file": "assets/profile-x2pTIO5P.js",
+    "file": "assets/profile-C8l8fcw1.js",
     "name": "profile",
     "src": "src/profiles/vogel/profile.js",
     "isDynamicEntry": true,
@@ -172,8 +172,8 @@
       "src/main.js",
       "_vendor-CYfzuk1k.js",
       "_chatbot-DyybNhyC.js",
-      "_admin-CdiJGqqt.js",
-      "_reports-Blw18P4L.js"
+      "_admin-DiZH88Lz.js",
+      "_reports-B1fQA728.js"
     ]
   }
 }
