@@ -20,6 +20,10 @@ interface FuelPanelReader
     /**
      * Viajes no cancelados con el total de sus cargas de combustible vigente.
      *
+     * `litros` es lo cargado al camión (la base del consumo); el gasoil de la
+     * cámara fría viaja aparte en `litros_camara_fria` porque suma como costo
+     * pero no como L/100 km.
+     *
      * La consulta lleva `empresa_id` en todas las tablas: el alcance no se
      * confía a un join.
      *
@@ -29,7 +33,7 @@ interface FuelPanelReader
      *     id:int, numero:int, estado:string, sucursal_id:int, sucursal:?string,
      *     fecha_salida_real:?string, fecha_regreso_real:?string,
      *     km_salida:?int, km_regreso:?int, patente:?string, equipo_id:?int,
-     *     litros:float, cargas:int, importe_ars:float,
+     *     litros:float, litros_camara_fria:float, cargas:int, importe_ars:float,
      *     cargas_sin_precio:int, litros_sin_precio:float,
      *     cargas_pendientes:list<array{id:int, litros:float, fecha:?string, estacion:?string, comprobante:?string}>
      * }>

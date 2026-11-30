@@ -97,6 +97,7 @@ final class FuelModule extends BaseController
                 $this->text('estacion', 120),
                 $this->text('comprobante', 80),
                 $this->text('observaciones', 500),
+                destination: $this->fuelDestination(),
             );
             service('registerTripFuel')->execute($this->actor(), $command);
 

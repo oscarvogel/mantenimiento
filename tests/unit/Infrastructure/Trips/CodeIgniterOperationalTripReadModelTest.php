@@ -48,7 +48,7 @@ final class CodeIgniterOperationalTripReadModelTest extends TestCase
         )');
         $this->database->query('CREATE TABLE viaje_operativo_combustible (
             id INTEGER PRIMARY KEY, viaje_id INTEGER, tramo_id INTEGER NULL, empresa_id INTEGER, sucursal_id INTEGER, fecha TEXT,
-            litros REAL, importe REAL, moneda TEXT, cotizacion REAL, importe_ars REAL, kilometraje INTEGER NULL,
+            litros REAL, destino TEXT NOT NULL DEFAULT \'TRACTOR\', importe REAL, moneda TEXT, cotizacion REAL, importe_ars REAL, kilometraje INTEGER NULL,
             estacion TEXT NULL, comprobante TEXT NULL, observaciones TEXT NULL, deleted_at TEXT NULL
         )');
         $this->database->query('CREATE TABLE viaje_operativo_gastos (

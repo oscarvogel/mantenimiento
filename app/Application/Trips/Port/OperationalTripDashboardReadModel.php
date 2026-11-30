@@ -29,6 +29,8 @@ interface OperationalTripDashboardReadModel
      *     km_salida:?int,
      *     km_regreso:?int,
      *     litros:float,
+     *     litros_tractor:float,
+     *     litros_camara_fria:float,
      *     combustible_ars:float,
      *     gastos_ars:float,
      *     flete_facturacion_ars:float

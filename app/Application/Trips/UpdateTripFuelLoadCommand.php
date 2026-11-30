@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Application\Trips;
 
+use App\Domain\Trips\TripFuelDestination;
 use DateTimeImmutable;
 
 final readonly class UpdateTripFuelLoadCommand
@@ -23,6 +24,7 @@ final readonly class UpdateTripFuelLoadCommand
         public ?int $legId,
         public bool $confirmForeignRateOne = false,
         public ?string $changeReason = null,
+        public TripFuelDestination $destination = TripFuelDestination::Tractor,
     ) {
     }
 }

@@ -357,6 +357,9 @@ describe('detalle de viaje operativo', () => {
     const amount = open.get('form[action="/mantenimiento/viajes/operativos/42/combustible"] input[name="importe"]')
     expect(amount.attributes('required')).toBeUndefined()
     expect(open.text()).toContain('dejá el importe vacío')
+    const destination = open.get('form[action="/mantenimiento/viajes/operativos/42/combustible"] select[name="destino"]')
+    expect(destination.element.value).toBe('TRACTOR')
+    expect(destination.text()).toContain('Cámara fría')
     open.unmount()
 
     const finished = mount(TripOperationsDetailPage, {

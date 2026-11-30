@@ -23,6 +23,11 @@ const viajes = computed(() => panel.value.viajes ?? [])
 const sinSalidaReal = computed(() => panel.value.sin_salida_real ?? [])
 const periodo = computed(() => panel.value.periodo ?? {})
 const consumo = computed(() => totales.value.consumo ?? {})
+const camaraFriaHint = computed(() => {
+  const camara = Number(totales.value.litros_camara_fria ?? 0)
+  if (!camara) return ''
+  return `${litros(totales.value.litros)} al camión · ${litros(camara)} a la cámara fría`
+})
 
 const number = new Intl.NumberFormat('es-AR', { maximumFractionDigits: 0 })
 const decimal = new Intl.NumberFormat('es-AR', { minimumFractionDigits: 0, maximumFractionDigits: 2 })
@@ -62,7 +67,7 @@ const pestana = ref('combustible')
 // --- Cargar combustible ----------------------------------------------------
 const cargarDialog = ref(null)
 const cargarViaje = ref(null)
-const cargarForm = reactive({ fecha: nowLocal(), litros: '', importe: '', moneda: 'ARS', cotizacion: '1', kilometraje: '', estacion: '', comprobante: '', observaciones: '' })
+const cargarForm = reactive({ fecha: nowLocal(), litros: '', destino: 'TRACTOR', importe: '', moneda: 'ARS', cotizacion: '1', kilometraje: '', estacion: '', comprobante: '', observaciones: '' })
 
 const monedas = computed(() => (opciones.value.monedas ?? []).length
   ? opciones.value.monedas
@@ -77,6 +82,7 @@ const abrirCargar = (viaje) => {
   cargarViaje.value = viaje
   cargarForm.fecha = nowLocal()
   cargarForm.litros = ''
+  cargarForm.destino = 'TRACTOR'
   cargarForm.importe = ''
   cargarForm.moneda = 'ARS'
   cargarForm.cotizacion = '1'
@@ -152,8 +158,8 @@ const conciliacionFiltrada = computed(() => {
 const tarjetas = computed(() => [
   {
     label: 'Litros cargados',
-    value: litros(totales.value.litros),
-    hint: `${entero(totales.value.cargas)} cargas en ${entero(totales.value.viajes)} viajes`,
+    value: litros(totales.value.litros_total ?? totales.value.litros),
+    hint: camaraFriaHint.value || `${entero(totales.value.cargas)} cargas en ${entero(totales.value.viajes)} viajes`,
     testid: 'fuel-kpi-litros',
   },
   {
@@ -285,7 +291,7 @@ const hayFiltros = computed(() => Boolean(filtros.value.desde || filtros.value.h
               <th scope="col" class="px-4 py-3">Fecha</th>
               <th scope="col" class="px-4 py-3">Camión</th>
               <th scope="col" class="px-4 py-3">Viaje</th>
-              <th scope="col" class="px-4 py-3 text-right">Litros</th>
+              <th scope="col" class="px-4 py-3 text-right">Litros camión</th>
               <th scope="col" class="px-4 py-3 text-right">Importe</th>
               <th scope="col" class="px-4 py-3 text-right">Km</th>
               <th scope="col" class="px-4 py-3 text-right">Consumo</th>
@@ -306,7 +312,10 @@ const hayFiltros = computed(() => Boolean(filtros.value.desde || filtros.value.h
                   <span class="rounded-full px-2 py-0.5 text-xs font-semibold" :class="estadoBadge[viaje.estado] ?? estadoBadge.FINALIZADO">{{ estadoLabel[viaje.estado] ?? viaje.estado }}</span>
                 </span>
               </th>
-              <td class="whitespace-nowrap px-4 py-3 text-right tabular-nums text-ink">{{ litros(viaje.litros) }}</td>
+              <td class="whitespace-nowrap px-4 py-3 text-right tabular-nums text-ink">
+                {{ litros(viaje.litros) }}
+                <span v-if="Number(viaje.litros_camara_fria ?? 0) > 0" class="mt-1 block text-xs font-normal text-ink-muted">+ {{ litros(viaje.litros_camara_fria) }} cámara fría</span>
+              </td>
               <td class="whitespace-nowrap px-4 py-3 text-right tabular-nums text-ink">{{ pesos(viaje.importe_ars) }}</td>
               <td class="whitespace-nowrap px-4 py-3 text-right tabular-nums text-ink-muted">{{ vacio(viaje.km) ? SIN_DATOS : entero(viaje.km, ' km') }}</td>
               <td class="whitespace-nowrap px-4 py-3 text-right tabular-nums text-ink">{{ vacio(viaje.consumo_l100) ? SIN_DATOS : `${decimal.format(Number(viaje.consumo_l100))} L/100` }}</td>
@@ -412,6 +421,14 @@ const hayFiltros = computed(() => Boolean(filtros.value.desde || filtros.value.h
             <label class="block">
               <span class="mb-1.5 block text-sm font-semibold text-ink">Litros</span>
               <input v-model="cargarForm.litros" type="number" min="0.01" step="0.01" inputmode="decimal" name="litros" :class="fieldClass" required />
+            </label>
+            <label class="block">
+              <span class="mb-1.5 block text-sm font-semibold text-ink">Destino</span>
+              <select v-model="cargarForm.destino" name="destino" :class="fieldClass">
+                <option value="TRACTOR">Camión</option>
+                <option value="CAMARA_FRIA">Cámara fría (equipo de frío)</option>
+              </select>
+              <span class="mt-1.5 block text-xs text-ink-muted">El gasoil de la cámara fría suma al costo y no al consumo del camión.</span>
             </label>
             <label class="block">
               <span class="mb-1.5 block text-sm font-semibold text-ink">Importe (opcional)</span>

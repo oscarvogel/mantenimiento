@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Domain\Trips\TripCashMovement;
 use App\Domain\Trips\TripExpense;
+use App\Domain\Trips\TripFuelDestination;
 use App\Domain\Trips\TripFuelLoad;
 use App\Domain\Trips\TripMoney;
 use PHPUnit\Framework\TestCase;
@@ -32,6 +33,35 @@ final class TripCostsTest extends TestCase
         self::assertNull($load->money());
         self::assertFalse($load->hasPrice());
         self::assertTrue((new TripFuelLoad(new DateTimeImmutable('2026-11-15 09:00:00'), 300.0, new TripMoney(435_000.0)))->hasPrice());
+    }
+
+    public function testFuelDefaultsToTheTruckSoChamberFuelMustBeMarked(): void
+    {
+        $truck = new TripFuelLoad(new DateTimeImmutable('2026-11-15 09:00:00'), 300.0, null);
+        $chamber = new TripFuelLoad(
+            new DateTimeImmutable('2026-11-15 10:00:00'),
+            80.0,
+            null,
+            destination: TripFuelDestination::CamaraFria,
+        );
+
+        self::assertSame(TripFuelDestination::Tractor, $truck->destination());
+        self::assertTrue($truck->countsForTruckConsumption());
+        self::assertSame('Camión', $truck->destination()->label());
+        self::assertFalse($chamber->countsForTruckConsumption());
+        self::assertSame('Cámara fría', $chamber->destination()->label());
+    }
+
+    public function testFuelDestinationReadsTheFormAndRejectsUnknownValues(): void
+    {
+        self::assertSame(TripFuelDestination::Tractor, TripFuelDestination::fromInput(''));
+        self::assertSame(TripFuelDestination::Tractor, TripFuelDestination::fromInput(null));
+        self::assertSame(TripFuelDestination::CamaraFria, TripFuelDestination::fromInput(' camara_fria '));
+
+        $this->expectException(DomainException::class);
+        $this->expectExceptionMessage('Camión');
+
+        TripFuelDestination::fromInput('ACOPLADO');
     }
 
     public function testExpenseRequiresPositiveAmount(): void

@@ -61,6 +61,7 @@ final class RegisterTripFuel
                 $command->station,
                 $command->receipt,
                 $command->notes,
+                $command->destination,
             );
 
             return $this->costs->addFuel($trip->id() ?? 0, $companyId, $trip->branchId(), $load, $actor->userId(), $command->legId);

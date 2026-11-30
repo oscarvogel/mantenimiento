@@ -47,6 +47,9 @@ const isFiltered = computed(() => ['from', 'to', 'branchId', 'equipmentId', 'cus
 const hasData = computed(() => Number(summary.value.total) > 0 || Number(summary.value.active_total) > 0)
 const consumptionAvailable = computed(() => summary.value.liters_per_100 !== null && summary.value.liters_per_100 !== undefined)
 const directResult = computed(() => Number(summary.value.billing_ars || 0) - Number(summary.value.fuel_cost_ars || 0) - Number(summary.value.expenses_ars || 0))
+const chamberFuelHint = computed(() => Number(summary.value.liters_camara_fria ?? 0) > 0
+  ? `+ ${fmt1(summary.value.liters_camara_fria)} L de cámara fría, fuera del consumo`
+  : '')
 
 const maxStatus = computed(() => Math.max(...statusBreakdown.value.map((item) => Number(item.value) || 0), 1))
 const maxMonthlyTrips = computed(() => Math.max(...monthly.value.map((item) => Number(item.trips) || 0), 1))
@@ -80,7 +83,7 @@ const kpis = computed(() => [
     key: 'fuel',
     label: 'Combustible',
     value: `${fmt1(summary.value.liters)} L`,
-    hint: canSeeEconomics.value ? `${fmtMoney(summary.value.fuel_cost_ars)} cargados` : 'Litros cargados en el período',
+    hint: chamberFuelHint.value || (canSeeEconomics.value ? `${fmtMoney(summary.value.fuel_cost_ars)} cargados` : 'Litros cargados al camión en el período'),
   },
   {
     key: 'consumption',

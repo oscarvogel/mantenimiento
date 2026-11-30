@@ -17,6 +17,7 @@ final readonly class TripFuelLoad
         private ?string $station = null,
         private ?string $receipt = null,
         private ?string $notes = null,
+        private TripFuelDestination $destination = TripFuelDestination::Tractor,
     ) {
         if ($liters <= 0) {
             throw new DomainException('Los litros de combustible deben ser mayores que cero.');
@@ -65,5 +66,19 @@ final readonly class TripFuelLoad
     public function notes(): ?string
     {
         return $this->notes;
+    }
+
+    /**
+     * El gasoil de la cámara fría se carga en el viaje y suma como costo, pero
+     * no entra en el L/100 km del camión.
+     */
+    public function destination(): TripFuelDestination
+    {
+        return $this->destination;
+    }
+
+    public function countsForTruckConsumption(): bool
+    {
+        return $this->destination->countsForTruckConsumption();
     }
 }

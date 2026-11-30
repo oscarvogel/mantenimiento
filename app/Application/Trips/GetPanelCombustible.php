@@ -77,6 +77,8 @@ final readonly class GetPanelCombustible
             'viajes_con_combustible' => 0,
             'cargas' => 0,
             'litros' => 0.0,
+            'litros_camara_fria' => 0.0,
+            'litros_total' => 0.0,
             'importe_ars' => 0.0,
             'cargas_sin_precio' => 0,
             'litros_sin_precio' => 0.0,
@@ -113,6 +115,7 @@ final readonly class GetPanelCombustible
             }
 
             $litros = (float) $fila['litros'];
+            $litrosCamaraFria = (float) ($fila['litros_camara_fria'] ?? 0);
             $cargas = (int) $fila['cargas'];
             $cargasSinPrecio = (int) $fila['cargas_sin_precio'];
             $litrosSinPrecio = (float) $fila['litros_sin_precio'];
@@ -129,6 +132,8 @@ final readonly class GetPanelCombustible
                     $cargas,
                     number_format($litrosSinPrecio, 0, ',', '.')
                 );
+            } elseif ($litros <= 0.0 && $litrosCamaraFria > 0.0) {
+                $motivo = 'Sólo hay gasoil de cámara fría: no hay litros del camión para calcular el consumo.';
             } elseif ($km === null) {
                 $motivo = 'El viaje no tiene odómetro de salida y de regreso: no se puede calcular el consumo.';
             }
@@ -136,6 +141,8 @@ final readonly class GetPanelCombustible
             $totales['viajes']++;
             $totales['cargas'] += $cargas;
             $totales['litros'] += $litros;
+            $totales['litros_camara_fria'] += $litrosCamaraFria;
+            $totales['litros_total'] += $litros + $litrosCamaraFria;
             $totales['importe_ars'] += (float) $fila['importe_ars'];
             $totales['cargas_sin_precio'] += $cargasSinPrecio;
             $totales['litros_sin_precio'] += $litrosSinPrecio;
@@ -160,6 +167,7 @@ final readonly class GetPanelCombustible
                 'fecha_salida' => $salida,
                 'fecha_regreso' => $regreso,
                 'litros' => round($litros, 2),
+                'litros_camara_fria' => round($litrosCamaraFria, 2),
                 'cargas' => $cargas,
                 'importe_ars' => round((float) $fila['importe_ars'], 2),
                 'km' => $km,
@@ -178,6 +186,8 @@ final readonly class GetPanelCombustible
         usort($viajes, static fn (array $a, array $b): int => $b['fecha_salida'] <=> $a['fecha_salida']);
 
         $totales['litros'] = round($totales['litros'], 2);
+        $totales['litros_camara_fria'] = round($totales['litros_camara_fria'], 2);
+        $totales['litros_total'] = round($totales['litros_total'], 2);
         $totales['importe_ars'] = round($totales['importe_ars'], 2);
         $totales['litros_sin_precio'] = round($totales['litros_sin_precio'], 2);
         $totales['viajes_sin_combustible'] = $totales['viajes'] - $totales['viajes_con_combustible'];

@@ -55,6 +55,28 @@ final class GetOperationalTripsDashboardTest extends TestCase
         self::assertSame(base_url('viajes/operativos/dashboard'), $payload['links']['index']);
     }
 
+    public function testChamberFuelIsCostButNotTruckConsumption(): void
+    {
+        $readModel = new DashboardReadModelFake();
+        // El viaje finalizado de 600 km cargó 300 L al camión y 100 L a la cámara.
+        $readModel->rows[2]['litros'] = 400.0;
+        $readModel->rows[2]['litros_tractor'] = 300.0;
+        $readModel->rows[2]['litros_camara_fria'] = 100.0;
+        $readModel->rows[2]['combustible_ars'] = 400000.0;
+
+        $payload = (new GetOperationalTripsDashboard($readModel))->execute(
+            new ActorContext(1, 5, false, false, [], ['viajes.ver', 'viajes.economico.ver'], [10]),
+            new OperationalTripFilters(from: '2026-10-01', to: '2026-10-31', branchId: 10),
+        );
+
+        self::assertSame(400.0, $payload['summary']['liters']);
+        self::assertSame(100.0, $payload['summary']['liters_camara_fria']);
+        self::assertSame(50.0, $payload['summary']['liters_per_100']);
+        // 100.000 del viaje en curso + 400.000 del finalizado: el costo suma el
+        // gasoil de la cámara fría, el consumo no.
+        self::assertSame(500000.0, $payload['summary']['fuel_cost_ars']);
+    }
+
     public function testHidesEconomicsForRolesWithoutTheEconomicsPermission(): void
     {
         $payload = (new GetOperationalTripsDashboard(new DashboardReadModelFake()))->execute(

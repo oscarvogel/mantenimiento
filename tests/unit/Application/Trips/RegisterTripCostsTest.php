@@ -34,6 +34,7 @@ use App\Domain\Trips\Trip;
 use App\Domain\Trips\TripAssignment;
 use App\Domain\Trips\TripCashMovement;
 use App\Domain\Trips\TripExpense;
+use App\Domain\Trips\TripFuelDestination;
 use App\Domain\Trips\TripFuelLoad;
 use App\Domain\Trips\TripOtherEarning;
 use App\Domain\Trips\TripStop;
@@ -65,6 +66,23 @@ final class RegisterTripCostsTest extends TestCase
         self::assertSame(55, $costs->tripId);
         self::assertSame(5, $costs->companyId);
         self::assertSame(10, $costs->branchId);
+    }
+
+    public function testRegistersChamberFuelWithItsDestination(): void
+    {
+        $costs = new CostRepositoryFake();
+        $handler = new RegisterTripFuel(new CostTripRepositoryFake($this->trip()), $costs, new CostDirectoryFake(), new CostLegRepositoryFake(), new CostUnitOfWorkFake());
+
+        $handler->execute($this->actor(['viajes.operar']), new RegisterTripFuelCommand(
+            55,
+            new DateTimeImmutable('2026-10-20 10:00:00'),
+            80.0,
+            60_000.0,
+            destination: TripFuelDestination::CamaraFria,
+        ));
+
+        self::assertSame(TripFuelDestination::CamaraFria, $costs->fuel?->destination());
+        self::assertFalse($costs->fuel?->countsForTruckConsumption());
     }
 
     public function testRegistersFuelWithoutPriceToCompleteLater(): void

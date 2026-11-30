@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Application\Trips;
 
+use App\Domain\Trips\TripFuelDestination;
 use DateTimeImmutable;
 
 final readonly class RegisterTripFuelCommand
@@ -21,6 +22,7 @@ final readonly class RegisterTripFuelCommand
         public ?string $notes = null,
         public ?int $legId = null,
         public bool $confirmForeignRateOne = false,
+        public TripFuelDestination $destination = TripFuelDestination::Tractor,
     ) {
     }
 }
