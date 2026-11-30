@@ -39,6 +39,15 @@ const totals = computed(() => props.data.totals ?? {})
 const legs = computed(() => props.data.legs ?? [])
 const consumption = computed(() => props.data.consumption ?? {})
 const options = computed(() => props.data.options ?? { expenseCategories: [], paymentMethods: [], currencies: [] })
+// El listado de viajes envía su propia URL en «volver» para que este regreso
+// recupere la misma página, el tamaño y los filtros (#532). Solo se acepta una
+// ruta interna: nunca un destino externo.
+const backHref = computed(() => {
+  const fallback = props.data.backUrl ?? '/viajes/operativos'
+  const volver = new URLSearchParams(window.location.search).get('volver')
+  if (!volver || !volver.startsWith('/') || volver.startsWith('//')) return fallback
+  return volver
+})
 // Los conceptos creados en esta pantalla se suman a los que ya venían del
 // catálogo: el operador no tiene que salir del viaje ni recargar la página.
 const createdConcepts = ref([])
@@ -936,7 +945,7 @@ const facts = computed(() => {
 
 <template>
   <div :style="{ '--trip-scroll-offset': scrollOffset }">
-    <PageHeading eyebrow="Viajes · Operativo" :title="`Viaje #${trip.numero}`" description="Seguimiento del recorrido, equipo, choferes, combustible, gastos y caja. Los movimientos de caja del chofer no son costo del viaje." :back="{ href: data.backUrl ?? '/viajes/operativos', label: 'Volver a viajes operativos' }">
+    <PageHeading eyebrow="Viajes · Operativo" :title="`Viaje #${trip.numero}`" description="Seguimiento del recorrido, equipo, choferes, combustible, gastos y caja. Los movimientos de caja del chofer no son costo del viaje." :back="{ href: backHref, label: 'Volver a viajes operativos' }">
       <template #actions>
         <div class="flex flex-wrap items-center gap-2 sm:justify-end" data-testid="trip-header-actions">
           <a v-if="['EN_CURSO', 'FINALIZADO'].includes(trip.estado) && data.links?.summaryPdf" :href="data.links.summaryPdf" data-testid="trip-summary-pdf-link" :class="headerAction">

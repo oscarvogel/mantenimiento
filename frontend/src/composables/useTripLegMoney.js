@@ -56,7 +56,9 @@ export const legMoneyFromServer = (leg) => {
 
   return {
     moneda,
-    cotizacion: leg.cotizacion ?? '1',
+    // En pesos la cotización es 1 por definición. En moneda extranjera no se
+    // inventa una tasa: si falta, el campo queda vacío y se pide explícita (#508).
+    cotizacion: leg.cotizacion ?? (moneda === 'ARS' ? '1' : ''),
     moneda_liquidacion: leg.moneda_liquidacion || moneda,
     cotizacion_liquidacion: leg.cotizacion_liquidacion ?? '',
     liquidacion_segue_facturacion: (leg.moneda_liquidacion || moneda) === moneda,
