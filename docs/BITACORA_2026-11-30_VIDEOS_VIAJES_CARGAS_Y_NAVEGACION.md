@@ -5,7 +5,7 @@
 `vogelconsultoria.com.ar/mantenimiento/viajes/operativos/74`, usuario `carlos.tsa`).
 **Alcance:** módulo **Viajes → Viajes operativos**, pantalla de detalle del viaje.
 **Destino de las pruebas:** `fasa_189` / Docker / Coolify (`mantenimiento-staging`).
-**Producción no se tocó.**
+**Producción:** se publicó al cierre, con autorización explícita del usuario (ver §8).
 
 ---
 
@@ -138,12 +138,25 @@ franjas**: una de «recorrido» (datos, tramos, consumos) y otra de «chofer»
 - Rama: `feat/viajes-cargas-visibles-navegacion` · PR **#609**
   (`https://github.com/oscarvogel/mantenimiento/pull/609`).
 - Commits: `d6a768b3` (implementación) + `677f7657` (offset de scroll, ver §9).
+- **Merge a `main`:** `7dc6c38c`, el 30/11/2026 a las 18:58 UTC (15:58 ART).
+  CI de `main` en verde (`run 46490081961`).
 - Deploy a staging: `fasa_189` / Coolify (`mantenimiento-staging`,
   `bdqictyu4q5xkfuh6aoh7sr8`), con el procedimiento de
   `docs/BITACORA_2026-10-24_DEPLOY_STAGING_RAMA_AUTOTRAC.md`: PAT temporal de
   Sanctum **dentro** del contenedor `coolify`, `PATCH` de `git_branch`/`git_commit_sha`
-  y `POST /start` con `force` e `instant_deploy`. El PAT se borra al terminar.
-- Producción (Ferozo): **no se tocó**. Queda pendiente de autorización.
+  y `POST /start` con `force` e `instant_deploy`.
+- **Reapuntado a `main`:** `git_branch=main`, `git_commit_sha=7dc6c38c`, redeploy
+  completo. Contenedor `bdqictyu4q5xkfuh6aoh7sr8-20261130T185937`, imagen
+  `bdqictyu4q5xkfuh6aoh7sr8:7dc6c38c9b1ef26d97af0677def9671441b2e787`, `healthy`.
+  El PAT se borró al terminar (fila `personal_access_tokens` 93 y sus archivos);
+  quedan solo los 6 tokens preexistentes de otras herramientas.
+- **Producción (Ferozo):** publicada el 30/11/2026 a las 16:15 ART. Sin migraciones
+  y sin cambios de PHP: solo 6 archivos de `assets/dashboard` (el manifest, el CSS,
+  el `main` y los tres `profile`). Control previo por FTPS: el manifest de
+  producción era idéntico al de `main` anterior (`0e012426`), **sin drift**. Cada
+  archivo se subió a un temporal, se releyó y se renombró, con el manifest al final;
+  verificación byte a byte, `MISMATCHES=0`, sin temporales remotos. Respaldo local
+  del manifest previo en `dist/backup-pre-viajes-cargas-20261130/`.
 
 ### Gates HTTP en staging (`DEPLOY_COOLIFY.md` §5)
 
@@ -154,7 +167,21 @@ franjas**: una de «recorrido» (datos, tramos, consumos) y otra de «chofer»
 | `/app` | **403** |
 | `/vendor` | **403** |
 | `/writable` | **403** |
+| `migrate:status` | sin pendientes (última `2026-11-28-100000`) |
 | Bundle servido | contiene `Cargas del viaje`, `Ya cargaste` y `viaje-liquidacion` |
+
+### Gates HTTP en producción (Ferozo)
+
+| Chequeo | Resultado |
+|---|---|
+| `/mantenimiento/login` | **200** |
+| `/.env` · `/.env.example` · `/app` · `/vendor` · `/writable` | **403** en los cinco |
+| `/favicon.ico` | **200** |
+| `/migrate.php` | **404** (el runner no quedó en el servidor) |
+| `/assets/dashboard/.vite/manifest.json` | SHA-256 idéntico al local |
+| Bundle `main-yTHRb37B.js` (1.209.604 B) | HTTP 200 y contiene `Cargas del viaje`, `Ya cargaste`, `viaje-liquidacion`, `Recorrido` y `Chofer` |
+| CSS y los tres `profile` nuevos | HTTP 200 |
+| Log de producción del 30/11 | sin archivo: ninguna entrada de error |
 
 ### Verificación con datos reales (usuario `demo@mantenimiento.local`)
 
@@ -197,19 +224,14 @@ bloque queda con su título en `y = 146` y el borde inferior del mapa en `y = 13
 ## 10. Estado final en staging
 
 ```text
-contenedor: bdqictyu4q5xkfuh6aoh7sr8-20261130T183416
-imagen    : bdqictyu4q5xkfuh6aoh7sr8:677f765786777d550cd836f3f6800c75c315c45c
+rama      : main @ 7dc6c38c9b1ef26d97af0677def9671441b2e787
+contenedor: bdqictyu4q5xkfuh6aoh7sr8-20261130T185937
+imagen    : bdqictyu4q5xkfuh6aoh7sr8:7dc6c38c9b1ef26d97af0677def9671441b2e787
 salud     : healthy
 ```
 
-El PAT temporal se **borró**: se eliminó la fila de `personal_access_tokens`
-(`tokens_borrados=1`), el archivo con el token en claro (`/tmp/deploy_pat.txt`) y los
-scripts auxiliares del deploy. Quedan 6 tokens **preexistentes** de otras
-herramientas (`opencode*`), que no se tocaron. El token nunca salió del host.
-
-**Staging queda apuntando a la rama** `feat/viajes-cargas-visibles-navegacion`, como
-en el deploy del 24/10. Cuando el PR se mergee hay que reapuntar la aplicación a
-`main` (`git_branch=main`, `git_commit_sha=HEAD`) y volver a disparar el deploy, o el
-próximo build fallaría al hacer checkout de una rama que ya no existe.
+Staging quedó **apuntando a `main`** (`git_branch=main`, `git_commit_sha=7dc6c38c`),
+por lo que ya no depende de la rama del PR. Eso permite borrar la rama sin romper el
+próximo rebuild.
 
 
