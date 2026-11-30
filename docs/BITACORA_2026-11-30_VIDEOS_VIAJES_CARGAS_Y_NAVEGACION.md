@@ -135,10 +135,81 @@ franjas**: una de «recorrido» (datos, tramos, consumos) y otra de «chofer»
 
 ## 8. Publicación
 
-- Rama: `feat/viajes-cargas-visibles-navegacion` · PR: pendiente de completar en §8.
+- Rama: `feat/viajes-cargas-visibles-navegacion` · PR **#609**
+  (`https://github.com/oscarvogel/mantenimiento/pull/609`).
+- Commits: `d6a768b3` (implementación) + `677f7657` (offset de scroll, ver §9).
 - Deploy a staging: `fasa_189` / Coolify (`mantenimiento-staging`,
   `bdqictyu4q5xkfuh6aoh7sr8`), con el procedimiento de
   `docs/BITACORA_2026-10-24_DEPLOY_STAGING_RAMA_AUTOTRAC.md`: PAT temporal de
   Sanctum **dentro** del contenedor `coolify`, `PATCH` de `git_branch`/`git_commit_sha`
   y `POST /start` con `force` e `instant_deploy`. El PAT se borra al terminar.
 - Producción (Ferozo): **no se tocó**. Queda pendiente de autorización.
+
+### Gates HTTP en staging (`DEPLOY_COOLIFY.md` §5)
+
+| Chequeo | Resultado |
+|---|---|
+| `/login` | **200** |
+| `/.env` | **403** |
+| `/app` | **403** |
+| `/vendor` | **403** |
+| `/writable` | **403** |
+| Bundle servido | contiene `Cargas del viaje`, `Ya cargaste` y `viaje-liquidacion` |
+
+### Verificación con datos reales (usuario `demo@mantenimiento.local`)
+
+Viaje **#1** de la empresa demo (empresa 7): 1 carga de combustible ($ 50.000) y
+1 gasto ($ 20.000). El panel «Cargas del viaje» muestra las cuatro fichas con esos
+totales y las dos cargas con fecha, tramo e importe. El mapa de secciones queda
+**pegado justo debajo del encabezado** (`navTop = 80 = headerBottom`), sin taparlo.
+
+Para ver los modales (los viajes de staging están todos finalizados, y con el viaje
+cerrado no se habilitan los botones de carga) se pasó el viaje **#3** de
+`EN_CURSO` a `FINALIZADO` **solo en staging**, se opened el modal «Cargar
+combustible» y se comprobó que dice:
+
+> «Ya cargaste 2 cargas de combustible por $ 696.725,00 (480,50 L).»
+
+Después se restauró el estado original (`FINALIZADO`). **El estado de la base de
+staging quedó como estaba.**
+
+En **móvil** (390×844) el mapa de secciones se ve entero, las fichas del panel de
+cargas quedan en dos columnas y los bloques «Tramos» (Recorrido) y «Liquidación del
+chofer» (Chofer) se leen sin ambigüedad.
+
+## 9. Defecto encontrado en la verificación visual y corregido
+
+El primer deploy (`d6a768b3`) se vio **en el navegador**, no sólo en las pruebas: al
+tocar un chip del mapa, el bloque destino quedaba **tapado** por el encabezado
+pegajoso y por la propia barra del mapa. La causa es que `scrollIntoView` no descuenta
+lo que está pegado arriba.
+
+**Corrección** (`677f7657`): se miden el alto del encabezado y el de la barra del
+mapa (`ResizeObserver`, con fallback) y se publican como la variable
+`--trip-scroll-offset`; los bloques con ancla llevan
+`scroll-mt-[calc(var(--trip-scroll-offset))]`. Además se corrigió el nombre del
+`ref` del mapa (`sectionNavEl`), que Vue advertía como «non-ref value».
+
+Verificado en el navegador después del segundo deploy: al tocar «Liquidación», el
+bloque queda con su título en `y = 146` y el borde inferior del mapa en `y = 134`:
+**queda libre, no tapado**. Antes quedaba en `y = 0`, debajo del encabezado.
+
+## 10. Estado final en staging
+
+```text
+contenedor: bdqictyu4q5xkfuh6aoh7sr8-20261130T183416
+imagen    : bdqictyu4q5xkfuh6aoh7sr8:677f765786777d550cd836f3f6800c75c315c45c
+salud     : healthy
+```
+
+El PAT temporal se **borró**: se eliminó la fila de `personal_access_tokens`
+(`tokens_borrados=1`), el archivo con el token en claro (`/tmp/deploy_pat.txt`) y los
+scripts auxiliares del deploy. Quedan 6 tokens **preexistentes** de otras
+herramientas (`opencode*`), que no se tocaron. El token nunca salió del host.
+
+**Staging queda apuntando a la rama** `feat/viajes-cargas-visibles-navegacion`, como
+en el deploy del 24/10. Cuando el PR se mergee hay que reapuntar la aplicación a
+`main` (`git_branch=main`, `git_commit_sha=HEAD`) y volver a disparar el deploy, o el
+próximo build fallaría al hacer checkout de una rama que ya no existe.
+
+
