@@ -390,6 +390,125 @@ describe('detalle de viaje operativo', () => {
     finished.unmount()
   })
 
+  // Un campo atado a un valor constante lo repinta Vue en cada render y
+  // borra lo que el operador acaba de escribir en el campo de al lado.
+  it('no borra lo que ya cargué en otro campo del modal de combustible', async () => {
+    const wrapper = mount(TripOperationsDetailPage, {
+      props: {
+        data: {
+          ...data,
+          canStart: false,
+          canCancel: false,
+          canRegisterCosts: true,
+          links: { ...data.links, fuel: '/mantenimiento/viajes/operativos/42/combustible' },
+          options: { currencies: [{ code: 'ARS', label: 'Peso argentino' }] },
+        },
+      },
+    })
+
+    const fuelButton = wrapper.findAll('button').find((button) => button.text().includes('Cargar combustible'))
+    await fuelButton.trigger('click')
+    await nextTick()
+    const form = wrapper.get('form[action="/mantenimiento/viajes/operativos/42/combustible"]')
+
+    // Escribo los litros y después el importe: los litros siguen ahí.
+    await form.get('input[name="litros"]').setValue('320.5')
+    await form.get('input[name="importe"]').setValue('150000')
+    await nextTick()
+    expect(form.get('input[name="litros"]').element.value).toBe('320.5')
+    expect(form.get('input[name="importe"]').element.value).toBe('150000')
+
+    // Escribo el odómetro: lo anterior no se pisa.
+    await form.get('input[name="kilometraje"]').setValue('145000')
+    await nextTick()
+    expect(form.get('input[name="litros"]').element.value).toBe('320.5')
+    expect(form.get('input[name="importe"]').element.value).toBe('150000')
+    expect(form.get('input[name="kilometraje"]').element.value).toBe('145000')
+
+    // La estación y el comprobante tampoco se borran entre sí.
+    await form.get('input[name="estacion"]').setValue('YPF')
+    await form.get('input[name="comprobante"]').setValue('A-1')
+    await nextTick()
+    expect(form.get('input[name="estacion"]').element.value).toBe('YPF')
+    expect(form.get('input[name="comprobante"]').element.value).toBe('A-1')
+    expect(form.get('input[name="litros"]').element.value).toBe('320.5')
+
+    // El destino elegido tampoco vuelve al valor por defecto.
+    await form.get('select[name="destino"]').setValue('CAMARA_FRIA')
+    await form.get('input[name="litros"]').setValue('480.5')
+    await nextTick()
+    expect(form.get('select[name="destino"]').element.value).toBe('CAMARA_FRIA')
+    expect(form.get('input[name="litros"]').element.value).toBe('480.5')
+    expect(form.get('input[name="importe"]').element.value).toBe('150000')
+
+    wrapper.unmount()
+  })
+
+  it('no borra lo que ya cargué en otro campo del modal de gasto', async () => {
+    const wrapper = mount(TripOperationsDetailPage, {
+      props: {
+        data: {
+          ...data,
+          canStart: false,
+          canCancel: false,
+          canRegisterCosts: true,
+          links: { ...data.links, expense: '/mantenimiento/viajes/operativos/42/gastos' },
+          options: {
+            expenseCategories: [],
+            paymentMethods: [{ id: 1, label: 'Efectivo' }],
+            currencies: [{ code: 'ARS', label: 'Peso argentino' }],
+            expenseConcepts: [],
+          },
+        },
+      },
+    })
+
+    const expenseButton = wrapper.findAll('button').find((button) => button.text().includes('Cargar gasto'))
+    await expenseButton.trigger('click')
+    await nextTick()
+    const form = wrapper.get('form[action="/mantenimiento/viajes/operativos/42/gastos"]')
+
+    await form.get('input[name="cantidad"]').setValue('2')
+    await form.get('input[name="importe"]').setValue('20000')
+    await form.get('select[name="medio_pago_id"]').setValue('1')
+    await nextTick()
+    expect(form.get('input[name="cantidad"]').element.value).toBe('2')
+    expect(form.get('input[name="importe"]').element.value).toBe('20000')
+    expect(form.get('select[name="medio_pago_id"]').element.value).toBe('1')
+
+    wrapper.unmount()
+  })
+
+  it('no borra lo que ya cargué en otro campo del modal de caja', async () => {
+    const wrapper = mount(TripOperationsDetailPage, {
+      props: {
+        data: {
+          ...data,
+          canStart: false,
+          canCancel: false,
+          canRegisterCosts: true,
+          links: { ...data.links, cash: '/mantenimiento/viajes/operativos/42/caja' },
+          options: { currencies: [{ code: 'ARS', label: 'Peso argentino' }] },
+        },
+      },
+    })
+
+    const cashButton = wrapper.findAll('button').find((button) => button.text().includes('Caja del chofer'))
+    await cashButton.trigger('click')
+    await nextTick()
+    const form = wrapper.get('form[action="/mantenimiento/viajes/operativos/42/caja"]')
+
+    await form.get('select[name="tipo"]').setValue('RETIRO')
+    await form.get('input[name="importe"]').setValue('100000')
+    await form.get('input[name="observaciones"]').setValue('Adelanto de sueldo')
+    await nextTick()
+    expect(form.get('select[name="tipo"]').element.value).toBe('RETIRO')
+    expect(form.get('input[name="importe"]').element.value).toBe('100000')
+    expect(form.get('input[name="observaciones"]').element.value).toBe('Adelanto de sueldo')
+
+    wrapper.unmount()
+  })
+
   it('muestra tramos, comisión, margen y cierre del viaje', async () => {
     const wrapper = mount(TripOperationsDetailPage, {
       props: {

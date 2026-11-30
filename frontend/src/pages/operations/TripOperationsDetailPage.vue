@@ -385,6 +385,36 @@ const fuelForm = ref(null)
 const cashForm = ref(null)
 const otherEarningForm = ref(null)
 const entryMoney = reactive({ currency: 'ARS', rate: '1', amount: '' })
+// Borrador del modal de movimientos: cada campo guarda lo que el operador
+// escribe. Si un input queda atado a un valor constante, Vue repinta su
+// `value` en cada render y lo recién tipeado se borra (el importe borraba
+// los litros y al revés). Con estado propio + v-model el valor del DOM
+// siempre coincide con el estado y no se pisa nada.
+const entryDraft = reactive({
+  fechaHora: '',
+  fechaDia: '',
+  litros: '',
+  destino: 'TRACTOR',
+  kilometraje: '',
+  estacion: '',
+  tramoId: '',
+  comprobante: '',
+  observaciones: '',
+  cantidad: 1,
+  medioPagoId: '',
+  pagadoPor: 'CAJA',
+  empleadoId: '',
+  concepto: '',
+  tipo: 'ANTICIPO',
+  importeReadOnly: false,
+})
+/** Normaliza a número lo que viene del servidor: los campos numéricos
+ *  usan v-model y el estado tiene que ser del mismo tipo que el input. */
+const numberField = (value) => {
+  if (value === null || value === undefined || value === '') return ''
+  const parsed = Number(String(value).replace(',', '.'))
+  return Number.isFinite(parsed) ? parsed : String(value)
+}
 const money = (value, currency = 'ARS') => format.formatMoney(value ?? 0, { currency, cents: true })
 const parseRate = (value) => {
   const raw = String(value ?? '').trim().replace(',', '.')
@@ -479,12 +509,34 @@ const submitEntryForm = async (event) => {
   if (await confirmForeignRateOne(form)) return
   event.preventDefault()
 }
+/** Carga el borrador del modal con los datos del movimiento (o con los
+ *  valores por defecto cuando es un alta). */
+const fillEntryDraft = (type, entry = null) => {
+  const source = entry ?? {}
+  entryDraft.fechaHora = entry ? inputDateTime(source.fecha) : nowLocal()
+  entryDraft.fechaDia = entry ? String(source.fecha ?? '').slice(0, 10) : today.value
+  entryDraft.litros = numberField(source.litros)
+  entryDraft.destino = source.destino ?? 'TRACTOR'
+  entryDraft.kilometraje = numberField(source.kilometraje)
+  entryDraft.estacion = source.estacion ?? ''
+  entryDraft.tramoId = String(source.tramo_id ?? '')
+  entryDraft.comprobante = source.comprobante ?? ''
+  entryDraft.observaciones = source.observaciones ?? ''
+  entryDraft.cantidad = numberField(source.cantidad ?? 1)
+  entryDraft.medioPagoId = String(source.medio_pago_id ?? '')
+  entryDraft.pagadoPor = source.pagado_por ?? defaultExpensePayer
+  entryDraft.empleadoId = String(source.empleado_id ?? driverOptions.value[0]?.value ?? '')
+  entryDraft.concepto = source.concepto ?? ''
+  entryDraft.tipo = source.tipo ?? 'ANTICIPO'
+  entryDraft.importeReadOnly = false
+}
 const openEntryModal = (type) => {
   editingEntry.value = null
   activeEntryModal.value = type
   expenseConceptId.value = ''
   expenseCategoryId.value = ''
   earningConceptId.value = ''
+  fillEntryDraft(type, null)
   syncEntryMoney(null)
   nextTick(() => entryDialog.value?.showModal())
 }
@@ -494,6 +546,7 @@ const openEditModal = (type, entry) => {
   expenseConceptId.value = entry?.concepto_id ?? ''
   expenseCategoryId.value = entry?.categoria_id ?? ''
   earningConceptId.value = entry?.concepto_id ?? ''
+  fillEntryDraft(type, entry)
   syncEntryMoney(entry)
   nextTick(() => entryDialog.value?.showModal())
 }
@@ -552,10 +605,10 @@ const applyCreatedConcept = (concept) => {
   }
   if (conceptModalKind.value === 'expense') {
     expenseConceptId.value = concept.id
-    nextTick(() => applyConceptToForm(expenseForm.value, concept.id))
+    nextTick(() => applyConceptToForm('expense', concept.id))
   } else if (conceptModalKind.value === 'earning') {
     earningConceptId.value = concept.id
-    nextTick(() => applyConceptToForm(earningForm.value, concept.id))
+    nextTick(() => applyConceptToForm('earning', concept.id))
   } else if (conceptModalKind.value === 'logbook' && logbookDraft.value) {
     logbookDraft.value.conceptoId = concept.id
   }
@@ -574,26 +627,22 @@ const applyCreatedCategory = (category) => {
   closeCategoryModal()
 }
 
-const applyConceptToForm = (form, conceptId) => {
-  if (!form) return
-  const list = form.dataset.conceptKind === 'expense' ? expenseConcepts.value : earningConcepts.value
+/** Aplica el concepto del catálogo al borrador: calcula el importe por
+ *  cantidad y deja el importe bloqueado cuando el concepto no es editable.
+ *  Trabaja sobre el estado, no sobre el DOM, para que el valor no se
+ *  pierde en el próximo render. */
+const applyConceptToForm = (kind, conceptId) => {
+  const list = kind === 'expense' ? expenseConcepts.value : earningConcepts.value
   const concept = list.find((item) => String(item.id) === String(conceptId ?? ''))
-  const quantityInput = form.querySelector('input[name="cantidad"]')
-  const amountInput = form.querySelector('input[name="importe"]')
-  if (!amountInput) return
   if (!concept) {
-    amountInput.readOnly = false
+    entryDraft.importeReadOnly = false
     return
   }
-  const quantity = Number(String(quantityInput?.value ?? '1').replace(',', '.')) || 0
-  amountInput.value = (Math.round(quantity * Number(concept.amount) * 100) / 100).toFixed(2)
-  amountInput.readOnly = !concept.editable
-  const freeConcept = form.querySelector('input[name="concepto"]')
-  if (freeConcept) freeConcept.value = ''
-  const currencySelect = form.querySelector('select[name="moneda"]')
-  if (currencySelect && concept.currency) {
-    currencySelect.value = concept.currency
-  }
+  const quantity = Number(entryDraft.cantidad ?? 1) || 0
+  entryMoney.amount = (Math.round(quantity * Number(concept.amount) * 100) / 100).toFixed(2)
+  entryDraft.importeReadOnly = !concept.editable
+  entryDraft.concepto = ''
+  if (concept.currency) onEntryCurrencyChange({ target: { value: concept.currency } })
 }
 
 const paidByLabel = { EMPRESA: 'Empresa', CHOFER: 'Chofer', CAJA: 'Caja del chofer' }
@@ -1603,17 +1652,17 @@ const facts = computed(() => {
           <p class="text-sm text-ink-muted">Los litros y el odómetro permiten calcular el consumo del viaje. Si todavía no tenés el precio, dejá el importe vacío: la carga queda en “Combustible sin precio” para completarla después.</p>
           <p class="mt-3 rounded-lg bg-surface-subtle px-3 py-2 text-sm text-ink-muted" data-testid="entry-loaded-summary">{{ loadedSummaryText('fuel') }}</p>
           <div class="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-            <label class="block"><span class="mb-1 block text-xs font-semibold text-ink-muted">Fecha y hora</span><input type="datetime-local" name="fecha" :value="editingEntry ? inputDateTime(editingEntry.fecha) : nowLocal()" required :class="fieldClass" /></label>
-            <label class="block"><span class="mb-1 block text-xs font-semibold text-ink-muted">Litros</span><input type="number" name="litros" min="0.01" step="0.01" :value="editingEntry?.litros ?? ''" required :class="fieldClass" /></label>
-            <label class="block"><span class="mb-1 block text-xs font-semibold text-ink-muted">Destino</span><select name="destino" :value="editingEntry?.destino ?? 'TRACTOR'" :class="fieldClass"><option value="TRACTOR">Camión</option><option value="CAMARA_FRIA">Cámara fría (equipo de frío)</option></select><span class="mt-1 block text-xs text-ink-muted">El gasoil de la cámara fría no entra en el consumo del camión.</span></label>
+            <label class="block"><span class="mb-1 block text-xs font-semibold text-ink-muted">Fecha y hora</span><input type="datetime-local" name="fecha" v-model="entryDraft.fechaHora" required :class="fieldClass" /></label>
+            <label class="block"><span class="mb-1 block text-xs font-semibold text-ink-muted">Litros</span><input type="number" name="litros" min="0.01" step="0.01" v-model="entryDraft.litros" required :class="fieldClass" /></label>
+            <label class="block"><span class="mb-1 block text-xs font-semibold text-ink-muted">Destino</span><select name="destino" v-model="entryDraft.destino" :class="fieldClass"><option value="TRACTOR">Camión</option><option value="CAMARA_FRIA">Cámara fría (equipo de frío)</option></select><span class="mt-1 block text-xs text-ink-muted">El gasoil de la cámara fría no entra en el consumo del camión.</span></label>
             <label class="block"><span class="mb-1 block text-xs font-semibold text-ink-muted">Importe (opcional)</span><input type="number" name="importe" min="0.01" step="0.01" :value="entryMoney.amount" placeholder="Sin precio todavía" :class="fieldClass" data-fuel-amount @input="onEntryAmountInput" /></label>
             <label class="block"><span class="mb-1 block text-xs font-semibold text-ink-muted">Moneda</span><select name="moneda" :value="entryMoney.currency" :class="fieldClass" @change="onEntryCurrencyChange"><option v-for="currency in currencies" :key="currency.code" :value="currency.code">{{ currency.code }} · {{ currency.label }}</option></select></label>
             <label class="block"><span class="mb-1 block text-xs font-semibold text-ink-muted">Cotización a ARS</span><input type="number" name="cotizacion" min="0.000001" step="0.000001" :value="entryMoney.rate" :disabled="entryRateDisabled" :required="entryMoney.currency !== 'ARS'" :class="fieldClass" @input="onEntryRateInput" /><span v-if="entryMoney.currency !== 'ARS' && !currencyRate(entryMoney.currency)" class="mt-1 block text-xs text-warning-strong">No hay cotización configurada para esta empresa. Ingresala manualmente.</span></label>
-            <label class="block"><span class="mb-1 block text-xs font-semibold text-ink-muted">Odómetro</span><input type="number" name="kilometraje" min="1" step="1" :value="editingEntry?.kilometraje ?? ''" :class="fieldClass" /></label>
-            <label class="block"><span class="mb-1 block text-xs font-semibold text-ink-muted">Estación</span><input type="text" name="estacion" maxlength="120" :value="editingEntry?.estacion ?? ''" :class="fieldClass" /></label>
-            <label class="block"><span class="mb-1 block text-xs font-semibold text-ink-muted">Tramo (opcional)</span><select name="tramo_id" :value="editingEntry?.tramo_id ?? ''" :class="fieldClass"><option value="">Todo el viaje</option><option v-for="leg in legs" :key="leg.id" :value="leg.id">{{ leg.orden }} · {{ leg.origen }} → {{ leg.destino }}</option></select></label>
-            <label class="block"><span class="mb-1 block text-xs font-semibold text-ink-muted">Comprobante</span><input type="text" name="comprobante" maxlength="80" :value="editingEntry?.comprobante ?? ''" :class="fieldClass" /></label>
-            <label class="block sm:col-span-2 lg:col-span-3"><span class="mb-1 block text-xs font-semibold text-ink-muted">Observaciones</span><input type="text" name="observaciones" maxlength="500" :value="editingEntry?.observaciones ?? ''" :class="fieldClass" /></label>
+            <label class="block"><span class="mb-1 block text-xs font-semibold text-ink-muted">Odómetro</span><input type="number" name="kilometraje" min="1" step="1" v-model="entryDraft.kilometraje" :class="fieldClass" /></label>
+            <label class="block"><span class="mb-1 block text-xs font-semibold text-ink-muted">Estación</span><input type="text" name="estacion" maxlength="120" v-model="entryDraft.estacion" :class="fieldClass" /></label>
+            <label class="block"><span class="mb-1 block text-xs font-semibold text-ink-muted">Tramo (opcional)</span><select name="tramo_id" v-model="entryDraft.tramoId" :class="fieldClass"><option value="">Todo el viaje</option><option v-for="leg in legs" :key="leg.id" :value="leg.id">{{ leg.orden }} · {{ leg.origen }} → {{ leg.destino }}</option></select></label>
+            <label class="block"><span class="mb-1 block text-xs font-semibold text-ink-muted">Comprobante</span><input type="text" name="comprobante" maxlength="80" v-model="entryDraft.comprobante" :class="fieldClass" /></label>
+            <label class="block sm:col-span-2 lg:col-span-3"><span class="mb-1 block text-xs font-semibold text-ink-muted">Observaciones</span><input type="text" name="observaciones" maxlength="500" v-model="entryDraft.observaciones" :class="fieldClass" /></label>
           </div>
           <p v-if="entryEquivalentArs !== null" class="mt-3 text-sm font-semibold text-ink">Equivalente: {{ money(entryEquivalentArs, 'ARS') }}</p>
           <label v-if="editingEntry" class="mt-4 block"><span class="mb-1 block text-xs font-semibold text-ink-muted">Motivo del cambio</span><input type="text" name="motivo_cambio" maxlength="500" :class="fieldClass" placeholder="Explicá por qué corregís este movimiento" /><span class="mt-1 block text-xs text-ink-muted">Obligatorio solo si cambiás importe, moneda o cotización.</span></label>
@@ -1627,17 +1676,17 @@ const facts = computed(() => {
           <p class="mt-3 rounded-lg bg-surface-subtle px-3 py-2 text-sm text-ink-muted" data-testid="entry-loaded-summary">{{ loadedSummaryText('expense') }}</p>
           <div class="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
             <label class="block"><span class="mb-1 block text-xs font-semibold text-ink-muted">Categoría</span><AutocompleteSelect v-model="expenseCategoryId" name="categoria_id" :options="expenseCategoryOptions" placeholder="Buscá o escribí una categoría" :allow-create="canCreateExpenseCategories" empty-label="No hay categorías con ese nombre" @create="(name) => openCategoryModal(name)" /><span v-if="canCreateExpenseCategories" class="mt-1 block text-xs text-ink-muted">Si no existe, escribila y usá "Dar de alta" para crearla sin salir del viaje.</span></label>
-            <label class="block"><span class="mb-1 block text-xs font-semibold text-ink-muted">Concepto del catálogo</span><AutocompleteSelect v-model="expenseConceptId" name="concepto_id" :options="expenseConceptOptions" placeholder="Buscá o escribí un concepto" :allow-create="canCreateConcepts" empty-label="No hay conceptos con ese nombre" @update:model-value="(value) => applyConceptToForm(expenseForm, value)" @create="(name) => openConceptModal(name, 'expense')" /><span v-if="canCreateConcepts" class="mt-1 block text-xs text-ink-muted">Si no existe, escribilo y usá “Dar de alta” para crearlo sin salir del viaje.</span></label>
-            <label class="block"><span class="mb-1 block text-xs font-semibold text-ink-muted">Cantidad</span><input type="number" name="cantidad" min="0.01" step="0.01" :value="editingEntry?.cantidad ?? 1" :class="fieldClass" @input="applyConceptToForm(expenseForm, expenseConceptId)" /></label>
-            <label class="block"><span class="mb-1 block text-xs font-semibold text-ink-muted">Fecha y hora</span><input type="datetime-local" name="fecha" :value="editingEntry ? inputDateTime(editingEntry.fecha) : nowLocal()" required :class="fieldClass" /></label>
-            <label class="block"><span class="mb-1 block text-xs font-semibold text-ink-muted">Importe</span><input type="number" name="importe" min="0.01" step="0.01" :value="entryMoney.amount" required :class="fieldClass" @input="onEntryAmountInput" /></label>
+            <label class="block"><span class="mb-1 block text-xs font-semibold text-ink-muted">Concepto del catálogo</span><AutocompleteSelect v-model="expenseConceptId" name="concepto_id" :options="expenseConceptOptions" placeholder="Buscá o escribí un concepto" :allow-create="canCreateConcepts" empty-label="No hay conceptos con ese nombre" @update:model-value="(value) => applyConceptToForm('expense', value)" @create="(name) => openConceptModal(name, 'expense')" /><span v-if="canCreateConcepts" class="mt-1 block text-xs text-ink-muted">Si no existe, escribilo y usá “Dar de alta” para crearlo sin salir del viaje.</span></label>
+            <label class="block"><span class="mb-1 block text-xs font-semibold text-ink-muted">Cantidad</span><input type="number" name="cantidad" min="0.01" step="0.01" v-model="entryDraft.cantidad" :class="fieldClass" @input="applyConceptToForm('expense', expenseConceptId)" /></label>
+            <label class="block"><span class="mb-1 block text-xs font-semibold text-ink-muted">Fecha y hora</span><input type="datetime-local" name="fecha" v-model="entryDraft.fechaHora" required :class="fieldClass" /></label>
+            <label class="block"><span class="mb-1 block text-xs font-semibold text-ink-muted">Importe</span><input type="number" name="importe" min="0.01" step="0.01" :value="entryMoney.amount" :readonly="entryDraft.importeReadOnly" required :class="fieldClass" @input="onEntryAmountInput" /></label>
             <label class="block"><span class="mb-1 block text-xs font-semibold text-ink-muted">Moneda</span><select name="moneda" :value="entryMoney.currency" :class="fieldClass" @change="onEntryCurrencyChange"><option v-for="currency in currencies" :key="currency.code" :value="currency.code">{{ currency.code }} · {{ currency.label }}</option></select></label>
             <label class="block"><span class="mb-1 block text-xs font-semibold text-ink-muted">Cotización a ARS</span><input type="number" name="cotizacion" min="0.000001" step="0.000001" :value="entryMoney.rate" :disabled="entryRateDisabled" :required="entryMoney.currency !== 'ARS'" :class="fieldClass" @input="onEntryRateInput" /><span v-if="entryMoney.currency !== 'ARS' && !currencyRate(entryMoney.currency)" class="mt-1 block text-xs text-warning-strong">No hay cotización configurada para esta empresa. Ingresala manualmente.</span></label>
-            <label class="block"><span class="mb-1 block text-xs font-semibold text-ink-muted">Medio de pago</span><select name="medio_pago_id" :value="editingEntry?.medio_pago_id ?? ''" :class="fieldClass"><option value="">Sin medio</option><option v-for="method in options.paymentMethods" :key="method.id" :value="method.id">{{ method.label }}</option></select></label>
-            <label class="block"><span class="mb-1 block text-xs font-semibold text-ink-muted">Tramo (opcional)</span><select name="tramo_id" :value="editingEntry?.tramo_id ?? ''" :class="fieldClass"><option value="">Todo el viaje</option><option v-for="leg in legs" :key="leg.id" :value="leg.id">{{ leg.orden }} · {{ leg.origen }} → {{ leg.destino }}</option></select></label>
-            <label class="block"><span class="mb-1 block text-xs font-semibold text-ink-muted">Pagado por</span><select name="pagado_por" :value="editingEntry?.pagado_por ?? defaultExpensePayer" :class="fieldClass"><option value="EMPRESA">Empresa</option><option value="CHOFER">Chofer (a reintegrar)</option><option value="CAJA">Caja del chofer</option></select><span class="mt-1 block text-xs text-ink-muted">{{ expensePayerHint }}</span></label>
-            <label class="block"><span class="mb-1 block text-xs font-semibold text-ink-muted">Comprobante</span><input type="text" name="comprobante" maxlength="80" :value="editingEntry?.comprobante ?? ''" :class="fieldClass" /></label>
-            <label class="block sm:col-span-2 lg:col-span-3"><span class="mb-1 block text-xs font-semibold text-ink-muted">Observaciones</span><input type="text" name="observaciones" maxlength="500" :value="editingEntry?.observaciones ?? ''" :class="fieldClass" /></label>
+            <label class="block"><span class="mb-1 block text-xs font-semibold text-ink-muted">Medio de pago</span><select name="medio_pago_id" v-model="entryDraft.medioPagoId" :class="fieldClass"><option value="">Sin medio</option><option v-for="method in options.paymentMethods" :key="method.id" :value="method.id">{{ method.label }}</option></select></label>
+            <label class="block"><span class="mb-1 block text-xs font-semibold text-ink-muted">Tramo (opcional)</span><select name="tramo_id" v-model="entryDraft.tramoId" :class="fieldClass"><option value="">Todo el viaje</option><option v-for="leg in legs" :key="leg.id" :value="leg.id">{{ leg.orden }} · {{ leg.origen }} → {{ leg.destino }}</option></select></label>
+            <label class="block"><span class="mb-1 block text-xs font-semibold text-ink-muted">Pagado por</span><select name="pagado_por" v-model="entryDraft.pagadoPor" :class="fieldClass"><option value="EMPRESA">Empresa</option><option value="CHOFER">Chofer (a reintegrar)</option><option value="CAJA">Caja del chofer</option></select><span class="mt-1 block text-xs text-ink-muted">{{ expensePayerHint }}</span></label>
+            <label class="block"><span class="mb-1 block text-xs font-semibold text-ink-muted">Comprobante</span><input type="text" name="comprobante" maxlength="80" v-model="entryDraft.comprobante" :class="fieldClass" /></label>
+            <label class="block sm:col-span-2 lg:col-span-3"><span class="mb-1 block text-xs font-semibold text-ink-muted">Observaciones</span><input type="text" name="observaciones" maxlength="500" v-model="entryDraft.observaciones" :class="fieldClass" /></label>
           </div>
           <p class="mt-2 text-xs text-ink-muted">Si el concepto no permite editar el importe, se calcula como cantidad × importe unitario.</p>
           <p v-if="entryEquivalentArs !== null" class="mt-2 text-sm font-semibold text-ink">Equivalente: {{ money(entryEquivalentArs, 'ARS') }}</p>
@@ -1651,16 +1700,16 @@ const facts = computed(() => {
           <p class="text-sm text-ink-muted">Estadías y otros haberes del chofer. Elegí un concepto para calcular el importe por cantidad.</p>
           <p class="mt-3 rounded-lg bg-surface-subtle px-3 py-2 text-sm text-ink-muted" data-testid="entry-loaded-summary">{{ loadedSummaryText('earning') }}</p>
           <div class="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-            <label v-if="driverOptions.length > 1" class="block"><span class="mb-1 block text-xs font-semibold text-ink-muted">Chofer</span><select name="empleado_id" :value="editingEntry?.empleado_id ?? driverOptions[0]?.value" :class="fieldClass"><option v-for="driver in driverOptions" :key="driver.value" :value="driver.value">{{ driver.label }}</option></select></label>
-            <input v-else type="hidden" name="empleado_id" :value="editingEntry?.empleado_id ?? driverOptions[0]?.value ?? ''">
-            <label class="block"><span class="mb-1 block text-xs font-semibold text-ink-muted">Fecha</span><input type="date" name="fecha" :value="editingEntry?.fecha ?? today" required :class="fieldClass" /></label>
-            <label class="block"><span class="mb-1 block text-xs font-semibold text-ink-muted">Concepto del catálogo</span><AutocompleteSelect v-model="earningConceptId" name="concepto_id" :options="earningConceptOptions" placeholder="Buscá o escribí un concepto" :allow-create="canCreateConcepts" empty-label="No hay conceptos con ese nombre" @update:model-value="(value) => applyConceptToForm(earningForm, value)" @create="(name) => openConceptModal(name, 'earning')" /><span v-if="canCreateConcepts" class="mt-1 block text-xs text-ink-muted">Si no existe, escribilo y usá “Dar de alta” para crearlo sin salir del viaje.</span></label>
-            <label class="block"><span class="mb-1 block text-xs font-semibold text-ink-muted">Cantidad (días o unidades)</span><input type="number" name="cantidad" min="0.01" step="0.01" :value="editingEntry?.cantidad ?? 1" :class="fieldClass" @input="applyConceptToForm(earningForm, earningConceptId)" /></label>
-            <label class="block"><span class="mb-1 block text-xs font-semibold text-ink-muted">Importe</span><input type="number" name="importe" min="0.01" step="0.01" :value="entryMoney.amount" required :class="fieldClass" @input="onEntryAmountInput" /></label>
+            <label v-if="driverOptions.length > 1" class="block"><span class="mb-1 block text-xs font-semibold text-ink-muted">Chofer</span><select name="empleado_id" v-model="entryDraft.empleadoId" :class="fieldClass"><option v-for="driver in driverOptions" :key="driver.value" :value="driver.value">{{ driver.label }}</option></select></label>
+            <input v-else type="hidden" name="empleado_id" :value="entryDraft.empleadoId">
+            <label class="block"><span class="mb-1 block text-xs font-semibold text-ink-muted">Fecha</span><input type="date" name="fecha" v-model="entryDraft.fechaDia" required :class="fieldClass" /></label>
+            <label class="block"><span class="mb-1 block text-xs font-semibold text-ink-muted">Concepto del catálogo</span><AutocompleteSelect v-model="earningConceptId" name="concepto_id" :options="earningConceptOptions" placeholder="Buscá o escribí un concepto" :allow-create="canCreateConcepts" empty-label="No hay conceptos con ese nombre" @update:model-value="(value) => applyConceptToForm('earning', value)" @create="(name) => openConceptModal(name, 'earning')" /><span v-if="canCreateConcepts" class="mt-1 block text-xs text-ink-muted">Si no existe, escribilo y usá “Dar de alta” para crearlo sin salir del viaje.</span></label>
+            <label class="block"><span class="mb-1 block text-xs font-semibold text-ink-muted">Cantidad (días o unidades)</span><input type="number" name="cantidad" min="0.01" step="0.01" v-model="entryDraft.cantidad" :class="fieldClass" @input="applyConceptToForm('earning', earningConceptId)" /></label>
+            <label class="block"><span class="mb-1 block text-xs font-semibold text-ink-muted">Importe</span><input type="number" name="importe" min="0.01" step="0.01" :value="entryMoney.amount" :readonly="entryDraft.importeReadOnly" required :class="fieldClass" @input="onEntryAmountInput" /></label>
             <label class="block"><span class="mb-1 block text-xs font-semibold text-ink-muted">Moneda</span><select name="moneda" :value="entryMoney.currency" :class="fieldClass" @change="onEntryCurrencyChange"><option v-for="currency in currencies" :key="currency.code" :value="currency.code">{{ currency.code }} · {{ currency.label }}</option></select></label>
             <label class="block"><span class="mb-1 block text-xs font-semibold text-ink-muted">Cotización a ARS</span><input type="number" name="cotizacion" min="0.000001" step="0.000001" :value="entryMoney.rate" :disabled="entryRateDisabled" :required="entryMoney.currency !== 'ARS'" :class="fieldClass" @input="onEntryRateInput" /><span v-if="entryMoney.currency !== 'ARS' && !currencyRate(entryMoney.currency)" class="mt-1 block text-xs text-warning-strong">No hay cotización configurada para esta empresa. Ingresala manualmente.</span></label>
-            <label class="block sm:col-span-2 lg:col-span-3"><span class="mb-1 block text-xs font-semibold text-ink-muted">Concepto libre (si no elegís uno del catálogo)</span><input type="text" name="concepto" maxlength="120" :value="editingEntry?.concepto ?? ''" :class="fieldClass" /></label>
-            <label class="block sm:col-span-2 lg:col-span-3"><span class="mb-1 block text-xs font-semibold text-ink-muted">Observaciones</span><input type="text" name="observaciones" maxlength="500" :value="editingEntry?.observaciones ?? ''" :class="fieldClass" /></label>
+            <label class="block sm:col-span-2 lg:col-span-3"><span class="mb-1 block text-xs font-semibold text-ink-muted">Concepto libre (si no elegís uno del catálogo)</span><input type="text" name="concepto" maxlength="120" v-model="entryDraft.concepto" :class="fieldClass" /></label>
+            <label class="block sm:col-span-2 lg:col-span-3"><span class="mb-1 block text-xs font-semibold text-ink-muted">Observaciones</span><input type="text" name="observaciones" maxlength="500" v-model="entryDraft.observaciones" :class="fieldClass" /></label>
           </div>
           <p class="mt-2 text-xs text-ink-muted">Si el concepto no permite editar el importe, se calcula como cantidad × importe unitario.</p>
           <p v-if="entryEquivalentArs !== null" class="mt-2 text-sm font-semibold text-ink">Equivalente: {{ money(entryEquivalentArs, 'ARS') }}</p>
@@ -1698,12 +1747,12 @@ const facts = computed(() => {
           <p class="text-sm text-ink-muted">La caja inicial, los anticipos y los adelantos de sueldo aumentan el importe a rendir, pero no son costo del viaje. Las devoluciones reducen el saldo pendiente.</p>
           <p class="mt-3 rounded-lg bg-surface-subtle px-3 py-2 text-sm text-ink-muted" data-testid="entry-loaded-summary">{{ loadedSummaryText('cash') }}</p>
           <div class="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-            <label class="block"><span class="mb-1 block text-xs font-semibold text-ink-muted">Tipo</span><select name="tipo" :value="editingEntry?.tipo ?? 'ANTICIPO'" :class="fieldClass"><option value="CAJA_INICIAL">Caja inicial</option><option value="ANTICIPO">Anticipo</option><option value="RETIRO">Adelanto de sueldo</option><option value="DEVOLUCION">Devolución</option></select></label>
-            <label class="block"><span class="mb-1 block text-xs font-semibold text-ink-muted">Fecha y hora</span><input type="datetime-local" name="fecha" :value="editingEntry ? inputDateTime(editingEntry.fecha) : nowLocal()" required :class="fieldClass" /></label>
+            <label class="block"><span class="mb-1 block text-xs font-semibold text-ink-muted">Tipo</span><select name="tipo" v-model="entryDraft.tipo" :class="fieldClass"><option value="CAJA_INICIAL">Caja inicial</option><option value="ANTICIPO">Anticipo</option><option value="RETIRO">Adelanto de sueldo</option><option value="DEVOLUCION">Devolución</option></select></label>
+            <label class="block"><span class="mb-1 block text-xs font-semibold text-ink-muted">Fecha y hora</span><input type="datetime-local" name="fecha" v-model="entryDraft.fechaHora" required :class="fieldClass" /></label>
             <label class="block"><span class="mb-1 block text-xs font-semibold text-ink-muted">Importe</span><input type="number" name="importe" min="0.01" step="0.01" :value="entryMoney.amount" required :class="fieldClass" @input="onEntryAmountInput" /></label>
             <label class="block"><span class="mb-1 block text-xs font-semibold text-ink-muted">Moneda</span><select name="moneda" :value="entryMoney.currency" :class="fieldClass" @change="onEntryCurrencyChange"><option v-for="currency in currencies" :key="currency.code" :value="currency.code">{{ currency.code }} · {{ currency.label }}</option></select></label>
             <label class="block"><span class="mb-1 block text-xs font-semibold text-ink-muted">Cotización a ARS</span><input type="number" name="cotizacion" min="0.000001" step="0.000001" :value="entryMoney.rate" :disabled="entryRateDisabled" :required="entryMoney.currency !== 'ARS'" :class="fieldClass" @input="onEntryRateInput" /><span v-if="entryMoney.currency !== 'ARS' && !currencyRate(entryMoney.currency)" class="mt-1 block text-xs text-warning-strong">No hay cotización configurada para esta empresa. Ingresala manualmente.</span></label>
-            <label class="block sm:col-span-2 lg:col-span-3"><span class="mb-1 block text-xs font-semibold text-ink-muted">Observaciones</span><input type="text" name="observaciones" maxlength="500" :value="editingEntry?.observaciones ?? ''" :class="fieldClass" /></label>
+            <label class="block sm:col-span-2 lg:col-span-3"><span class="mb-1 block text-xs font-semibold text-ink-muted">Observaciones</span><input type="text" name="observaciones" maxlength="500" v-model="entryDraft.observaciones" :class="fieldClass" /></label>
           </div>
           <p v-if="entryEquivalentArs !== null" class="mt-3 text-sm font-semibold text-ink">Equivalente: {{ money(entryEquivalentArs, 'ARS') }}</p>
           <label v-if="editingEntry" class="mt-4 block"><span class="mb-1 block text-xs font-semibold text-ink-muted">Motivo del cambio</span><input type="text" name="motivo_cambio" maxlength="500" :class="fieldClass" placeholder="Explicá por qué corregís este movimiento" /><span class="mt-1 block text-xs text-ink-muted">Obligatorio solo si cambiás importe, moneda o cotización.</span></label>
