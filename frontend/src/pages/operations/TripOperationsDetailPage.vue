@@ -1,7 +1,7 @@
 <script setup>
 import * as uiLabels from '../../ui/labels.js'
 import * as format from '../../ui/format.js'
-import { computed, nextTick, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { ArrowDownTrayIcon, BanknotesIcon, BeakerIcon, BookOpenIcon, CheckCircleIcon, CurrencyDollarIcon, PencilSquareIcon, ReceiptPercentIcon, XCircleIcon } from '@heroicons/vue/24/outline'
 import PageHeading from './components/PageHeading.vue'
 import PanelCard from './components/PanelCard.vue'
@@ -733,6 +733,129 @@ const financialNote = computed(() => {
   return null
 })
 const liters = (value) => `${Number(value ?? 0).toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} L`
+// Lo que ya está cargado en el viaje, en una sola lista y en un solo lugar:
+// el operador lo necesita ver mientras carga, sin recorrer la pantalla.
+const chargeKinds = {
+  fuel: { label: 'Combustible', tone: 'bg-primary-subtle text-primary' },
+  expense: { label: 'Gasto', tone: 'bg-warning-subtle text-warning-strong' },
+  earning: { label: 'Haber', tone: 'bg-success-subtle text-success-strong' },
+  cash: { label: 'Caja', tone: 'bg-surface-muted text-ink-muted' },
+}
+const chargeNames = {
+  fuel: { one: 'carga de combustible', many: 'cargas de combustible' },
+  expense: { one: 'gasto', many: 'gastos' },
+  earning: { one: 'haber', many: 'haberes' },
+  cash: { one: 'movimiento de caja', many: 'movimientos de caja' },
+}
+const loadedCharges = computed(() => {
+  const rows = []
+  for (const load of fuel.value) {
+    rows.push({
+      key: `fuel-${load.id}`,
+      kind: 'fuel',
+      fecha: load.fecha,
+      detalle: `${number(load.litros)} L${load.estacion ? ` · ${load.estacion}` : ''}`,
+      tramo: legLabel(load.tramo_id),
+      importe: load.importe_ars ?? null,
+      sinPrecio: load.importe === null || load.importe === undefined,
+    })
+  }
+  for (const expense of expenses.value) {
+    rows.push({
+      key: `expense-${expense.id}`,
+      kind: 'expense',
+      fecha: expense.fecha,
+      detalle: [expense.concepto_catalogo, expense.categoria ? uiLabels.humanizeCode(expense.categoria) : ''].filter(Boolean).join(' · ') || 'Gasto del viaje',
+      tramo: legLabel(expense.tramo_id),
+      importe: expense.importe_ars ?? null,
+      sinPrecio: false,
+    })
+  }
+  for (const earning of otherEarnings.value) {
+    rows.push({
+      key: `earning-${earning.id}`,
+      kind: 'earning',
+      fecha: earning.fecha,
+      detalle: earningConceptLabel(earning),
+      tramo: earning.empleado || 'Chofer del viaje',
+      importe: earning.importe_ars ?? null,
+      sinPrecio: false,
+    })
+  }
+  for (const movement of cashMovements.value) {
+    rows.push({
+      key: `cash-${movement.id}`,
+      kind: 'cash',
+      fecha: movement.fecha,
+      detalle: cashTypeLabel[movement.tipo] ?? movement.tipo,
+      tramo: 'Caja del chofer',
+      importe: movement.importe_ars ?? null,
+      sinPrecio: false,
+    })
+  }
+  // De lo más reciente a lo más viejo: es el orden en que el operador carga.
+  return rows.sort((a, b) => String(b.fecha ?? '').localeCompare(String(a.fecha ?? '')))
+})
+const chargeSummary = computed(() => {
+  const summary = {}
+  for (const kind of Object.keys(chargeKinds)) {
+    const rows = loadedCharges.value.filter((row) => row.kind === kind)
+    summary[kind] = {
+      count: rows.length,
+      amount: rows.reduce((total, row) => total + Number(row.importe ?? 0), 0),
+      liters: kind === 'fuel' ? fuel.value.reduce((total, load) => total + Number(load.litros ?? 0), 0) : 0,
+      pending: rows.filter((row) => row.sinPrecio).length,
+    }
+  }
+  return summary
+})
+const recentCharges = computed(() => loadedCharges.value.slice(0, 6))
+// En el modal de carga, el operador ve lo que ya cargó de ese tipo antes de
+// cargar otra cosa: es lo que necesita para hablar con el chofer.
+const loadedSummaryText = (kind) => {
+  const summary = chargeSummary.value[kind]
+  const names = chargeNames[kind]
+  if (!summary || summary.count === 0) return `Todavía no cargaste ${names.many} en este viaje.`
+  const count = `${summary.count} ${summary.count === 1 ? names.one : names.many}`
+  const amount = money(summary.amount)
+  if (kind === 'fuel') return `Ya cargaste ${count} por ${amount} (${liters(summary.liters)}).`
+  return `Ya cargaste ${count} por ${amount}.`
+}
+// Mapa de la pantalla: con la página larga, el operador llega a la parte que
+// necesita sin recorrer todo el recorrido.
+const sectionNav = [
+  { id: 'viaje-cargas', label: 'Cargas' },
+  { id: 'viaje-tramos', label: 'Tramos' },
+  { id: 'viaje-liquidacion', label: 'Liquidación' },
+  { id: 'viaje-cierre', label: 'Cierre' },
+]
+const jumpTo = (id) => {
+  document.getElementById(id)?.scrollIntoView?.({ behavior: 'smooth', block: 'start' })
+}
+// La barra del mapa se pega debajo del encabezado de la aplicación: su alto
+// cambia con el ancho de la pantalla, así que se mide en vez de estimarlo.
+const headerOffset = ref('4.5rem')
+let headerResizeObserver = null
+const measureHeader = () => {
+  const header = document.querySelector('.ui-vt-header')
+  if (!header) return
+  const height = header.getBoundingClientRect().height
+  if (height > 0) headerOffset.value = `${Math.round(height)}px`
+}
+onMounted(() => {
+  measureHeader()
+  window.addEventListener('resize', measureHeader)
+  if (typeof ResizeObserver !== 'undefined') {
+    headerResizeObserver = new ResizeObserver(measureHeader)
+    const header = document.querySelector('.ui-vt-header')
+    if (header) headerResizeObserver.observe(header)
+  }
+})
+onBeforeUnmount(() => {
+  window.removeEventListener('resize', measureHeader)
+  headerResizeObserver?.disconnect()
+  headerResizeObserver = null
+})
 const consumptionValue = computed(() => {
   if (consumption.value.liters_per_100 === null || consumption.value.liters_per_100 === undefined) return 'Sin datos suficientes'
   return `${Number(consumption.value.liters_per_100).toLocaleString('es-AR', { maximumFractionDigits: 1 })} L/100 km`
@@ -847,6 +970,50 @@ const facts = computed(() => {
       </button>
     </section>
 
+    <!-- Mapa de la pantalla: el viaje es largo y el operador tiene que llegar
+         a la parte que necesita (tramos, liquidación, cierre) sin recorrer todo. -->
+    <nav aria-label="Secciones del viaje" class="sticky z-10 mb-5 bg-surface-subtle py-2" :style="{ top: headerOffset }" data-testid="trip-section-nav">
+      <div class="flex gap-2 overflow-x-auto">
+        <button v-for="section in sectionNav" :key="section.id" type="button" class="ui-interactive shrink-0 rounded-pill bg-surface-raised px-3.5 py-2 text-sm font-semibold text-ink-muted shadow-card hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-focus" :data-testid="`trip-nav-${section.id}`" @click="jumpTo(section.id)">{{ section.label }}</button>
+      </div>
+    </nav>
+
+    <PanelCard id="viaje-cargas" title="Cargas del viaje" class="mb-5">
+      <template #header-actions>
+        <span class="text-xs font-semibold text-ink-muted">Lo que ya cargaste</span>
+      </template>
+      <div class="grid grid-cols-2 gap-3 lg:grid-cols-4" data-testid="charge-tiles">
+        <article v-for="kind in Object.keys(chargeKinds)" :key="kind" class="rounded-2xl bg-surface-subtle p-3" :data-testid="`charge-tile-${kind}`">
+          <p class="text-xs font-semibold text-ink-muted">{{ chargeKinds[kind].label }}</p>
+          <p class="mt-1 text-lg font-bold text-ink">{{ money(chargeSummary[kind].amount) }}</p>
+          <p class="mt-0.5 text-xs text-ink-muted">
+            <template v-if="chargeSummary[kind].count === 0">Nada cargado</template>
+            <template v-else>{{ chargeSummary[kind].count }} {{ chargeSummary[kind].count === 1 ? chargeNames[kind].one : chargeNames[kind].many }}<span v-if="kind === 'fuel'"> · {{ liters(chargeSummary[kind].liters) }}</span></template>
+          </p>
+        </article>
+      </div>
+      <p v-if="loadedCharges.length === 0" class="mt-4 text-sm text-ink-muted">Todavía no cargaste nada en este viaje.</p>
+      <ul v-else class="mt-4 divide-y divide-border-subtle" data-testid="recent-charges">
+        <li v-for="charge in recentCharges" :key="charge.key" class="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 py-2">
+          <div class="min-w-0">
+            <p class="text-sm text-ink">
+              <span class="mr-2 rounded-pill px-2 py-0.5 text-xs font-bold" :class="chargeKinds[charge.kind].tone">{{ chargeKinds[charge.kind].label }}</span>
+              <span class="font-semibold">{{ charge.detalle }}</span>
+            </p>
+            <p class="mt-0.5 text-xs text-ink-muted">{{ fmtDateTime(charge.fecha) }} · {{ charge.tramo }}</p>
+          </div>
+          <p class="text-sm font-semibold text-ink">
+            <span v-if="charge.sinPrecio" class="rounded-full bg-warning-subtle px-2 py-0.5 text-xs font-semibold text-warning-strong">Sin precio</span>
+            <span v-else>{{ money(charge.importe) }}</span>
+          </p>
+        </li>
+      </ul>
+      <p v-if="loadedCharges.length > recentCharges.length" class="mt-3 text-xs text-ink-muted">
+        Se muestran las {{ recentCharges.length }} cargas más recientes.
+        <button type="button" class="font-semibold text-primary hover:underline" @click="jumpTo('viaje-cargas-detalle')">Ver el detalle de todas</button>
+      </p>
+    </PanelCard>
+
     <PanelCard title="Datos generales" class="mb-5">
       <dl class="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
         <div v-for="([label, value]) in facts" :key="label" class="min-w-0 rounded-2xl bg-surface-subtle p-3">
@@ -887,7 +1054,10 @@ const facts = computed(() => {
       <p v-if="financialNote" class="mt-3 rounded-lg border border-info/30 bg-info-subtle px-3 py-2 text-sm text-info-strong">{{ financialNote }}</p>
     </section>
 
-    <PanelCard title="Tramos" :count="legs.length" class="mb-5" allow-overflow>
+    <PanelCard id="viaje-tramos" title="Tramos" :count="legs.length" class="mb-5" allow-overflow>
+      <template #header-actions>
+        <span class="rounded-pill bg-surface-muted px-2.5 py-1 text-xs font-bold text-ink-muted">Recorrido</span>
+      </template>
       <p v-if="legs.length === 0" class="mb-4 text-sm text-ink-muted">Cargá el primer tramo con origen, destino, el flete de facturación y el acuerdo con el chofer.</p>
       <div v-else class="mb-4 overflow-x-auto">
         <table class="ui-table w-full min-w-[64rem] text-left text-sm">
@@ -998,7 +1168,10 @@ const facts = computed(() => {
       </article>
     </section>
 
-    <PanelCard title="Liquidación del chofer" class="mb-5" allow-overflow>
+    <PanelCard id="viaje-liquidacion" title="Liquidación del chofer" class="mb-5" allow-overflow>
+      <template #header-actions>
+        <span class="rounded-pill bg-surface-muted px-2.5 py-1 text-xs font-bold text-ink-muted">Chofer</span>
+      </template>
       <div v-if="canReattributeCompanyExpenses" class="mb-4 rounded-lg border border-warning/30 bg-warning-subtle px-3 py-3 text-sm text-warning-strong">
         <p><strong>{{ money(companyPaidExpensesAmount) }}</strong> en {{ companyPaidExpenses.length === 1 ? 'un gasto está marcado' : `${companyPaidExpenses.length} gastos están marcados` }} como «Pagado por: Empresa» y no descuentan el adelanto.</p>
         <p class="mt-1">Si el chofer los pagó con la plata del adelanto, pasalos a «Caja del chofer». El total a liquidar se recalcula al instante.</p>
@@ -1125,7 +1298,7 @@ const facts = computed(() => {
         </ul>
       </PanelCard>
 
-      <PanelCard title="Acciones" v-if="data.canStart || canClose">
+      <PanelCard id="viaje-cierre" :title="canClose ? 'Cierre del viaje' : 'Acciones del viaje'" v-if="data.canStart || canClose">
         <form v-if="data.canStart" method="post" :action="`${data.links?.detail ?? ''}/iniciar`" class="mb-5 rounded-2xl bg-surface-subtle p-4">
           <input type="hidden" :name="csrf.name" :value="csrf.hash" />
           <h3 class="flex items-center gap-2 text-sm font-bold text-ink"><CheckCircleIcon class="size-4 text-success" aria-hidden="true" />Registrar salida real</h3>
@@ -1184,7 +1357,7 @@ const facts = computed(() => {
       </PanelCard>
     </div>
 
-    <div class="space-y-5">
+    <div id="viaje-cargas-detalle" class="space-y-5">
       <PanelCard title="Combustible" :count="fuel.length">
         <p v-if="!canRegisterCosts" class="mb-4 rounded-lg bg-surface p-3 text-sm text-ink-muted">El viaje está cancelado o finalizado; sus costos quedan de solo lectura<template v-if="fuelWithoutPrice > 0 && canCompleteFuelPrices">, salvo el precio del combustible que falta</template>.</p>
         <div v-if="fuelWithoutPrice > 0" class="mb-4 flex flex-col gap-2 rounded-lg border border-warning/30 bg-warning-subtle px-3 py-2 text-sm text-warning-strong sm:flex-row sm:items-center sm:justify-between" data-fuel-pending-banner>
@@ -1407,6 +1580,7 @@ const facts = computed(() => {
           <input type="hidden" :name="csrf.name" :value="csrf.hash" />
           <input type="hidden" name="confirma_cotizacion_uno" value="0" />
           <p class="text-sm text-ink-muted">Los litros y el odómetro permiten calcular el consumo del viaje. Si todavía no tenés el precio, dejá el importe vacío: la carga queda en “Combustible sin precio” para completarla después.</p>
+          <p class="mt-3 rounded-lg bg-surface-subtle px-3 py-2 text-sm text-ink-muted" data-testid="entry-loaded-summary">{{ loadedSummaryText('fuel') }}</p>
           <div class="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
             <label class="block"><span class="mb-1 block text-xs font-semibold text-ink-muted">Fecha y hora</span><input type="datetime-local" name="fecha" :value="editingEntry ? inputDateTime(editingEntry.fecha) : nowLocal()" required :class="fieldClass" /></label>
             <label class="block"><span class="mb-1 block text-xs font-semibold text-ink-muted">Litros</span><input type="number" name="litros" min="0.01" step="0.01" :value="editingEntry?.litros ?? ''" required :class="fieldClass" /></label>
@@ -1428,6 +1602,7 @@ const facts = computed(() => {
           <input type="hidden" :name="csrf.name" :value="csrf.hash" />
           <input type="hidden" name="confirma_cotizacion_uno" value="0" />
           <p class="text-sm text-ink-muted">Peajes, viáticos, carga/descarga y otros gastos del viaje. Si elegís un concepto, podés calcular el importe por cantidad.</p>
+          <p class="mt-3 rounded-lg bg-surface-subtle px-3 py-2 text-sm text-ink-muted" data-testid="entry-loaded-summary">{{ loadedSummaryText('expense') }}</p>
           <div class="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
             <label class="block"><span class="mb-1 block text-xs font-semibold text-ink-muted">Categoría</span><AutocompleteSelect v-model="expenseCategoryId" name="categoria_id" :options="expenseCategoryOptions" placeholder="Buscá o escribí una categoría" :allow-create="canCreateExpenseCategories" empty-label="No hay categorías con ese nombre" @create="(name) => openCategoryModal(name)" /><span v-if="canCreateExpenseCategories" class="mt-1 block text-xs text-ink-muted">Si no existe, escribila y usá "Dar de alta" para crearla sin salir del viaje.</span></label>
             <label class="block"><span class="mb-1 block text-xs font-semibold text-ink-muted">Concepto del catálogo</span><AutocompleteSelect v-model="expenseConceptId" name="concepto_id" :options="expenseConceptOptions" placeholder="Buscá o escribí un concepto" :allow-create="canCreateConcepts" empty-label="No hay conceptos con ese nombre" @update:model-value="(value) => applyConceptToForm(expenseForm, value)" @create="(name) => openConceptModal(name, 'expense')" /><span v-if="canCreateConcepts" class="mt-1 block text-xs text-ink-muted">Si no existe, escribilo y usá “Dar de alta” para crearlo sin salir del viaje.</span></label>
@@ -1452,6 +1627,7 @@ const facts = computed(() => {
           <input type="hidden" :name="csrf.name" :value="csrf.hash" />
           <input type="hidden" name="confirma_cotizacion_uno" value="0" />
           <p class="text-sm text-ink-muted">Estadías y otros haberes del chofer. Elegí un concepto para calcular el importe por cantidad.</p>
+          <p class="mt-3 rounded-lg bg-surface-subtle px-3 py-2 text-sm text-ink-muted" data-testid="entry-loaded-summary">{{ loadedSummaryText('earning') }}</p>
           <div class="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
             <label v-if="driverOptions.length > 1" class="block"><span class="mb-1 block text-xs font-semibold text-ink-muted">Chofer</span><select name="empleado_id" :value="editingEntry?.empleado_id ?? driverOptions[0]?.value" :class="fieldClass"><option v-for="driver in driverOptions" :key="driver.value" :value="driver.value">{{ driver.label }}</option></select></label>
             <input v-else type="hidden" name="empleado_id" :value="editingEntry?.empleado_id ?? driverOptions[0]?.value ?? ''">
@@ -1498,6 +1674,7 @@ const facts = computed(() => {
           <input type="hidden" :name="csrf.name" :value="csrf.hash" />
           <input type="hidden" name="confirma_cotizacion_uno" value="0" />
           <p class="text-sm text-ink-muted">La caja inicial, los anticipos y los adelantos de sueldo aumentan el importe a rendir, pero no son costo del viaje. Las devoluciones reducen el saldo pendiente.</p>
+          <p class="mt-3 rounded-lg bg-surface-subtle px-3 py-2 text-sm text-ink-muted" data-testid="entry-loaded-summary">{{ loadedSummaryText('cash') }}</p>
           <div class="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
             <label class="block"><span class="mb-1 block text-xs font-semibold text-ink-muted">Tipo</span><select name="tipo" :value="editingEntry?.tipo ?? 'ANTICIPO'" :class="fieldClass"><option value="CAJA_INICIAL">Caja inicial</option><option value="ANTICIPO">Anticipo</option><option value="RETIRO">Adelanto de sueldo</option><option value="DEVOLUCION">Devolución</option></select></label>
             <label class="block"><span class="mb-1 block text-xs font-semibold text-ink-muted">Fecha y hora</span><input type="datetime-local" name="fecha" :value="editingEntry ? inputDateTime(editingEntry.fecha) : nowLocal()" required :class="fieldClass" /></label>
