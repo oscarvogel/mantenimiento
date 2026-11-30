@@ -106,7 +106,7 @@ onBeforeUnmount(() => cardMotionPreference?.revert())
 
     <div
       data-test="portal-grid"
-      class="grid items-start gap-7"
+      class="grid grid-cols-1 items-start gap-7"
       :class="{ 'xl:grid-cols-[minmax(0,1fr)_360px]': data.fleet }"
     >
     <div class="min-w-0 space-y-8">
@@ -225,7 +225,7 @@ onBeforeUnmount(() => cardMotionPreference?.revert())
         </p>
       </div>
 
-      <div v-if="modules.length" class="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+      <div v-if="modules.length" class="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
         <template v-for="module in modules" :key="module.key">
           <a
             v-if="module.state === 'available' && module.href"

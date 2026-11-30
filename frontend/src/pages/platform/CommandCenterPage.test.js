@@ -204,4 +204,11 @@ describe('CommandCenterPage', () => {
     expect(withFleet.get('[data-test="portal-grid"]').classes()).toContain('xl:grid-cols-[minmax(0,1fr)_360px]')
     expect(withFleet.get('#fleet-heading').text()).toBe('Estado de la flota')
   })
+
+  // Sin columna base minmax(0,1fr), un texto truncado ensancha la grilla y el celular la corta.
+  it('las grillas tienen una columna base que se adapta al celular', () => {
+    const wrapper = mount(CommandCenterPage, { props: { data: managementData } })
+    expect(wrapper.get('[data-test="portal-grid"]').classes()).toContain('grid-cols-1')
+    expect(wrapper.get('[data-module-card]').element.parentElement.classList.contains('grid-cols-1')).toBe(true)
+  })
 })
