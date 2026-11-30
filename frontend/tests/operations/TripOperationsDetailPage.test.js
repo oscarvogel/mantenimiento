@@ -1353,4 +1353,119 @@ describe('detalle de viaje operativo', () => {
       }
     })
   })
+// Pedido del video del 30/11/2026: ver lo que ya se cargó sin recorrer la
+// pantalla, y distinguir de una vez la parte de los tramos de la liquidación.
+describe('cargas del viaje y mapa de secciones', () => {
+  const baseCargas = (overrides = {}) => ({
+    ...data,
+    canRegisterCosts: true,
+    canEdit: true,
+    canStart: false,
+    canCancel: false,
+    canClose: true,
+    links: {
+      ...data.links,
+      fuel: '/mantenimiento/viajes/operativos/42/combustible',
+      expense: '/mantenimiento/viajes/operativos/42/gastos',
+      cash: '/mantenimiento/viajes/operativos/42/caja',
+      earnings: '/mantenimiento/viajes/operativos/42/haberes',
+    },
+    trip: { ...data.trip, estado: 'EN_CURSO', estado_label: 'En curso', fecha_salida_real: '2026-10-20 08:00:00', km_salida: 145300 },
+    assignments: [
+      { rol: 'TRACTOR', rol_label: 'Tractor / camión', label: 'AA111AA · T01', desde: '2026-10-20 08:00:00', hasta: null },
+      { rol: 'CHOFER', rol_label: 'Chofer', label: 'Pérez, Juan', empleado_id: 11, desde: '2026-10-20 08:00:00', hasta: null },
+    ],
+    legs: [
+      { id: 5, orden: 1, origen: 'Rosario', destino: 'Córdoba', flete_liquidacion_ars: 100000, commission_ars: 10000, assigned_costs_ars: 70000, margin_ars: 20000 },
+    ],
+    options: {
+      expenseCategories: [{ id: 1, label: 'Peaje' }],
+      paymentMethods: [{ id: 1, label: 'Efectivo' }],
+      currencies: [{ code: 'ARS', label: 'Peso argentino' }],
+      earningConcepts: [],
+      expenseConcepts: [],
+    },
+    totals: { fuel_liters: 150, fuel_amount_ars: 50000, expense_amount_ars: 20000, direct_cost_ars: 70000, has_legs: true },
+    fuel: [
+      { id: 1, tramo_id: 5, fecha: '2026-10-20 10:00:00', litros: 100, importe: 50000, moneda: 'ARS', importe_ars: 50000, kilometraje: 145000, estacion: 'YPF', comprobante: 'A-1', observaciones: null },
+      { id: 2, tramo_id: null, fecha: '2026-10-21 08:00:00', litros: 50, importe: null, moneda: 'ARS', importe_ars: null, kilometraje: null, estacion: 'Shell', comprobante: null, observaciones: null },
+    ],
+    expenses: [{ id: 3, tramo_id: 5, fecha: '2026-10-20 11:00:00', importe: 20000, moneda: 'ARS', importe_ars: 20000, categoria: 'Peaje', concepto_catalogo: 'Peaje Ruta 9', cantidad: 1, medio_pago: 'Efectivo', pagado_por: 'CAJA', comprobante: 'T-1', observaciones: null }],
+    otherEarnings: [{ id: 4, empleado_id: 11, empleado: 'Pérez, Juan', fecha: '2026-10-20', concepto: 'Espera', concepto_id: null, cantidad: 1, importe: 25000, importe_unitario: null, moneda: 'ARS', importe_ars: 25000, observaciones: null }],
+    cashMovements: [{ id: 5, tipo: 'ANTICIPO', fecha: '2026-10-20 07:00:00', importe: 100000, moneda: 'ARS', importe_ars: 100000, observaciones: null }],
+    ...overrides,
+  })
 
+  it('muestra arriba lo que ya está cargado, con el total de cada tipo', () => {
+    const wrapper = mount(TripOperationsDetailPage, { props: { data: baseCargas() } })
+
+    const tiles = wrapper.get('[data-testid="charge-tiles"]')
+    expect(tiles.text()).toContain('Combustible')
+    expect(tiles.text()).toContain('Gasto')
+    expect(tiles.text()).toContain('Haber')
+    expect(tiles.text()).toContain('Caja')
+    // El combustible sin precio no suma al costo, pero sí cuenta como carga.
+    expect(wrapper.get('[data-testid="charge-tile-fuel"]').text()).toContain('2 cargas de combustible')
+    expect(wrapper.get('[data-testid="charge-tile-fuel"]').text()).toContain('150,00 L')
+    expect(wrapper.get('[data-testid="charge-tile-fuel"]').text()).toContain('$\u00a050.000,00')
+    expect(wrapper.get('[data-testid="charge-tile-expense"]').text()).toContain('1 gasto')
+    expect(wrapper.get('[data-testid="charge-tile-expense"]').text()).toContain('$\u00a020.000,00')
+    expect(wrapper.get('[data-testid="charge-tile-earning"]').text()).toContain('$\u00a025.000,00')
+    expect(wrapper.get('[data-testid="charge-tile-cash"]').text()).toContain('$\u00a0100.000,00')
+
+    const recent = wrapper.get('[data-testid="recent-charges"]')
+    expect(recent.text()).toContain('YPF')
+    expect(recent.text()).toContain('Peaje Ruta 9')
+    expect(recent.text()).toContain('Anticipo')
+    // La carga sin precio se avisa, no se inventa un importe.
+    expect(recent.text()).toContain('Sin precio')
+    expect(recent.text()).toContain('Tramo 1: Rosario → Córdoba')
+    wrapper.unmount()
+  })
+
+  it('el modal de carga muestra lo que ya se cargó de ese tipo', async () => {
+    const wrapper = mount(TripOperationsDetailPage, { props: { data: baseCargas() } })
+
+    const fuelButton = wrapper.findAll('button').find((button) => button.text().includes('Cargar combustible'))
+    await fuelButton.trigger('click')
+    await nextTick()
+    expect(wrapper.get('[data-testid="entry-loaded-summary"]').text()).toContain('Ya cargaste 2 cargas de combustible por $\u00a050.000,00')
+    wrapper.get('dialog[open]')?.element?.close?.()
+    await nextTick()
+
+    const expenseButton = wrapper.findAll('button').find((button) => button.text().includes('Cargar gasto'))
+    await expenseButton.trigger('click')
+    await nextTick()
+    expect(wrapper.get('[data-testid="entry-loaded-summary"]').text()).toContain('Ya cargaste 1 gasto por $\u00a020.000,00')
+    wrapper.unmount()
+  })
+
+  it('ofrece un mapa para llegar a cada bloque de la pantalla', () => {
+    const wrapper = mount(TripOperationsDetailPage, { props: { data: baseCargas() } })
+
+    const nav = wrapper.get('[data-testid="trip-section-nav"]')
+    expect(nav.text()).toContain('Cargas')
+    expect(nav.text()).toContain('Tramos')
+    expect(nav.text()).toContain('Liquidación')
+    expect(nav.text()).toContain('Cierre')
+    // Cada chip tiene que encontrar su bloque en la pantalla.
+    expect(wrapper.find('#viaje-cargas').exists()).toBe(true)
+    expect(wrapper.find('#viaje-tramos').exists()).toBe(true)
+    expect(wrapper.find('#viaje-liquidacion').exists()).toBe(true)
+    expect(wrapper.find('#viaje-cierre').exists()).toBe(true)
+    // El salto tiene que dejar libre el encabezado y el mapa: si no, el
+    // título del bloque queda tapado.
+    expect(wrapper.attributes('style')).toContain('--trip-scroll-offset')
+    expect(wrapper.get('#viaje-tramos').classes()).toContain('scroll-mt-[calc(var(--trip-scroll-offset))]')
+    expect(wrapper.get('#viaje-liquidacion').classes()).toContain('scroll-mt-[calc(var(--trip-scroll-offset))]')
+    wrapper.unmount()
+  })
+
+  it('distingue de una vez la parte de los tramos de la de la liquidación', () => {
+    const wrapper = mount(TripOperationsDetailPage, { props: { data: baseCargas() } })
+
+    expect(wrapper.get('#viaje-tramos').text()).toContain('Recorrido')
+    expect(wrapper.get('#viaje-liquidacion').text()).toContain('Chofer')
+    wrapper.unmount()
+  })
+})
