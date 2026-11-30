@@ -1471,4 +1471,22 @@ describe('cargas del viaje y mapa de secciones', () => {
     expect(wrapper.get('#viaje-liquidacion').text()).toContain('Chofer')
     wrapper.unmount()
   })
+
+  it('vuelve al listado en la misma página y con los mismos filtros', () => {
+    window.history.replaceState({}, '', '/viajes/operativos/42?volver=%2Fviajes%2Foperativos%3Festado%3DFINALIZADO%26pagina%3D2')
+    const wrapper = mount(TripOperationsDetailPage, { props: { data } })
+
+    expect(wrapper.get('a[href="/viajes/operativos?estado=FINALIZADO&pagina=2"]').text()).toContain('Volver a viajes operativos')
+    wrapper.unmount()
+    window.history.replaceState({}, '', '/')
+  })
+
+  it('ignora un destino externo en volver y usa el listado por defecto', () => {
+    window.history.replaceState({}, '', '/viajes/operativos/42?volver=%2F%2Fevil.example%2Frobo')
+    const wrapper = mount(TripOperationsDetailPage, { props: { data } })
+
+    expect(wrapper.get('a[href="/mantenimiento/viajes/operativos"]').text()).toContain('Volver a viajes operativos')
+    wrapper.unmount()
+    window.history.replaceState({}, '', '/')
+  })
 })

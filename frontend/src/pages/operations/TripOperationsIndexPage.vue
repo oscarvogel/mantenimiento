@@ -57,6 +57,12 @@ const pageUrl = (page) => listUrl({ pagina: page <= 1 ? null : page })
 const pageSizeUrl = (size) => listUrl({ pagina: null, por_pagina: Number(size) === 25 ? null : size })
 const goToPage = (event) => window.location.assign(pageUrl(Number(event.target.value)))
 const changePageSize = (event) => window.location.assign(pageSizeUrl(event.target.value))
+// El detalle recibe la página, el tamaño y los filtros vigentes para que
+// «Volver a viajes operativos» regrese al mismo lugar del listado (#532).
+const detailUrl = (id) => {
+  const volver = `${window.location.pathname}${window.location.search}`
+  return `${links.value.index}/${id}?${new URLSearchParams({ volver })}`
+}
 </script>
 
 <template>
@@ -176,7 +182,7 @@ const changePageSize = (event) => window.location.assign(pageSizeUrl(event.targe
               </td>
               <td class="px-4 py-3 text-ink-muted">{{ (trip.choferes ?? []).join(' · ') || 'Sin chofer' }}</td>
               <td class="px-4 py-3 text-right text-ink-muted">{{ trip.paradas }}</td>
-              <td class="px-4 py-3 text-right"><a :href="`${links.index}/${trip.id}`" class="font-semibold text-primary hover:text-primary-hover">Ver viaje</a></td>
+              <td class="px-4 py-3 text-right"><a :href="detailUrl(trip.id)" class="font-semibold text-primary hover:text-primary-hover">Ver viaje</a></td>
             </tr>
           </tbody>
         </table>

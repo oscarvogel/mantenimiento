@@ -38,7 +38,7 @@ describe('viajes operativos', () => {
     expect(wrapper.text()).toContain('20/10/2026')
     expect(wrapper.text()).not.toContain('20/10/2026 08:00')
     expect(wrapper.get('form').attributes('method')).toBe('get')
-    expect(wrapper.get('a[href="/mantenimiento/viajes/operativos/42"]').text()).toContain('Ver viaje')
+    expect(wrapper.get('a[href^="/mantenimiento/viajes/operativos/42?"]').text()).toContain('Ver viaje')
     expect(wrapper.get('a[href="/mantenimiento/viajes/operativos/nuevo"]').text()).toContain('Nuevo viaje')
     wrapper.unmount()
   })
@@ -221,5 +221,16 @@ describe('paginación de viajes operativos (#532)', () => {
 
     const none = mount(TripOperationsIndexPage, { props: { data: pagedData(empty, { trips: [], hasActiveFilters: false }) } })
     expect(none.text()).toContain('Todavía no hay viajes operativos para mostrar')
+  })
+
+  it('pasa al detalle la página y los filtros actuales para poder volver al mismo lugar', () => {
+    const wrapper = mount(TripOperationsIndexPage, {
+      props: { data: pagedData({ page: 2, perPage: 25, total: 346, pages: 14, from: 26, to: 50 }) },
+    })
+
+    const detail = wrapper.findAll('a').find((link) => link.text() === 'Ver viaje')
+    const url = new URL(detail.attributes('href'), 'http://localhost')
+    expect(url.pathname).toBe('/viajes/operativos/1')
+    expect(url.searchParams.get('volver')).toBe('/viajes/operativos?estado=FINALIZADO&orden=asc&pagina=2')
   })
 })
