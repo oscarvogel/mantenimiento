@@ -11,6 +11,7 @@ use App\Domain\Trips\DriverLiquidationPercentage;
 use App\Domain\Trips\Trip;
 use App\Domain\Trips\TripCashMovement;
 use App\Domain\Trips\TripConsumption;
+use App\Domain\Trips\TripFuelDestination;
 use App\Domain\Trips\TripReturnOdometer;
 use App\Domain\Trips\TripSettlement;
 use DateTimeImmutable;
@@ -360,16 +361,26 @@ final class GetOperationalTrip
         $cashMovements = $detail['cashMovements'] ?? [];
 
         $fuelLiters = 0.0;
+        $fuelLitersCamaraFria = 0.0;
         $fuelAmount = 0.0;
         $fuelWithoutPrice = 0;
         $fuelLitersWithoutPrice = 0.0;
         $odometers = [];
         foreach ($fuel as $row) {
-            $fuelLiters += (float) $row['litros'];
+            $liters = (float) $row['litros'];
+            // El gasoil de la cámara fría suma como costo, no como consumo del
+            // camión: el L/100 km se calcula sólo con lo que cargó el tractor.
+            $camaraFria = ($row['destino'] ?? TripFuelDestination::Tractor->value)
+                === TripFuelDestination::CamaraFria->value;
+            if ($camaraFria) {
+                $fuelLitersCamaraFria += $liters;
+            } else {
+                $fuelLiters += $liters;
+            }
             if (($row['importe_ars'] ?? null) === null) {
                 // Sin precio todavía: suma al consumo pero no al costo.
                 $fuelWithoutPrice++;
-                $fuelLitersWithoutPrice += (float) $row['litros'];
+                $fuelLitersWithoutPrice += $liters;
             } else {
                 $fuelAmount += (float) $row['importe_ars'];
             }
@@ -413,6 +424,7 @@ final class GetOperationalTrip
 
         $detail['totals'] = [
             'fuel_liters' => round($fuelLiters, 2),
+            'fuel_liters_camara_fria' => round($fuelLitersCamaraFria, 2),
             'fuel_amount_ars' => round($fuelAmount, 2),
             'fuel_without_price' => $fuelWithoutPrice,
             'fuel_liters_without_price' => round($fuelLitersWithoutPrice, 2),

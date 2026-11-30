@@ -84,6 +84,43 @@ final class GetPanelCombustibleTest extends TestCase
         self::assertSame(8127, $payload['totales']['consumo']['km']);
     }
 
+    public function testChamberFuelDoesNotEnterTheTruckConsumption(): void
+    {
+        $reader = new FuelPanelReaderFake([
+            // 300 L al camión y 100 L a la cámara fría en 1.000 km.
+            $this->row(1, 21, 'FINALIZADO', '2026-10-30', '2026-11-17', 1000, 2000, 300.0, 3, 250000.0, 0, 0.0, [], 100.0),
+        ]);
+
+        $payload = (new GetPanelCombustible($reader, new FuelPanelClockFake()))->execute(
+            new ActorContext(7, 4, false, true, [], ['viajes.ver'], []),
+        );
+
+        $viaje = $payload['viajes'][0];
+        self::assertSame(300.0, $viaje['litros']);
+        self::assertSame(100.0, $viaje['litros_camara_fria']);
+        self::assertSame(30.0, $viaje['consumo_l100']);
+        self::assertSame(400.0, $payload['totales']['litros_total']);
+        self::assertSame(100.0, $payload['totales']['litros_camara_fria']);
+        self::assertSame(30.0, $payload['totales']['consumo']['litros_por_100km']);
+    }
+
+    public function testATripWithOnlyChamberFuelSaysWhyThereIsNoConsumption(): void
+    {
+        $reader = new FuelPanelReaderFake([
+            $this->row(1, 21, 'FINALIZADO', '2026-10-30', '2026-11-17', 1000, 2000, 0.0, 1, 60000.0, 0, 0.0, [], 80.0),
+        ]);
+
+        $payload = (new GetPanelCombustible($reader, new FuelPanelClockFake()))->execute(
+            new ActorContext(7, 4, false, true, [], ['viajes.ver'], []),
+        );
+
+        self::assertSame(
+            'Sólo hay gasoil de cámara fría: no hay litros del camión para calcular el consumo.',
+            $payload['viajes'][0]['motivo'],
+        );
+        self::assertNull($payload['viajes'][0]['consumo_l100']);
+    }
+
     public function testSaysThereIsNoAverageConsumptionWithoutMeasuredTrips(): void
     {
         $reader = new FuelPanelReaderFake([
@@ -226,6 +263,7 @@ final class GetPanelCombustibleTest extends TestCase
         int $cargasSinPrecio,
         float $litrosSinPrecio,
         array $pendientes = [],
+        float $litrosCamaraFria = 0.0,
     ): array {
         return [
             'id' => $id,
@@ -240,6 +278,7 @@ final class GetPanelCombustibleTest extends TestCase
             'patente' => 'ONN137',
             'equipo_id' => 7,
             'litros' => $litros,
+            'litros_camara_fria' => $litrosCamaraFria,
             'cargas' => $cargas,
             'importe_ars' => $importe,
             'cargas_sin_precio' => $cargasSinPrecio,

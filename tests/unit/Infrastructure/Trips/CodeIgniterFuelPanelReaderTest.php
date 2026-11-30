@@ -39,7 +39,7 @@ final class CodeIgniterFuelPanelReaderTest extends TestCase
         )');
         $this->db->query('CREATE TABLE viaje_operativo_combustible (
             id INTEGER PRIMARY KEY, viaje_id INTEGER, empresa_id INTEGER, sucursal_id INTEGER, tramo_id INTEGER NULL,
-            fecha DATETIME, litros DECIMAL(14,2), importe DECIMAL(18,4) NULL, moneda CHAR(3), cotizacion DECIMAL(18,6),
+            fecha DATETIME, litros DECIMAL(14,2), destino VARCHAR(20) NOT NULL DEFAULT \'TRACTOR\', importe DECIMAL(18,4) NULL, moneda CHAR(3), cotizacion DECIMAL(18,6),
             importe_ars DECIMAL(18,4) NULL, kilometraje INTEGER NULL, estacion VARCHAR(120) NULL,
             comprobante VARCHAR(80) NULL, observaciones VARCHAR(500) NULL, deleted_at DATETIME NULL
         )');
@@ -68,11 +68,13 @@ final class CodeIgniterFuelPanelReaderTest extends TestCase
             ['id' => 3, 'viaje_id' => 1, 'empresa_id' => 5, 'sucursal_id' => 10, 'rol' => 'TRACTOR', 'equipo_id' => 9, 'empleado_id' => null],
         ]);
         $this->db->table('viaje_operativo_combustible')->insertBatch([
-            ['id' => 1, 'viaje_id' => 1, 'empresa_id' => 4, 'sucursal_id' => 10, 'tramo_id' => null, 'fecha' => '2026-11-02 10:00:00', 'litros' => 512, 'importe' => 1196442, 'moneda' => 'ARS', 'cotizacion' => 1, 'importe_ars' => 1196442, 'deleted_at' => null],
-            ['id' => 2, 'viaje_id' => 1, 'empresa_id' => 4, 'sucursal_id' => 10, 'tramo_id' => null, 'fecha' => '2026-11-13 10:00:00', 'litros' => 193, 'importe' => null, 'moneda' => 'ARS', 'cotizacion' => 1, 'importe_ars' => null, 'deleted_at' => null],
+            ['id' => 1, 'viaje_id' => 1, 'empresa_id' => 4, 'sucursal_id' => 10, 'tramo_id' => null, 'fecha' => '2026-11-02 10:00:00', 'litros' => 512, 'destino' => 'TRACTOR', 'importe' => 1196442, 'moneda' => 'ARS', 'cotizacion' => 1, 'importe_ars' => 1196442, 'deleted_at' => null],
+            ['id' => 2, 'viaje_id' => 1, 'empresa_id' => 4, 'sucursal_id' => 10, 'tramo_id' => null, 'fecha' => '2026-11-13 10:00:00', 'litros' => 193, 'destino' => 'TRACTOR', 'importe' => null, 'moneda' => 'ARS', 'cotizacion' => 1, 'importe_ars' => null, 'deleted_at' => null],
             // Quitada: no cuenta.
-            ['id' => 3, 'viaje_id' => 1, 'empresa_id' => 4, 'sucursal_id' => 10, 'tramo_id' => null, 'fecha' => '2026-11-14 10:00:00', 'litros' => 999, 'importe' => 999999, 'moneda' => 'ARS', 'cotizacion' => 1, 'importe_ars' => 999999, 'deleted_at' => '2026-11-15 10:00:00'],
-            ['id' => 4, 'viaje_id' => 2, 'empresa_id' => 4, 'sucursal_id' => 20, 'tramo_id' => null, 'fecha' => '2026-11-11 10:00:00', 'litros' => 300, 'importe' => 600000, 'moneda' => 'ARS', 'cotizacion' => 1, 'importe_ars' => 600000, 'deleted_at' => null],
+            ['id' => 3, 'viaje_id' => 1, 'empresa_id' => 4, 'sucursal_id' => 10, 'tramo_id' => null, 'fecha' => '2026-11-14 10:00:00', 'litros' => 999, 'destino' => 'TRACTOR', 'importe' => 999999, 'moneda' => 'ARS', 'cotizacion' => 1, 'importe_ars' => 999999, 'deleted_at' => '2026-11-15 10:00:00'],
+            ['id' => 4, 'viaje_id' => 2, 'empresa_id' => 4, 'sucursal_id' => 20, 'tramo_id' => null, 'fecha' => '2026-11-11 10:00:00', 'litros' => 300, 'destino' => 'TRACTOR', 'importe' => 600000, 'moneda' => 'ARS', 'cotizacion' => 1, 'importe_ars' => 600000, 'deleted_at' => null],
+            // Gasoil de la cámara fría: suma al costo, no al consumo del camión.
+            ['id' => 5, 'viaje_id' => 1, 'empresa_id' => 4, 'sucursal_id' => 10, 'tramo_id' => null, 'fecha' => '2026-11-02 11:00:00', 'litros' => 80, 'destino' => 'CAMARA_FRIA', 'importe' => 200000, 'moneda' => 'ARS', 'cotizacion' => 1, 'importe_ars' => 200000, 'deleted_at' => null],
         ]);
 
         $this->reader = new CodeIgniterFuelPanelReader($this->db);
@@ -87,9 +89,11 @@ final class CodeIgniterFuelPanelReaderTest extends TestCase
         }
 
         self::assertArrayHasKey(21, $porNumero);
+        // `litros` es lo cargado al camión: la cámara fría va aparte.
         self::assertSame(705.0, $porNumero[21]['litros']);
-        self::assertSame(2, $porNumero[21]['cargas']);
-        self::assertSame(1196442.0, $porNumero[21]['importe_ars']);
+        self::assertSame(80.0, $porNumero[21]['litros_camara_fria']);
+        self::assertSame(3, $porNumero[21]['cargas']);
+        self::assertSame(1396442.0, $porNumero[21]['importe_ars']);
         self::assertSame(1, $porNumero[21]['cargas_sin_precio']);
         self::assertSame(193.0, $porNumero[21]['litros_sin_precio']);
         self::assertSame('ONN137', $porNumero[21]['patente']);

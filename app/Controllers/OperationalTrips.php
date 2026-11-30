@@ -385,6 +385,7 @@ final class OperationalTrips extends BaseController
                 $this->text('observaciones', 500),
                 $this->optionalInt('tramo_id'),
                 $this->confirmsRateOne(),
+                destination: $this->fuelDestination(),
             );
             service('registerTripFuel')->execute($this->actor(), $command);
 
@@ -546,6 +547,7 @@ final class OperationalTrips extends BaseController
                 $this->optionalInt('tramo_id'),
                 $this->confirmsRateOne(),
                 $this->changeReason(),
+                destination: $this->fuelDestination(),
             );
             service('updateTripFuelLoad')->execute($this->actor(), $command);
 

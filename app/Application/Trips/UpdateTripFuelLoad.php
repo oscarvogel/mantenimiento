@@ -73,6 +73,7 @@ final class UpdateTripFuelLoad
                 $command->station,
                 $command->receipt,
                 $command->notes,
+                $command->destination,
             );
             $monetaryChanged = ($command->amount === null)
                 ? ((float) ($current['importe'] ?? 0) !== 0.0 || $current['importe_ars'] !== null)

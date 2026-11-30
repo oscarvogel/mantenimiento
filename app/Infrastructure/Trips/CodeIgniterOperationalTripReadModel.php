@@ -7,6 +7,7 @@ namespace App\Infrastructure\Trips;
 use App\Application\Trips\OperationalTripFilters;
 use App\Application\Trips\Port\OperationalTripReadModel;
 use App\Domain\Trips\Trip;
+use App\Domain\Trips\TripFuelDestination;
 use App\Domain\Trips\TripLegLiquidationBasis;
 use CodeIgniter\Database\BaseConnection;
 
@@ -566,7 +567,7 @@ final class CodeIgniterOperationalTripReadModel implements OperationalTripReadMo
     private function fuelDetails(int $companyId, int $tripId): array
     {
         $rows = $this->db->table('viaje_operativo_combustible')
-            ->select('id, tramo_id, fecha, litros, importe, moneda, cotizacion, importe_ars, kilometraje, estacion, comprobante, observaciones')
+            ->select('id, tramo_id, fecha, litros, destino, importe, moneda, cotizacion, importe_ars, kilometraje, estacion, comprobante, observaciones')
             ->where('empresa_id', $companyId)
             ->where('viaje_id', $tripId)
             ->where('deleted_at', null)
@@ -579,6 +580,7 @@ final class CodeIgniterOperationalTripReadModel implements OperationalTripReadMo
             'tramo_id' => $row['tramo_id'] === null ? null : (int) $row['tramo_id'],
             'fecha' => $row['fecha'],
             'litros' => (float) $row['litros'],
+            'destino' => (string) ($row['destino'] ?? TripFuelDestination::Tractor->value),
             'importe' => $row['importe'] === null ? null : (float) $row['importe'],
             'moneda' => (string) $row['moneda'],
             'cotizacion' => (float) $row['cotizacion'],

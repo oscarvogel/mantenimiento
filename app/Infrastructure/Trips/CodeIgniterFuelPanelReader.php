@@ -6,6 +6,7 @@ namespace App\Infrastructure\Trips;
 
 use App\Application\Trips\FuelPanelFilters;
 use App\Application\Trips\Port\FuelPanelReader;
+use App\Domain\Trips\TripFuelDestination;
 use CodeIgniter\Database\BaseConnection;
 
 /**
@@ -32,12 +33,16 @@ final class CodeIgniterFuelPanelReader implements FuelPanelReader
         $viajes = $this->db->prefixTable('viajes_operativos');
         $sql = "SELECT v.id, v.numero, v.estado, v.sucursal_id, v.fecha_salida_real, v.fecha_regreso_real, "
             . 'v.km_salida, v.km_regreso, s.nombre AS sucursal, '
-            . 'COALESCE(f.litros, 0) AS litros, COALESCE(f.cargas, 0) AS cargas, '
+            . 'COALESCE(f.litros, 0) AS litros, COALESCE(f.litros_camara_fria, 0) AS litros_camara_fria, '
+            . 'COALESCE(f.cargas, 0) AS cargas, '
             . 'COALESCE(f.importe_ars, 0) AS importe_ars, '
             . 'COALESCE(f.cargas_sin_precio, 0) AS cargas_sin_precio, '
             . 'COALESCE(f.litros_sin_precio, 0) AS litros_sin_precio '
             . "FROM {$viajes} v "
-            . "LEFT JOIN (SELECT viaje_id, SUM(litros) AS litros, COUNT(*) AS cargas, "
+            . "LEFT JOIN (SELECT viaje_id, "
+            . "SUM(CASE WHEN destino = '" . TripFuelDestination::CamaraFria->value . "' THEN 0 ELSE litros END) AS litros, "
+            . "SUM(CASE WHEN destino = '" . TripFuelDestination::CamaraFria->value . "' THEN litros ELSE 0 END) AS litros_camara_fria, "
+            . 'COUNT(*) AS cargas, '
             . 'SUM(importe_ars) AS importe_ars, '
             . 'SUM(CASE WHEN importe IS NULL THEN 1 ELSE 0 END) AS cargas_sin_precio, '
             . 'SUM(CASE WHEN importe IS NULL THEN litros ELSE 0 END) AS litros_sin_precio '
@@ -88,6 +93,7 @@ final class CodeIgniterFuelPanelReader implements FuelPanelReader
                 'patente' => $tractors[$id]['patente'] ?? null,
                 'equipo_id' => $tractors[$id]['equipo_id'] ?? null,
                 'litros' => (float) $row['litros'],
+                'litros_camara_fria' => (float) $row['litros_camara_fria'],
                 'cargas' => (int) $row['cargas'],
                 'importe_ars' => (float) $row['importe_ars'],
                 'cargas_sin_precio' => (int) $row['cargas_sin_precio'],

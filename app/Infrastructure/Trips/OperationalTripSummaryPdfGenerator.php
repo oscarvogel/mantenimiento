@@ -74,7 +74,7 @@ final class OperationalTripSummaryPdfGenerator implements OperationalTripSummary
         $this->kpiGrid($pdf, [
             ['Km recorridos', $this->unit($kpis['km'] ?? null, 'km', 0)],
             [$draft ? 'Días de viaje (a hoy)' : 'Días de viaje', $this->unit($kpis['days'] ?? null, $kpis['days'] === 1 ? 'día' : 'días', 0)],
-            ['Litros cargados', $this->unit($kpis['liters'] ?? null, 'L', 2)],
+            ['Litros del camión', $this->unit($kpis['liters'] ?? null, 'L', 2)],
             ['Consumo', $this->unit($kpis['liters_per_100_km'] ?? null, 'L/100 km', 1)],
             ['Rendimiento', $this->unit($kpis['km_per_liter'] ?? null, 'km/L', 2)],
             ['Toneladas', $this->unit($kpis['tons'] ?? null, 'tn', 2)],
@@ -91,8 +91,12 @@ final class OperationalTripSummaryPdfGenerator implements OperationalTripSummary
             'ODOMETRO_COMBUSTIBLE' => 'Km y consumo estimados con el odómetro de las cargas de combustible: falta el odómetro de regreso.',
             default => 'Sin km recorridos: faltan el odómetro de regreso o al menos dos cargas de combustible con odómetro.',
         };
+        $camaraFria = (float) ($totals['fuel_liters_camara_fria'] ?? 0);
+        $notaCamara = $camaraFria > 0
+            ? ' El gasoil de cámara fría (' . $this->unit($camaraFria, 'L', 2) . ') suma al costo y no al consumo del camión.'
+            : '';
         $pdf->SetFont('Arial', 'I', 7.5);
-        $pdf->MultiCell(0, 4, $this->pdfText($note . ' Consumo = litros cargados en el viaje / km recorridos.'), 0, 'L');
+        $pdf->MultiCell(0, 4, $this->pdfText($note . ' Consumo = litros cargados al camión / km recorridos.' . $notaCamara), 0, 'L');
         $pdf->SetFont('Arial', '', 8);
         $pdf->Ln(3);
     }

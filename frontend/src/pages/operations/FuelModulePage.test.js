@@ -25,6 +25,8 @@ const panel = (overrides = {}) => ({
     viajes_sin_combustible: 1,
     cargas: 10,
     litros: 3312,
+    litros_camara_fria: 0,
+    litros_total: 3312,
     importe_ars: 4010061,
     cargas_sin_precio: 5,
     litros_sin_precio: 1431,
@@ -40,6 +42,7 @@ const panel = (overrides = {}) => ({
       fecha_salida: '2026-10-30',
       fecha_regreso: '2026-11-17',
       litros: 2812,
+      litros_camara_fria: 0,
       cargas: 8,
       importe_ars: 3110061,
       km: 7127,
@@ -167,6 +170,45 @@ describe('FuelModulePage', () => {
     expect(form.attributes('action')).toBe('/viajes/combustible/2/carga')
     expect(form.find('input[name="litros"]').exists()).toBe(true)
     expect(form.find('input[name="importe"]').exists()).toBe(true)
+    expect(form.find('select[name="destino"]').element.value).toBe('TRACTOR')
+    expect(form.find('select[name="destino"]').text()).toContain('Cámara fría')
+  })
+
+  it('separa el gasoil de la cámara fría del consumo del camión', () => {
+    const wrapper = mountPage({
+      panel: panel({
+        totales: {
+          viajes: 1,
+          viajes_con_combustible: 1,
+          viajes_sin_combustible: 0,
+          cargas: 3,
+          litros: 300,
+          litros_camara_fria: 100,
+          litros_total: 400,
+          importe_ars: 250000,
+          cargas_sin_precio: 0,
+          litros_sin_precio: 0,
+          consumo: { litros_por_100km: 30, viajes_medidos: 1, litros: 300, km: 1000 },
+        },
+        viajes: [
+          {
+            id: 1, numero: 21, estado: 'FINALIZADO', sucursal: 'Posadas', patente: 'ONN137',
+            fecha_salida: '2026-10-30', fecha_regreso: '2026-11-17', litros: 300, litros_camara_fria: 100,
+            cargas: 3, importe_ars: 250000, km: 1000, consumo_l100: 30,
+            cargas_sin_precio: 0, litros_sin_precio: 0, motivo: null, cargas_pendientes: [],
+            puede_cargar: false, puede_completar_precio: false,
+            url_viaje: '/viajes/operativos/1', url_cargar: '/viajes/combustible/1/carga',
+          },
+        ],
+      }),
+    })
+
+    const tarjeta = wrapper.find('[data-testid="fuel-kpi-litros"]')
+    expect(tarjeta.text()).toContain('400 L')
+    expect(tarjeta.text()).toContain('300 L al camión')
+    expect(tarjeta.text()).toContain('100 L a la cámara fría')
+    expect(wrapper.text()).toContain('30 L/100')
+    expect(wrapper.text()).toContain('+ 100 L cámara fría')
   })
 
   it('no ofrece cargar en un viaje que ya termino', () => {

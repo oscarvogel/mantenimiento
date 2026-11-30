@@ -270,7 +270,8 @@ Puerto del consumidor: vive en `Application/Telematic/Port` porque la conciliaci
 combustible es de Telemetría, y el adaptador `App\Infrastructure\Trips\CodeIgniterViajesDeclaradosReader`
 es de Viajes porque es quien conoce sus tablas. Devuelve solo viajes `EN_CURSO` y
 `FINALIZADO` con salida real que se superponen con el período; los litros son la suma de las
-cargas vigentes (sin `deleted_at`) y el tractor es la primera asignación `TRACTOR`. Cada
+cargas vigentes (sin `deleted_at`) con destino `TRACTOR` —el gasoil de la cámara fría no se
+declara contra el tanque del camión— y el tractor es la primera asignación `TRACTOR`. Cada
 consulta del adaptador lleva `empresa_id`, también las de asignaciones, combustible y equipos.
 `$sucursalIds` en null son todas las de la empresa; una lista vacía no devuelve nada. Un viaje
 con regreso anterior a la salida queda afuera: Viajes lo conserva para revisión (regla 20).

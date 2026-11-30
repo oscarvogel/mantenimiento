@@ -38,7 +38,8 @@ final class CodeIgniterViajesDeclaradosReaderTest extends TestCase
             id INTEGER PRIMARY KEY, viaje_id INTEGER, empresa_id INTEGER, sucursal_id INTEGER, rol VARCHAR(20), equipo_id INTEGER NULL, empleado_id INTEGER NULL
         )');
         $this->db->query('CREATE TABLE viaje_operativo_combustible (
-            id INTEGER PRIMARY KEY, viaje_id INTEGER, empresa_id INTEGER, litros DECIMAL(14,2), deleted_at DATETIME NULL
+            id INTEGER PRIMARY KEY, viaje_id INTEGER, empresa_id INTEGER, litros DECIMAL(14,2),
+            destino VARCHAR(20) NOT NULL DEFAULT \'TRACTOR\', deleted_at DATETIME NULL
         )');
 
         $this->db->table('equipos')->insertBatch([
@@ -71,10 +72,12 @@ final class CodeIgniterViajesDeclaradosReaderTest extends TestCase
             ['id' => 5, 'viaje_id' => 7, 'empresa_id' => 5, 'sucursal_id' => 10, 'rol' => 'TRACTOR', 'equipo_id' => 9, 'empleado_id' => null],
         ]);
         $this->db->table('viaje_operativo_combustible')->insertBatch([
-            ['id' => 1, 'viaje_id' => 1, 'empresa_id' => 4, 'litros' => '200.00', 'deleted_at' => null],
-            ['id' => 2, 'viaje_id' => 1, 'empresa_id' => 4, 'litros' => '219.50', 'deleted_at' => null],
-            ['id' => 3, 'viaje_id' => 1, 'empresa_id' => 4, 'litros' => '999.00', 'deleted_at' => '2026-11-02 10:00:00'],
-            ['id' => 4, 'viaje_id' => 7, 'empresa_id' => 5, 'litros' => '500.00', 'deleted_at' => null],
+            ['id' => 1, 'viaje_id' => 1, 'empresa_id' => 4, 'litros' => '200.00', 'destino' => 'TRACTOR', 'deleted_at' => null],
+            ['id' => 2, 'viaje_id' => 1, 'empresa_id' => 4, 'litros' => '219.50', 'destino' => 'TRACTOR', 'deleted_at' => null],
+            ['id' => 3, 'viaje_id' => 1, 'empresa_id' => 4, 'litros' => '999.00', 'destino' => 'TRACTOR', 'deleted_at' => '2026-11-02 10:00:00'],
+            ['id' => 4, 'viaje_id' => 7, 'empresa_id' => 5, 'litros' => '500.00', 'destino' => 'TRACTOR', 'deleted_at' => null],
+            // Gasoil de la cámara fría: no se declara contra el tanque del tractor.
+            ['id' => 5, 'viaje_id' => 1, 'empresa_id' => 4, 'litros' => '50.00', 'destino' => 'CAMARA_FRIA', 'deleted_at' => null],
         ]);
 
         $this->reader = new CodeIgniterViajesDeclaradosReader($this->db, $this->zona);
@@ -101,6 +104,7 @@ final class CodeIgniterViajesDeclaradosReaderTest extends TestCase
     {
         $viaje = $this->porNumero(21);
 
+        // La carga de cámara fría (50 L) no infla lo declarado al tanque.
         self::assertSame(419.5, $viaje->litrosDeclarados);
         self::assertSame(2, $viaje->cargasDeclaradas);
         self::assertSame(7, $viaje->equipoId);

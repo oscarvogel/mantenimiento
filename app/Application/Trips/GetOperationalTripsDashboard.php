@@ -129,9 +129,12 @@ final class GetOperationalTripsDashboard
                 $summary['cancelados']++;
             }
 
-            $liters = (float) $row['litros'];
+            // El consumo del camión se mide con lo cargado al tractor: el
+            // gasoil de la cámara fría suma al costo, no al L/100 km.
+            $liters = (float) ($row['litros_tractor'] ?? $row['litros']);
             $summary['liters'] += $liters;
-            if ($liters > 0.0) {
+            $summary['liters_camara_fria'] += (float) ($row['litros_camara_fria'] ?? 0);
+            if ((float) $row['litros'] > 0.0) {
                 $summary['fuel_trips']++;
             }
             $summary['fuel_cost_ars'] += (float) $row['combustible_ars'];
@@ -171,6 +174,7 @@ final class GetOperationalTripsDashboard
             'km_trips' => 0,
             'km_coverage' => 0.0,
             'liters' => 0.0,
+            'liters_camara_fria' => 0.0,
             'fuel_trips' => 0,
             'liters_per_100' => null,
             'fuel_cost_ars' => 0.0,
@@ -220,7 +224,7 @@ final class GetOperationalTripsDashboard
             }
 
             $months[$month]['trips']++;
-            $months[$month]['liters'] += (float) $row['litros'];
+            $months[$month]['liters'] += (float) ($row['litros_tractor'] ?? $row['litros']);
             $months[$month]['billing_ars'] += (float) $row['flete_facturacion_ars'];
             if ($row['estado'] === Trip::FINALIZADO) {
                 $km = $this->distance->reliable($row['km_salida'], $row['km_regreso']);

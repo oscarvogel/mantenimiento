@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Controllers\Traits;
 
+use App\Domain\Trips\TripFuelDestination;
 use DateTimeImmutable;
 use DomainException;
 
@@ -73,6 +74,12 @@ trait InterpretsTripCostInput
         }
 
         return (float) $raw;
+    }
+
+    /** Destino de una carga de combustible: vacío es el camión. */
+    protected function fuelDestination(): TripFuelDestination
+    {
+        return TripFuelDestination::fromInput((string) $this->request->getPost('destino'));
     }
 
     protected function currency(): string

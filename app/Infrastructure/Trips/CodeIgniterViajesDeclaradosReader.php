@@ -6,6 +6,7 @@ namespace App\Infrastructure\Trips;
 
 use App\Application\Telematic\Port\ViajesDeclaradosReader;
 use App\Domain\Telematic\Conciliacion\ViajeDeclarado;
+use App\Domain\Trips\TripFuelDestination;
 use CodeIgniter\Database\BaseConnection;
 use DateTimeImmutable;
 use DateTimeZone;
@@ -35,10 +36,16 @@ final readonly class CodeIgniterViajesDeclaradosReader implements ViajesDeclarad
         }
 
         $combustible = $this->db->prefixTable('viaje_operativo_combustible');
+        $camaraFria = TripFuelDestination::CamaraFria->value;
         $builder = $this->db->table('viajes_operativos v')
             ->select('v.id, v.numero, v.estado, v.sucursal_id, v.fecha_salida_real, v.fecha_regreso_real, v.km_salida, v.km_regreso, COALESCE(f.litros, 0) AS litros, COALESCE(f.cargas, 0) AS cargas')
             ->join(
-                "(SELECT viaje_id, SUM(litros) AS litros, COUNT(*) AS cargas FROM {$combustible} WHERE deleted_at IS NULL AND empresa_id = " . (int) $empresaId . ' GROUP BY viaje_id) f',
+                // La conciliación es contra el tanque del camión: el gasoil de
+                // la cámara fría no se declara ahí y no debe inflar la diferencia.
+                "(SELECT viaje_id, "
+                . "SUM(CASE WHEN destino = '{$camaraFria}' THEN 0 ELSE litros END) AS litros, "
+                . "SUM(CASE WHEN destino = '{$camaraFria}' THEN 0 ELSE 1 END) AS cargas "
+                . "FROM {$combustible} WHERE deleted_at IS NULL AND empresa_id = " . (int) $empresaId . ' GROUP BY viaje_id) f',
                 'f.viaje_id = v.id',
                 'left',
                 false,

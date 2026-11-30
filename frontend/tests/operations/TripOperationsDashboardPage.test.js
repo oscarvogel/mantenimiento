@@ -91,6 +91,17 @@ describe('tablero de viajes operativos', () => {
     wrapper.unmount()
   })
 
+  it('muestra el gasoil de cámara fría aparte del consumo del camión', () => {
+    const payload = data()
+    payload.summary = { ...payload.summary, liters_camara_fria: 100 }
+    const wrapper = mount(TripOperationsDashboardPage, { props: { data: payload } })
+
+    expect(wrapper.text()).toContain('400 L')
+    expect(wrapper.text()).toContain('100 L de cámara fría, fuera del consumo')
+    expect(wrapper.text()).toContain('50,5 L/100 km')
+    wrapper.unmount()
+  })
+
   it('informa que el viaje no tiene recorrido cuando no hay tramos ni paradas', () => {
     const payload = data()
     payload.currentTrips = [{
@@ -115,7 +126,7 @@ describe('tablero de viajes operativos', () => {
     const wrapper = mount(TripOperationsDashboardPage, { props: { data: payload } })
 
     expect(wrapper.text()).toContain('Combustible')
-    expect(wrapper.text()).toContain('Litros cargados en el período')
+    expect(wrapper.text()).toContain('Litros cargados al camión en el período')
     expect(wrapper.text()).not.toContain('Económico del período')
     expect(wrapper.text()).not.toContain('1.400.000')
     expect(wrapper.text()).not.toContain('Resultado directo')
