@@ -392,4 +392,13 @@ describe('ReadingControlPage · confirmación y envío', () => {
     expect(dialogEl()).toBeNull()
     expect(fetchSpy).not.toHaveBeenCalled()
   })
+
+  // Seis columnas de ancho fijo solo entran desde 2xl: antes dejaban "Aplicar" fuera de la pantalla.
+  it('el filtro se reparte en filas hasta que entran las seis columnas', () => {
+    const classes = mountPage().get('form[method="get"]').classes()
+
+    expect(classes).toContain('grid-cols-1')
+    expect(classes).toContain('lg:grid-cols-3')
+    expect(classes.filter((name) => name.includes('13rem_13rem'))).toEqual([expect.stringMatching(/^2xl:/)])
+  })
 })
