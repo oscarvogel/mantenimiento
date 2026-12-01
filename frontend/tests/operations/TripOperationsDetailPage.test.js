@@ -326,6 +326,7 @@ describe('detalle de viaje operativo', () => {
     })
 
     expect(wrapper.text()).toContain('20 L/100 km')
+    expect(wrapper.get('[data-testid="summary-consumption"]').text()).toContain('20 L/100 km')
     // La caja no queda "pendiente de rendir": el adelanto se descuenta en la liquidación.
     expect(wrapper.text()).not.toContain('Pendiente de rendir')
     expect(wrapper.text()).toContain('Caja entregada')

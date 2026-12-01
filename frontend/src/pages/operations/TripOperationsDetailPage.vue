@@ -1096,7 +1096,7 @@ const facts = computed(() => {
     </PanelCard>
 
     <section aria-label="Resumen económico" class="mb-5">
-      <div class="grid grid-cols-2 gap-3 lg:grid-cols-5">
+      <div class="grid grid-cols-2 gap-3 lg:grid-cols-6">
         <article class="rounded-card bg-surface-raised p-4 shadow-card">
           <p class="text-xs font-semibold text-ink-muted">Comisión chofer</p>
           <p class="mt-2 text-xl font-bold text-ink">{{ moneyOrNoData(totals.commission_ars) }}</p>
@@ -1106,6 +1106,11 @@ const facts = computed(() => {
           <p class="text-xs font-semibold text-ink-muted">Combustible</p>
           <p class="mt-2 text-xl font-bold text-ink">{{ money(totals.fuel_amount_ars) }}</p>
           <p class="mt-1 text-xs text-ink-muted">{{ liters(totals.fuel_liters) }}<span v-if="Number(totals.fuel_liters_camara_fria ?? 0) > 0"> · + {{ liters(totals.fuel_liters_camara_fria) }} cámara fría</span></p>
+        </article>
+        <article class="rounded-card bg-surface-raised p-4 shadow-card" data-testid="summary-consumption">
+          <p class="text-xs font-semibold text-ink-muted">Consumo</p>
+          <p class="mt-2 text-xl font-bold text-ink">{{ consumptionValue }}</p>
+          <p class="mt-1 text-xs text-ink-muted">{{ consumptionSource }}</p>
         </article>
         <article class="rounded-card bg-surface-raised p-4 shadow-card">
           <p class="text-xs font-semibold text-ink-muted">Gastos</p>
@@ -1208,7 +1213,7 @@ const facts = computed(() => {
       </form>
     </PanelCard>
 
-    <section aria-label="Resumen de costos" class="mb-5 grid grid-cols-2 gap-3 lg:grid-cols-5">
+    <section aria-label="Resumen de costos" class="mb-5 grid grid-cols-2 gap-3 lg:grid-cols-4">
       <article class="rounded-card bg-surface-raised p-4 shadow-card">
         <p class="text-xs font-semibold text-ink-muted">Combustible</p>
         <p class="mt-2 text-xl font-bold text-ink">{{ liters(totals.fuel_liters) }}</p>
@@ -1222,11 +1227,6 @@ const facts = computed(() => {
         <p class="text-xs font-semibold text-ink-muted">Combustible + gastos</p>
         <p class="mt-2 text-xl font-bold text-ink">{{ money(totals.direct_cost_ars) }}</p>
         <p class="mt-1 text-xs text-ink-muted">sin comisión</p>
-      </article>
-      <article class="rounded-card bg-surface-raised p-4 shadow-card">
-        <p class="text-xs font-semibold text-ink-muted">Consumo</p>
-        <p class="mt-2 text-xl font-bold text-ink">{{ consumptionValue }}</p>
-        <p class="mt-1 text-xs text-ink-muted">{{ consumptionSource }}</p>
       </article>
       <article class="rounded-card bg-surface-raised p-4 shadow-card">
         <p class="text-xs font-semibold text-ink-muted">Caja entregada</p>
