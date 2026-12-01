@@ -280,7 +280,11 @@ final class GetDriverSettlementTest extends TestCase
         self::assertStringContainsString('Monto acordado', $text);
         self::assertStringContainsString('Por toneladas', $text);
         self::assertStringContainsString('30,000 t x ARS 45.000,00', $text);
-        self::assertStringContainsString('Saldo final de liquidaci', $text);
+        self::assertStringContainsString('Total a liquidar', $text);
+        self::assertStringContainsString('Cuenta corriente', $text);
+        self::assertStringContainsString('Gastos que pag', $text);
+        // La caja no queda pendiente: el adelanto se descuenta en la liquidación.
+        self::assertStringNotContainsStringIgnoringCase('pendiente de rendir', $text);
         self::assertStringContainsString('Firma del chofer', $text);
         self::assertStringNotContainsString('6.000.000', $text);
         self::assertStringNotContainsString('2.000.000', $text);

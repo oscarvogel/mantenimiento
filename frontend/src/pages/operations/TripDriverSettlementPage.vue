@@ -24,6 +24,13 @@ const cashMovements = computed(() => props.data.cashMovements ?? [])
 const cashExpenses = computed(() => props.data.cashExpenses ?? [])
 const draft = computed(() => props.data.status !== 'DEFINITIVA')
 const available = computed(() => Boolean(props.data.available))
+// Cuenta corriente del chofer: lo adelantado menos lo gastado con esa caja y las
+// devoluciones. Se descuenta de la liquidación; la caja no queda pendiente.
+const currentAccountBalance = computed(() => {
+  const accountBalance = Number(totals.value.account_balance_ars ?? 0)
+  const reimbursed = Number(totals.value.driver_expenses_ars ?? 0)
+  return accountBalance - reimbursed
+})
 
 const money = (value, currency = 'ARS') => format.formatMoney(value ?? 0, { currency, cents: true })
 const moneyOrNoData = (value, currency = 'ARS') => format.formatMoney(value, { currency, cents: true })
@@ -147,18 +154,17 @@ const identity = computed(() => [
           </ul>
         </div>
       </div>
-      <p class="mt-4 text-sm text-ink-muted">Saldo de caja pendiente de rendir: <span class="font-semibold text-ink">{{ money(totals.cash_balance_ars) }}</span></p>
+      <p class="mt-4 text-xs text-ink-muted">La caja cierra en cero: lo adelantado menos los gastos pagados con esa caja y las devoluciones se descuenta en la liquidación.</p>
     </PanelCard>
 
     <PanelCard title="Saldo final" class="mb-5">
       <dl v-if="available" class="space-y-2 text-sm" data-testid="driver-settlement-summary">
         <div class="flex items-center justify-between gap-3"><dt class="text-ink-muted">Comisión</dt><dd class="font-semibold text-ink">{{ money(totals.commission_ars) }}</dd></div>
         <div class="flex items-center justify-between gap-3"><dt class="text-ink-muted">Otros haberes</dt><dd class="font-semibold text-ink">{{ money(totals.other_earnings_ars) }}</dd></div>
-        <div class="flex items-center justify-between gap-3"><dt class="text-ink-muted">Gastos adelantados por el chofer</dt><dd class="font-semibold text-ink">{{ money(totals.driver_expenses_ars) }}</dd></div>
-        <div class="flex items-center justify-between gap-3"><dt class="text-ink-muted">Gastos pagados con caja</dt><dd class="font-semibold text-ink">{{ money(totals.cash_expenses_ars) }}</dd></div>
-        <div class="flex items-center justify-between gap-3"><dt class="text-ink-muted">Caja inicial, anticipos y adelantos de sueldo</dt><dd class="font-semibold text-danger-strong">- {{ money(totals.advances_ars) }}</dd></div>
-        <div class="flex items-center justify-between gap-3"><dt class="text-ink-muted">Devoluciones</dt><dd class="font-semibold text-ink">{{ money(totals.returns_ars) }}</dd></div>
-        <div class="flex items-center justify-between gap-3 border-t border-border-subtle pt-3"><dt class="text-base font-bold text-ink">{{ draft ? 'Saldo final (borrador)' : 'Saldo final de liquidación' }}</dt><dd class="text-xl font-extrabold" :class="totals.total_ars < 0 ? 'text-danger-strong' : 'text-primary'" data-testid="driver-settlement-total">{{ money(totals.total_ars) }}</dd></div>
+        <div class="flex items-center justify-between gap-3"><dt class="text-ink-muted">Cuenta corriente</dt><dd class="font-semibold" :class="currentAccountBalance < 0 ? 'text-danger-strong' : 'text-success-strong'">{{ money(currentAccountBalance) }}</dd></div>
+        <div class="flex items-center justify-between gap-3"><dt class="text-ink-muted">Gastos que pagó el chofer</dt><dd class="font-semibold text-ink">{{ money(totals.driver_expenses_ars) }}</dd></div>
+        <div class="flex items-center justify-between gap-3 border-t border-border-subtle pt-3"><dt class="text-base font-bold text-ink">{{ draft ? 'Total a liquidar (borrador)' : 'Total a liquidar' }}</dt><dd class="text-xl font-extrabold" :class="totals.total_ars < 0 ? 'text-danger-strong' : 'text-primary'" data-testid="driver-settlement-total">{{ money(totals.total_ars) }}</dd></div>
+        <p class="text-xs text-ink-muted">Cuenta corriente: {{ money(totals.advances_ars) }} de anticipos y adelantos de sueldo, menos {{ money(totals.cash_expenses_ars) }} de gastos pagados con esa caja y {{ money(totals.returns_ars) }} de devoluciones.</p>
         <p class="text-xs text-ink-muted">Importe positivo: a cobrar por el chofer. Importe negativo: saldo a rendir por el chofer.</p>
       </dl>
       <p v-else class="text-sm text-ink-muted">El saldo final se calcula cuando estén completos el chofer responsable, su porcentaje y las bases de liquidación de todos los tramos.</p>

@@ -326,7 +326,9 @@ describe('detalle de viaje operativo', () => {
     })
 
     expect(wrapper.text()).toContain('20 L/100 km')
-    expect(wrapper.text()).toContain('Pendiente de rendir')
+    // La caja no queda "pendiente de rendir": el adelanto se descuenta en la liquidación.
+    expect(wrapper.text()).not.toContain('Pendiente de rendir')
+    expect(wrapper.text()).toContain('Caja entregada')
     expect(wrapper.text()).toContain('YPF')
     expect(wrapper.text()).toContain('Peaje')
     expect(wrapper.text()).toContain('Anticipo')
@@ -670,6 +672,13 @@ describe('detalle de viaje operativo', () => {
     expect(wrapper.text()).toContain('Liquidación del chofer')
     expect(wrapper.text()).toContain('Total a liquidar')
     expect(wrapper.text()).toContain('$\u00a082.000,00')
+    expect(wrapper.text()).toContain('Cuenta corriente')
+    // Cuenta corriente = saldo de la cuenta menos los gastos que puso el chofer:
+    // -55.000 - 50.000 = -105.000. Es la línea que se descuenta, no una caja pendiente.
+    expect(wrapper.text()).toContain('$\u00a0105.000,00')
+    expect(wrapper.text()).toContain('Gastos que pagó el chofer')
+    // El detalle sigue visible para poder explicar el descuento.
+    expect(wrapper.text()).toContain('de anticipos y adelantos de sueldo')
     expect(wrapper.text()).toContain('Espera en descarga')
     expect(wrapper.text()).toContain('20/10/2026')
     expect(wrapper.findAll('button').some((button) => button.text().includes('Cargar haber'))).toBe(true)

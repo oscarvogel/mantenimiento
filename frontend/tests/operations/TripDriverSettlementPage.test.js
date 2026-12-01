@@ -78,7 +78,7 @@ describe('liquidación del chofer', () => {
     })
 
     expect(wrapper.get('[data-testid="driver-settlement-status"]').text()).toContain('BORRADOR')
-    expect(wrapper.text()).toContain('Saldo final (borrador)')
+    expect(wrapper.text()).toContain('Total a liquidar (borrador)')
     expect(wrapper.get('[data-testid="driver-settlement-pdf"]').text()).toContain('borrador')
     wrapper.unmount()
   })

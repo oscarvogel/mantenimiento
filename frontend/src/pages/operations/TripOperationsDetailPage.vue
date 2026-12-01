@@ -933,11 +933,13 @@ const consumptionValue = computed(() => {
 const consumptionSource = computed(() => consumption.value.source === 'ODOMETRO_VIAJE'
   ? 'sobre odómetro de salida y regreso'
   : (consumption.value.source === 'ODOMETRO_COMBUSTIBLE' ? 'estimado con odómetro de cargas' : 'faltan kilómetros o litros'))
-const cashBalanceLabel = computed(() => {
-  const balance = Number(totals.value.cash_balance_ars ?? 0)
-  if (balance > 0) return 'Pendiente de rendir'
-  if (balance < 0) return 'A favor del chofer'
-  return 'Sin saldo'
+// Cuenta corriente del chofer: lo adelantado menos lo gastado con esa caja y las
+// devoluciones. Es el importe que se descuenta de la liquidación, no una caja
+// pendiente de rendir: el adelanto se aplica y la caja cierra en cero.
+const currentAccountBalance = computed(() => {
+  const accountBalance = Number(settlement.value?.account_balance_ars ?? 0)
+  const driverExpenses = Number(settlement.value?.driver_expenses_ars ?? 0)
+  return accountBalance - driverExpenses
 })
 const cashAdvanceTotal = computed(() => cashMovements.value.reduce((total, movement) => {
   const amount = Number(movement.importe_ars ?? 0)
@@ -1206,7 +1208,7 @@ const facts = computed(() => {
       </form>
     </PanelCard>
 
-    <section aria-label="Resumen de costos" class="mb-5 grid grid-cols-2 gap-3 lg:grid-cols-6">
+    <section aria-label="Resumen de costos" class="mb-5 grid grid-cols-2 gap-3 lg:grid-cols-5">
       <article class="rounded-card bg-surface-raised p-4 shadow-card">
         <p class="text-xs font-semibold text-ink-muted">Combustible</p>
         <p class="mt-2 text-xl font-bold text-ink">{{ liters(totals.fuel_liters) }}</p>
@@ -1231,11 +1233,6 @@ const facts = computed(() => {
         <p class="mt-2 text-xl font-bold text-ink">{{ money(totals.cash_delivered_ars) }}</p>
         <p class="mt-1 text-xs text-ink-muted">devuelto {{ money(totals.cash_returned_ars) }}</p>
       </article>
-      <article class="rounded-card bg-surface-raised p-4 shadow-card">
-        <p class="text-xs font-semibold text-ink-muted">Saldo de caja</p>
-        <p class="mt-2 text-xl font-bold" :class="Number(totals.cash_balance_ars) === 0 ? 'text-ink' : 'text-warning-strong'">{{ money(totals.cash_balance_ars) }}</p>
-        <p class="mt-1 text-xs text-ink-muted">{{ cashBalanceLabel }}</p>
-      </article>
     </section>
 
     <PanelCard id="viaje-liquidacion" title="Liquidación del chofer" class="mb-5 scroll-mt-[calc(var(--trip-scroll-offset))]" allow-overflow>
@@ -1258,12 +1255,10 @@ const facts = computed(() => {
           <dl class="mt-4 space-y-2 text-sm">
             <div class="flex items-center justify-between gap-3"><dt class="text-ink-muted">Comisión</dt><dd class="font-semibold text-ink">{{ money(settlement.commission_ars) }}</dd></div>
             <div class="flex items-center justify-between gap-3"><dt class="text-ink-muted">Otros haberes</dt><dd class="font-semibold text-ink">{{ money(settlement.other_earnings_ars) }}</dd></div>
-            <div class="flex items-center justify-between gap-3"><dt class="text-ink-muted">Gastos pagados por el chofer</dt><dd class="font-semibold text-ink">{{ money(settlement.driver_expenses_ars) }}</dd></div>
-            <div class="flex items-center justify-between gap-3"><dt class="text-ink-muted">Gastos pagados con caja</dt><dd class="font-semibold text-ink">{{ money(settlement.cash_expenses_ars) }}</dd></div>
-            <div class="flex items-center justify-between gap-3"><dt class="text-ink-muted">Caja inicial, anticipos y adelantos de sueldo</dt><dd class="font-semibold text-danger-strong">- {{ money(settlement.advances_ars) }}</dd></div>
-            <div class="flex items-center justify-between gap-3"><dt class="text-ink-muted">Devoluciones</dt><dd class="font-semibold text-ink">{{ money(settlement.returns_ars) }}</dd></div>
-            <div class="flex items-center justify-between gap-3 border-t border-border-subtle pt-2"><dt class="font-semibold text-ink">Saldo de cuenta corriente</dt><dd class="font-bold" :class="settlement.account_balance_ars < 0 ? 'text-danger-strong' : 'text-success-strong'">{{ money(settlement.account_balance_ars) }}</dd></div>
+            <div class="flex items-center justify-between gap-3"><dt class="text-ink-muted">Cuenta corriente</dt><dd class="font-semibold" :class="currentAccountBalance < 0 ? 'text-danger-strong' : 'text-success-strong'">{{ money(currentAccountBalance) }}</dd></div>
+            <div class="flex items-center justify-between gap-3"><dt class="text-ink-muted">Gastos que pagó el chofer</dt><dd class="font-semibold text-ink">{{ money(settlement.driver_expenses_ars) }}</dd></div>
           </dl>
+          <p class="mt-2 text-xs text-ink-muted">Cuenta corriente: {{ money(settlement.advances_ars) }} de anticipos y adelantos de sueldo, menos {{ money(settlement.cash_expenses_ars) }} de gastos pagados con esa caja y {{ money(settlement.returns_ars) }} de devoluciones. Es lo que se descuenta de la liquidación; la caja cierra en cero.</p>
           <div class="mt-4 flex items-center justify-between gap-3 rounded-lg bg-primary/10 px-3 py-3">
             <p class="text-sm font-bold text-ink">Total a liquidar</p>
             <p class="text-xl font-extrabold" :class="settlement.total_ars < 0 ? 'text-danger-strong' : 'text-primary'">{{ money(settlement.total_ars) }}</p>

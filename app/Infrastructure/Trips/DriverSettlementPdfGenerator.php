@@ -15,6 +15,9 @@ final class DriverSettlementPdfGenerator implements DriverSettlementPdfRenderer
         $record = $statement['trip'] ?? [];
         $totals = $statement['totals'] ?? [];
         $draft = ($statement['status'] ?? null) !== 'DEFINITIVA';
+        // Cuenta corriente: lo adelantado menos los gastos pagados con esa caja y
+        // las devoluciones. Se descuenta de la liquidación; la caja cierra en cero.
+        $cuentaCorriente = (float) ($totals['account_balance_ars'] ?? 0) - (float) ($totals['driver_expenses_ars'] ?? 0);
 
         $pdf = new class('P', 'mm', 'A4') extends FPDF {
             public function Footer(): void
@@ -100,7 +103,7 @@ final class DriverSettlementPdfGenerator implements DriverSettlementPdfRenderer
         $this->summaryLine($pdf, 'Caja entregada (caja inicial, anticipos y adelantos de sueldo)', $this->money($totals['cash_delivered_ars'] ?? 0));
         $this->summaryLine($pdf, 'Gastos pagados con caja', $this->money(array_sum(array_column($statement['cashExpenses'] ?? [], 'importe_ars'))));
         $this->summaryLine($pdf, 'Devoluciones', $this->money($totals['cash_returned_ars'] ?? 0));
-        $this->summaryLine($pdf, 'Saldo de caja pendiente de rendir', $this->money($totals['cash_balance_ars'] ?? 0), true);
+        $this->summaryLine($pdf, 'Saldo de la caja (se aplica a la liquidación)', $this->money($totals['cash_balance_ars'] ?? 0), true);
         $pdf->Ln(2);
 
         $this->section($pdf, 'Resumen');
@@ -109,7 +112,7 @@ final class DriverSettlementPdfGenerator implements DriverSettlementPdfRenderer
             // Sin liquidación completa no se inventa un saldo: se dice qué falta.
             $pdf->SetFillColor(255, 243, 205);
             $pdf->SetFont('Arial', 'B', 11);
-            $pdf->Cell(120, 11, $this->pdfText('Saldo final (borrador)'), 1, 0, 'L', true);
+            $pdf->Cell(120, 11, $this->pdfText('Total a liquidar (borrador)'), 1, 0, 'L', true);
             $pdf->Cell(64, 11, $this->pdfText('Pendiente'), 1, 1, 'R', true);
             $pdf->SetFont('Arial', '', 9);
             $pdf->MultiCell(0, 6, $this->pdfText(
@@ -121,12 +124,13 @@ final class DriverSettlementPdfGenerator implements DriverSettlementPdfRenderer
         }
         $this->summaryLine($pdf, 'Comisión', $this->money($totals['commission_ars'] ?? 0));
         $this->summaryLine($pdf, 'Otros haberes', $this->money($totals['other_earnings_ars'] ?? 0));
-        $this->summaryLine($pdf, 'Saldo de cuenta corriente (gastos, caja, anticipos y devoluciones)', $this->money($totals['account_balance_ars'] ?? 0));
+        $this->summaryLine($pdf, 'Cuenta corriente (adelantos menos gastos de caja y devoluciones)', $this->money($cuentaCorriente));
+        $this->summaryLine($pdf, 'Gastos que pagó el chofer', $this->money($totals['driver_expenses_ars'] ?? 0));
         $pdf->Ln(1);
 
         $pdf->SetFillColor(232, 241, 252);
         $pdf->SetFont('Arial', 'B', 12);
-        $pdf->Cell(120, 11, $this->pdfText($draft ? 'Saldo final (borrador)' : 'Saldo final de liquidación'), 1, 0, 'L', true);
+        $pdf->Cell(120, 11, $this->pdfText($draft ? 'Total a liquidar (borrador)' : 'Total a liquidar'), 1, 0, 'L', true);
         $pdf->Cell(64, 11, $this->pdfText($this->money($totals['total_ars'] ?? 0)), 1, 1, 'R', true);
         $pdf->SetFont('Arial', '', 9);
         $pdf->MultiCell(0, 6, $this->pdfText(
