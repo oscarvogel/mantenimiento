@@ -539,6 +539,16 @@ final class CustomerReceiptsIntegrationTest extends TestCase
         self::assertSame('1234.57', Money::format(123_457));
     }
 
+    public function testDraftShowsWhatWillReduceTheDebtNotAPendingAmount(): void
+    {
+        // Regresión: el borrador informaba todo como «quedará pendiente».
+        $draft = $this->receipt(4, [$this->cash('400000'), $this->cheque('100', 'E_CHEQ')], [], false);
+
+        $totals = $this->getReceipt()->execute($this->actor(), $draft)['receipt']['totales'][0];
+        self::assertSame(400_100.0, $totals['acreditado']);
+        self::assertSame(0.0, $totals['pendiente']);
+    }
+
     public function testDraftCanBeDiscardedButConfirmedReceiptsCannot(): void
     {
         $storage = new class () implements \App\Application\CustomerAccounts\Port\ReceiptAttachmentStorage {

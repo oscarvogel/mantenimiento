@@ -113,6 +113,21 @@ bundle servido (`main-D8td1zsT.js`) contiene los textos nuevos. Log del día sin
 Esa primera corrida se hizo con la política anterior (eCheq pendiente hasta aceptarlo). Ver §6 bis
 para la corrida con la política definitiva.
 
+### 6 bis. Corrida con la regla definitiva
+
+Redeploy de `feat/536-recibos-multimoneda @ 684fdd1e` (deployment `9nad9t24osq0eyllvrmf1mqj`,
+contenedor `bdqictyu4q5xkfuh6aoh7sr8-20261202T192025`, sano; PAT borrado, quedan los 6 tokens
+previos). La migración ya estaba aplicada; 0 pendientes. Con todo medio acreditando al
+confirmar:
+
+- El recibo con efectivo y eCheq deja **los dos cobros `VIGENTE`**, dos haberes en el libro, el
+  documento baja por ambos y el cheque sigue `EN_CARTERA`.
+- Acreditar otra vez el eCheq se rechaza («ya impacta»).
+- El resto (anticipo sin otro haber, rechazo de compensación entre monedas, cargo con cobros no
+  anulable, lecturas y PDF, anulación con contraasientos) igual que en la corrida anterior.
+
+**20/20 en ARS y 21/21 en USD**, con rollback total.
+
 **Staging queda apuntando a `feat/536-recibos-multimoneda`.** Reapuntarlo a `main` antes de
 borrar la rama.
 

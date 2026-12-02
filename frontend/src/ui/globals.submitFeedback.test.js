@@ -30,6 +30,23 @@ describe('aviso de envío en formularios', () => {
     expect(form.getAttribute('aria-busy')).toBe('true')
   })
 
+  it('conserva el name/value del botón apretado aunque lo deshabilite (Guardar borrador / Confirmar)', () => {
+    document.body.innerHTML = '<form method="post" action="/recibos"><button type="submit" name="accion" value="borrador">Guardar borrador</button><button type="submit" name="accion" value="confirmar">Confirmar</button></form>'
+    const form = document.querySelector('form')
+    const confirm = form.querySelectorAll('button')[1]
+    // jsdom no informa event.submitter: se simula el evento que arma el navegador.
+    const event = new Event('submit', { bubbles: true, cancelable: true })
+    Object.defineProperty(event, 'submitter', { value: confirm })
+    form.dispatchEvent(event)
+
+    expect(confirm.disabled).toBe(true)
+    const copies = form.querySelectorAll('input[data-submitter-copy]')
+    expect(copies).toHaveLength(1)
+    expect(copies[0].name).toBe('accion')
+    expect(copies[0].value).toBe('confirmar')
+    expect(new FormData(form).getAll('accion')).toEqual(['confirmar'])
+  })
+
   it('con data-loading-label cambia el texto (login)', () => {
     const { button } = submit('<form method="post" data-submit-feedback data-loading-label="Ingresando…"><button>Ingresar</button></form>')
     expect(button.textContent).toBe('Ingresando…')

@@ -328,7 +328,10 @@ final class CodeIgniterCustomerReceiptReadModel implements CustomerReceiptReadMo
                 $entry['anulado'] += $amount;
             } else {
                 $entry['cobrado'] += $amount;
-                if ($state === CustomerPayment::VIGENTE) {
+                // En un borrador (sin cobro todavía) se informa lo que hará al confirmar.
+                $credits = $state === CustomerPayment::VIGENTE
+                    || ($state === null && PaymentInstrument::accreditsOnConfirmationFor((string) $row['medio'], $row['estado_verificacion'] ?? null));
+                if ($credits) {
                     $entry['acreditado'] += $amount;
                 } else {
                     $entry['pendiente'] += $amount;
