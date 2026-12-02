@@ -10,6 +10,7 @@ use App\Application\Trips\Port\TripLegRepository;
 use App\Application\Trips\Port\TripLocalityLookup;
 use App\Application\Trips\Port\TripDirectoryLookup;
 use App\Application\Trips\Port\TripFleetLookup;
+use App\Application\Trips\Port\TripCommercialForecast;
 use App\Application\Trips\Port\TripsUnitOfWork;
 use App\Domain\Trips\Trip;
 use App\Domain\Trips\TripAssignment;
@@ -25,6 +26,7 @@ final class CreateTrip
         private readonly TripDirectoryLookup $directory,
         private readonly TripLocalityLookup $localities,
         private readonly TripsUnitOfWork $unitOfWork,
+        private readonly ?TripCommercialForecast $forecast = null,
     ) {
     }
 
@@ -132,6 +134,8 @@ final class CreateTrip
             // viaje queda con su regreso estimado.
             $trip->syncPlannedReturn($this->legs->lastLegEndDate($companyId, $id));
             $this->trips->updatePlannedReturn($companyId, $id, $trip->plannedReturn(), $actor->userId());
+            // Los tramos con cliente y flete prevén deuda del cliente (#589).
+            $this->forecast?->tripChanged($actor, $companyId, $id);
 
             return new CreateTripResult($id, $number);
         });

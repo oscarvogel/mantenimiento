@@ -9,6 +9,7 @@ use App\Application\Trips\Port\OperationalTripRepository;
 use App\Application\Trips\Port\TripDirectoryLookup;
 use App\Application\Trips\Port\TripLegRepository;
 use App\Application\Trips\Port\TripLocalityLookup;
+use App\Application\Trips\Port\TripCommercialForecast;
 use App\Application\Trips\Port\TripsUnitOfWork;
 use App\Domain\Trips\Trip;
 use App\Domain\Trips\TripLeg;
@@ -22,6 +23,7 @@ final class AddTripLeg
         private readonly TripDirectoryLookup $directory,
         private readonly TripLocalityLookup $localities,
         private readonly TripsUnitOfWork $unitOfWork,
+        private readonly ?TripCommercialForecast $forecast = null,
     ) {
     }
 
@@ -76,6 +78,7 @@ final class AddTripLeg
 
             $legId = $this->legs->add($trip->companyId(), $trip->branchId(), $command->tripId, $leg, $actor->userId());
             $this->syncPlannedReturn($trip, $actor->userId());
+            $this->forecast?->legChanged($actor, $trip->companyId(), $legId);
 
             return $legId;
         });

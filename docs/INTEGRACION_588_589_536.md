@@ -124,6 +124,11 @@ al crear o editar un viaje y no toca la liquidación del chofer.
 
 ## 6. Checklist de integración de #589
 
+> **Superado (02/12/2026).** #589 se implementó con el previsto **fuera del libro**, por
+> decisión de Oscar: tabla propia `cliente_cc_previstos`, sin asientos ni ajustes y sin
+> imputaciones. Ver `docs/CUENTA_CORRIENTE_CLIENTES.md` («Deuda prevista») y
+> `docs/BITACORA_2026-12-02_DEUDA_PREVISTA_589.md`. Lo que sigue queda como el plan original.
+
 1. Agregar la modalidad `PREVISTA` a `ChargeDocument` y a `CustomerCharge::LEG_MODALITIES`
    **en el caso de uso de #589**, no en el de #588.
 2. Crear el cargo previsto con `importe_original` en la moneda original del

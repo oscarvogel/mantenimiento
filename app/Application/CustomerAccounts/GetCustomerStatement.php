@@ -32,7 +32,13 @@ final class GetCustomerStatement
             throw new DomainException('El cliente no existe o no pertenece a la empresa.');
         }
 
-        $balances = (array) ($statement['balances'] ?? []);
+        // El saldo del cliente incluye lo cargado en los viajes (#589).
+        $total = CustomerBalanceTotals::combine(
+            (array) ($statement['balances'] ?? []),
+            (float) ($statement['totals']['saldo_ars'] ?? 0),
+            (array) ($statement['forecast']['summary'] ?? []),
+        );
+        $balances = $total['currencies'];
         $catalog = [];
         foreach ($this->rates->currencies() as $currency) {
             $detail = $this->rates->currentRateDetail($companyId, $currency);
@@ -42,6 +48,7 @@ final class GetCustomerStatement
         }
 
         return $statement + [
+            'total' => $total,
             'documents' => $this->payments->customerDocuments($companyId, $customerId),
             'payments' => $this->payments->customerPayments($companyId, $customerId),
             'valuation' => $this->valuation($balances, $catalog),

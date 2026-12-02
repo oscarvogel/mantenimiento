@@ -24,7 +24,14 @@ final readonly class BillableLeg
         private string $estimatedCurrency,
         private ?float $estimatedRate,
         private ?float $estimatedArs,
+        private bool $tripCancelled = false,
     ) {
+    }
+
+    /** El viaje se canceló: sus tramos ya no prevén deuda (#589). */
+    public function tripCancelled(): bool
+    {
+        return $this->tripCancelled;
     }
 
     public function legId(): int

@@ -1383,6 +1383,7 @@ public static function getEquipmentTelemetry(bool $getShared = true): \App\Appli
             new \App\Infrastructure\Trips\CodeIgniterTripDirectoryLookup($db),
             new \App\Infrastructure\Trips\CodeIgniterTripLocalityLookup($db),
             new \App\Infrastructure\Trips\CodeIgniterTripsUnitOfWork($db),
+            new \App\Infrastructure\Trips\CustomerAccountsTripCommercialForecast(static::legForecastReconciler()),
         );
     }
 
@@ -1400,6 +1401,7 @@ public static function getEquipmentTelemetry(bool $getShared = true): \App\Appli
             new \App\Infrastructure\Trips\CodeIgniterTripDirectoryLookup($db),
             new \App\Infrastructure\Trips\CodeIgniterTripLocalityLookup($db),
             new \App\Infrastructure\Trips\CodeIgniterTripsUnitOfWork($db),
+            new \App\Infrastructure\Trips\CustomerAccountsTripCommercialForecast(static::legForecastReconciler()),
         );
     }
 
@@ -1471,6 +1473,7 @@ public static function getEquipmentTelemetry(bool $getShared = true): \App\Appli
             new \App\Infrastructure\Trips\CodeIgniterTripDirectoryLookup($db),
             new \App\Infrastructure\Trips\CodeIgniterTripLocalityLookup($db),
             new \App\Infrastructure\Trips\CodeIgniterTripsUnitOfWork($db),
+            new \App\Infrastructure\Trips\CustomerAccountsTripCommercialForecast(static::legForecastReconciler()),
         );
     }
 
@@ -1487,6 +1490,7 @@ public static function getEquipmentTelemetry(bool $getShared = true): \App\Appli
             new \App\Infrastructure\Trips\CodeIgniterTripLegRepository($db),
             new \App\Infrastructure\Trips\CodeIgniterTripLegCancellationStore($db),
             new \App\Infrastructure\Trips\CodeIgniterTripsUnitOfWork($db),
+            new \App\Infrastructure\Trips\CustomerAccountsTripCommercialForecast(static::legForecastReconciler()),
         );
     }
 
@@ -1804,6 +1808,7 @@ public static function getEquipmentTelemetry(bool $getShared = true): \App\Appli
         return new \App\Application\Trips\CancelTrip(
             new \App\Infrastructure\Trips\CodeIgniterOperationalTripRepository($db),
             new \App\Infrastructure\Trips\CodeIgniterTripsUnitOfWork($db),
+            new \App\Infrastructure\Trips\CustomerAccountsTripCommercialForecast(static::legForecastReconciler()),
         );
     }
 
@@ -2933,6 +2938,45 @@ return new AsignarPlan(
 
     // Cuenta corriente de clientes (#530): composition root del contexto.
 
+    /**
+     * Deuda prevista por tramo (#589). Lo usan Viajes (por su puerto
+     * `TripCommercialForecast`) y los casos de uso de la cuenta corriente.
+     */
+    public static function legForecastReconciler(bool $getShared = true): \App\Application\CustomerAccounts\LegForecastReconciler
+    {
+        if ($getShared) {
+            return static::getSharedInstance('legForecastReconciler');
+        }
+
+        $db = db_connect();
+
+        return new \App\Application\CustomerAccounts\LegForecastReconciler(
+            new \App\Infrastructure\CustomerAccounts\CodeIgniterBillableLegLookup($db),
+            new \App\Infrastructure\CustomerAccounts\CodeIgniterCustomerAccountRepository($db),
+            new \App\Infrastructure\CustomerAccounts\CodeIgniterLegForecastRepository($db),
+            new \App\Infrastructure\CustomerAccounts\CodeIgniterCustomerAccountsUnitOfWork($db),
+            new \App\Infrastructure\CustomerAccounts\SystemCustomerAccountsClock(),
+            static::auditTrail(),
+        );
+    }
+
+    public static function exceptTripFromForecast(bool $getShared = true): \App\Application\CustomerAccounts\ExceptTripFromForecast
+    {
+        if ($getShared) {
+            return static::getSharedInstance('exceptTripFromForecast');
+        }
+
+        $db = db_connect();
+
+        return new \App\Application\CustomerAccounts\ExceptTripFromForecast(
+            new \App\Infrastructure\CustomerAccounts\CodeIgniterLegForecastRepository($db),
+            static::legForecastReconciler(),
+            new \App\Infrastructure\CustomerAccounts\CodeIgniterCustomerAccountsUnitOfWork($db),
+            new \App\Infrastructure\CustomerAccounts\SystemCustomerAccountsClock(),
+            static::auditTrail(),
+        );
+    }
+
     public static function formalizeLegCharge(bool $getShared = true): \App\Application\CustomerAccounts\FormalizeLegCharge
     {
         if ($getShared) {
@@ -2948,6 +2992,7 @@ return new AsignarPlan(
             new \App\Infrastructure\CustomerAccounts\CodeIgniterCustomerAccountsUnitOfWork($db),
             new \App\Infrastructure\CustomerAccounts\SystemCustomerAccountsClock(),
             static::auditTrail(),
+            static::legForecastReconciler(),
         );
     }
 
@@ -2964,6 +3009,7 @@ return new AsignarPlan(
             new \App\Infrastructure\CustomerAccounts\CodeIgniterCustomerAccountsUnitOfWork($db),
             new \App\Infrastructure\CustomerAccounts\SystemCustomerAccountsClock(),
             static::auditTrail(),
+            static::legForecastReconciler(),
         );
     }
 
@@ -2981,6 +3027,7 @@ return new AsignarPlan(
             new \App\Infrastructure\CustomerAccounts\CodeIgniterCustomerAccountsUnitOfWork($db),
             new \App\Infrastructure\CustomerAccounts\SystemCustomerAccountsClock(),
             static::auditTrail(),
+            static::legForecastReconciler(),
         );
     }
 
@@ -2998,6 +3045,7 @@ return new AsignarPlan(
             new \App\Infrastructure\CustomerAccounts\CodeIgniterCustomerAccountsUnitOfWork($db),
             new \App\Infrastructure\CustomerAccounts\SystemCustomerAccountsClock(),
             static::auditTrail(),
+            static::legForecastReconciler(),
         );
     }
 

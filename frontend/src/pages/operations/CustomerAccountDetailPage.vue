@@ -3,6 +3,11 @@
  * Estado de cuenta de un cliente multimoneda (#588): tarjetas por moneda, vista
  * consolidada en pesos, documentos con su estado de cobranza y cobros con sus
  * diferencias de cambio.
+ *
+ * El saldo del cliente (#589) incluye la deuda prevista de los tramos con
+ * flete cargado. Los tramos previstos se listan con los documentos, marcados
+ * como «Previsto»; no reciben imputaciones hasta formalizarse, pero un cobro
+ * anticipado igual descuenta del saldo total.
  */
 import { computed, nextTick, ref } from 'vue'
 import PageHeading from './components/PageHeading.vue'
@@ -42,14 +47,18 @@ const today = () => {
 }
 const balanceClass = (value) => (value > 0 ? 'text-danger-strong' : (value < 0 ? 'text-success-strong' : 'text-ink-muted'))
 const balanceLabel = (value) => (value > 0 ? 'Saldo a cobrar' : (value < 0 ? 'Saldo a favor del cliente' : 'Cuenta saldada'))
-const currencyBalance = (code) => balances.value[code] ?? { saldo_original: 0, pendiente: 0, a_favor: 0, saldo_ars: 0 }
+// Saldo total = formalizado + previsto. Sin `total` (datos viejos) es el libro.
+const total = computed(() => props.data.total ?? { currencies: balances.value, ars: totals.value.saldo_ars ?? 0, formalizado_ars: totals.value.saldo_ars ?? 0, previsto_ars: 0, monedas_sin_cotizacion: [] })
+const currencyBalance = (code) => total.value.currencies?.[code] ?? { saldo_original: 0, pendiente: 0, a_favor: 0, previsto: 0 }
+const ledgerArs = (code) => balances.value[code]?.saldo_ars ?? 0
+const totalArsValue = computed(() => Number(total.value.ars ?? total.value.ars_parcial ?? 0))
 // El saldo a favor se muestra en positivo: lo que el cliente tiene a favor.
 const currencyAmount = (code) => {
   const balance = currencyBalance(code)
 
   return Number(balance.saldo_original ?? 0) < 0 ? Number(balance.a_favor ?? 0) : Number(balance.saldo_original ?? 0)
 }
-const balanceCodes = computed(() => Object.keys(balances.value).sort((a, b) => (a === 'ARS' ? -1 : (b === 'ARS' ? 1 : a.localeCompare(b)))))
+const balanceCodes = computed(() => Object.keys(total.value.currencies ?? {}).sort((a, b) => (a === 'ARS' ? -1 : (b === 'ARS' ? 1 : a.localeCompare(b)))))
 
 // Filtro de movimientos por moneda: la consulta entera o una sola moneda.
 const activeCurrency = ref(String(new URLSearchParams(window.location.search).get('moneda') ?? '').toUpperCase())
@@ -140,6 +149,30 @@ const imputedExceeds = computed(() => {
   return amount > 0 && imputedTotal.value > amount + 0.000001
 })
 
+// Deuda prevista (#589)
+const forecast = computed(() => props.data.forecast ?? { summary: {}, legs: [], unvalued: [], excepted: [] })
+const forecastLegs = computed(() => forecast.value.legs ?? [])
+const unvaluedLegs = computed(() => forecast.value.unvalued ?? [])
+const exceptedTrips = computed(() => forecast.value.excepted ?? [])
+const forecastSummary = computed(() => forecast.value.summary ?? {})
+const hasForecast = computed(() => forecastLegs.value.length > 0 || unvaluedLegs.value.length > 0 || exceptedTrips.value.length > 0)
+const documentCount = computed(() => documents.value.length + forecastLegs.value.length)
+const tripStatusLabel = (status) => ({ PLANIFICADO: 'Planificado', EN_CURSO: 'En curso', FINALIZADO: 'Finalizado' })[status] ?? status
+const route = (leg) => [leg.origen, leg.destino].filter(Boolean).join(' → ') || `Tramo #${leg.tramo_id}`
+// Un viaje se exceptúa una sola vez aunque el cliente tenga varios tramos en él.
+const forecastTrips = computed(() => {
+  const seen = new Map()
+  for (const leg of forecastLegs.value) if (!seen.has(leg.viaje_id)) seen.set(leg.viaje_id, leg.viaje_numero)
+
+  return [...seen].map(([id, numero]) => ({ id, numero }))
+})
+const exceptionDialog = ref(null)
+const exception = ref(null)
+const openException = (trip, lifting) => {
+  exception.value = { ...trip, lifting }
+  nextTick(() => exceptionDialog.value?.showModal())
+}
+
 // Anular un cobro
 const paymentAnnulDialog = ref(null)
 const annullingPayment = ref(null)
@@ -163,23 +196,67 @@ const openPaymentAnnul = (row) => {
         <p class="text-xs font-semibold text-ink-muted">{{ code }}</p>
         <p class="mt-2 text-xl font-bold" :class="balanceClass(currencyBalance(code).saldo_original)">{{ formatMoney(currencyAmount(code), code) }}</p>
         <p class="text-xs text-ink-muted">{{ balanceLabel(currencyBalance(code).saldo_original) }}</p>
-        <p class="mt-1 text-xs text-ink-muted">Histórico {{ formatMoney(currencyBalance(code).saldo_ars) }}</p>
+        <p v-if="Number(currencyBalance(code).previsto ?? 0) !== 0" class="mt-1 text-xs text-ink-muted">Formalizado {{ formatMoney(currencyBalance(code).formalizado, code) }} · previsto {{ formatMoney(currencyBalance(code).previsto, code) }}</p>
+        <p class="mt-1 text-xs text-ink-muted">Histórico formalizado {{ formatMoney(ledgerArs(code)) }}</p>
       </article>
       <article class="rounded-card bg-surface-raised p-4 shadow-card">
-        <p class="text-xs font-semibold text-ink-muted">Consolidado histórico</p>
-        <p class="mt-2 text-xl font-bold" :class="balanceClass(totals.saldo_ars)" data-testid="statement-balance">{{ formatMoney(totals.saldo_ars) }}</p>
-        <p class="text-xs text-ink-muted">Debe {{ formatMoney(totals.debe_ars) }} · Haber {{ formatMoney(totals.haber_ars) }}</p>
+        <p class="text-xs font-semibold text-ink-muted">Saldo total</p>
+        <p class="mt-2 text-xl font-bold" :class="balanceClass(totalArsValue)" data-testid="statement-balance">{{ total.ars !== null && total.ars !== undefined ? formatMoney(total.ars) : 'No disponible' }}</p>
+        <p class="text-xs text-ink-muted" data-testid="statement-breakdown">Formalizado {{ formatMoney(total.formalizado_ars ?? totals.saldo_ars) }} · {{ total.previsto_ars === null ? `previsto sin cotización para ${(total.monedas_sin_cotizacion ?? []).join(', ')}` : `previsto ${formatMoney(total.previsto_ars ?? 0)}` }}</p>
+        <p class="text-xs text-ink-muted">Libro: debe {{ formatMoney(totals.debe_ars) }} · haber {{ formatMoney(totals.haber_ars) }}</p>
       </article>
       <article class="rounded-card bg-surface-raised p-4 shadow-card">
         <p class="text-xs font-semibold text-ink-muted">Valorización actual</p>
         <p class="mt-2 text-xl font-bold text-ink" data-testid="statement-valuation">{{ valuation.disponible ? formatMoney(valuation.ars) : 'No disponible' }}</p>
-        <p class="text-xs text-ink-muted">{{ valuation.disponible ? 'Saldo pendiente a cotizaciones vigentes' : `Sin cotización para ${(valuation.monedas_sin_cotizacion ?? []).join(', ')}` }}</p>
+        <p class="text-xs text-ink-muted">{{ valuation.disponible ? 'Saldo total a cotizaciones vigentes' : `Sin cotización para ${(valuation.monedas_sin_cotizacion ?? []).join(', ')}` }}</p>
       </article>
     </section>
 
-    <PanelCard title="Documentos" :count="documents.length" flush>
-      <p v-if="documents.length === 0" class="p-5 text-sm text-ink-muted" data-testid="documents-empty">Este cliente todavía no tiene documentos de deuda.</p>
+    <PanelCard v-if="hasForecast" title="Tramos de viajes sin formalizar" :count="forecastLegs.length" flush data-testid="forecast-panel">
+      <div class="px-4 py-3 text-sm">
+        <p class="text-ink-muted">Los tramos con flete cargado ya suman al saldo del cliente como <strong class="text-ink">previstos</strong>. Si cambia el flete en el viaje, cambia el saldo. Se confirman con memo, factura o cierre interno desde el cierre comercial; recién ahí reciben imputaciones de cobros.</p>
+        <p v-if="forecastLegs.length" class="mt-2 font-semibold text-ink" data-testid="forecast-summary">
+          {{ Object.values(forecastSummary.currencies ?? {}).map((entry) => formatMoney(entry.importe, entry.moneda)).join(' · ') }}
+          <span class="font-normal text-ink-muted">{{ forecastSummary.ars !== null && forecastSummary.ars !== undefined ? `≈ ${formatMoney(forecastSummary.ars)} con la cotización del viaje` : `· sin cotización para ${(forecastSummary.monedas_sin_cotizacion ?? []).join(', ')}` }}</span>
+        </p>
+      </div>
+      <div v-if="canFormalize && forecastTrips.length" class="flex flex-wrap gap-2 border-t border-border-subtle px-4 py-3 text-xs">
+        <span class="self-center text-ink-muted">¿Algún viaje no debe sumar al saldo hasta formalizarse?</span>
+        <button v-for="trip in forecastTrips" :key="trip.id" type="button" class="font-semibold text-primary hover:underline" :data-testid="`except-trip-${trip.id}`" @click="openException(trip, false)">Exceptuar viaje #{{ trip.numero }}</button>
+      </div>
+      <div v-if="unvaluedLegs.length" class="border-t border-border-subtle px-4 py-3 text-sm" data-testid="forecast-unvalued">
+        <p class="font-semibold text-warning-strong">Sin valorizar</p>
+        <p class="text-xs text-ink-muted">Tramos con este cliente pero sin flete de facturación: no suman al saldo hasta que se cargue el flete en el viaje.</p>
+        <ul class="mt-2 space-y-1 text-xs">
+          <li v-for="leg in unvaluedLegs" :key="leg.tramo_id">Viaje #{{ leg.viaje_numero }} · {{ route(leg) }} · {{ tripStatusLabel(leg.viaje_estado) }}<a :href="`${links.tripsBase}/${leg.viaje_id}`" class="ml-2 font-semibold text-primary hover:underline">Cargar flete</a></li>
+        </ul>
+      </div>
+      <div v-if="exceptedTrips.length" class="border-t border-border-subtle px-4 py-3 text-sm" data-testid="forecast-excepted">
+        <p class="font-semibold text-ink">Viajes exceptuados</p>
+        <ul class="mt-2 space-y-1 text-xs">
+          <li v-for="trip in exceptedTrips" :key="trip.viaje_id" class="flex flex-wrap gap-x-2">
+            <span>Viaje #{{ trip.viaje_numero }} · {{ trip.motivo }} · desde {{ fmtDate(trip.desde) }}</span>
+            <button v-if="canFormalize" type="button" class="font-semibold text-primary hover:underline" @click="openException({ id: trip.viaje_id, numero: trip.viaje_numero }, true)">Volver a sumar al saldo</button>
+          </li>
+        </ul>
+      </div>
+    </PanelCard>
+
+    <PanelCard title="Documentos" :count="documentCount" flush>
+      <p v-if="documentCount === 0" class="p-5 text-sm text-ink-muted" data-testid="documents-empty">Este cliente todavía no tiene documentos de deuda.</p>
       <ul v-else class="divide-y divide-border-subtle sm:hidden" data-testid="documents-cards">
+        <li v-for="leg in forecastLegs" :key="`previsto-${leg.id}`" class="space-y-1 px-4 py-3 text-sm" data-testid="forecast-card">
+          <div class="flex items-start justify-between gap-3">
+            <div>
+              <p class="font-semibold text-ink">Viaje #{{ leg.viaje_numero }}<span class="ml-2 rounded-full bg-warning-subtle px-2 py-0.5 text-xs font-semibold text-warning-strong">Previsto</span></p>
+              <p class="text-xs text-ink-muted">{{ route(leg) }} · {{ tripStatusLabel(leg.viaje_estado) }}</p>
+            </div>
+            <div class="whitespace-nowrap text-right">
+              <p class="font-semibold text-ink">{{ formatMoney(leg.importe, leg.moneda) }}</p>
+              <p class="text-xs text-ink-muted">A formalizar</p>
+            </div>
+          </div>
+        </li>
         <li v-for="document in documents" :key="document.id" class="space-y-1 px-4 py-3 text-sm" :class="document.anulado ? 'opacity-60' : ''">
           <div class="flex items-start justify-between gap-3">
             <div>
@@ -195,12 +272,26 @@ const openPaymentAnnul = (row) => {
           </div>
         </li>
       </ul>
-      <div v-if="documents.length > 0" class="hidden overflow-x-auto sm:block">
+      <div v-if="documentCount > 0" class="hidden overflow-x-auto sm:block">
         <table class="ui-table w-full min-w-[64rem] text-left text-sm" data-testid="documents-table">
           <thead class="text-xs font-semibold text-ink-subtle">
             <tr><th class="px-3 py-2">Fecha</th><th class="px-3 py-2">Documento</th><th class="px-3 py-2">Moneda</th><th class="px-3 py-2 text-right">Importe original</th><th class="px-3 py-2 text-right">Pagado</th><th class="px-3 py-2 text-right">Saldo pendiente</th><th class="px-3 py-2 text-right">Cotización</th><th class="px-3 py-2 text-right">Equivalente ARS</th><th class="px-3 py-2">Cobranza</th></tr>
           </thead>
           <tbody class="divide-y divide-border-subtle">
+            <tr v-for="leg in forecastLegs" :key="`previsto-${leg.id}`" data-testid="forecast-row">
+              <td class="px-3 py-2 text-ink-muted">{{ fmtDate(leg.fecha_inicio ?? leg.desde) }}</td>
+              <td class="px-3 py-2">
+                <span class="font-semibold text-ink">Viaje #{{ leg.viaje_numero }}</span><span class="ml-2 rounded-full bg-warning-subtle px-2 py-0.5 text-xs font-semibold text-warning-strong">Previsto</span>
+                <span class="block text-xs text-ink-muted">{{ route(leg) }} · {{ tripStatusLabel(leg.viaje_estado) }}<a :href="`${links.tripsBase}/${leg.viaje_id}`" class="ml-2 font-semibold text-primary hover:underline">Ver viaje</a></span>
+              </td>
+              <td class="px-3 py-2 text-ink">{{ leg.moneda }}</td>
+              <td class="whitespace-nowrap px-3 py-2 text-right text-ink">{{ formatMoney(leg.importe, leg.moneda) }}</td>
+              <td class="whitespace-nowrap px-3 py-2 text-right text-ink-muted">—</td>
+              <td class="whitespace-nowrap px-3 py-2 text-right font-semibold text-danger-strong">{{ formatMoney(leg.importe, leg.moneda) }}</td>
+              <td class="whitespace-nowrap px-3 py-2 text-right text-xs text-ink-muted">{{ leg.moneda === 'ARS' ? '—' : (leg.cotizacion ? formatRate(leg.cotizacion) : 'Sin cotización') }}<span class="block">del viaje</span></td>
+              <td class="whitespace-nowrap px-3 py-2 text-right text-ink">{{ leg.importe_ars !== null ? `≈ ${formatMoney(leg.importe_ars)}` : '—' }}</td>
+              <td class="px-3 py-2 text-xs text-ink-muted">A formalizar</td>
+            </tr>
             <tr v-for="document in documents" :key="document.id" :class="document.anulado ? 'opacity-60' : ''">
               <td class="px-3 py-2 text-ink-muted">{{ fmtDate(document.fecha) }}</td>
               <td class="px-3 py-2">
@@ -390,6 +481,20 @@ const openPaymentAnnul = (row) => {
         <div class="mt-5 flex justify-end gap-2 border-t border-border-subtle pt-4">
           <button type="button" :class="secondaryButton" @click="annulDialog?.close()">Volver</button>
           <button type="submit" :class="dangerButton">Anular cargo</button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog v-if="canFormalize" ref="exceptionDialog" aria-labelledby="exception-title" @click.self="exceptionDialog?.close()" class="m-auto w-[min(36rem,calc(100vw-2rem))] rounded-card bg-surface-raised p-0 text-ink shadow-xl backdrop:bg-black/60">
+      <form v-if="exception" method="post" :action="`${links.forecastTripsBase}${exception.id}/${exception.lifting ? 'levantar-excepcion' : 'exceptuar-previsto'}`" class="p-5 sm:p-6" data-testid="exception-form">
+        <input type="hidden" :name="csrf.name" :value="csrf.hash" />
+        <input type="hidden" name="volver" :value="data.returnTo" />
+        <h2 id="exception-title" class="text-lg font-bold text-ink">{{ exception.lifting ? `Volver a prever deuda del viaje #${exception.numero}` : `Exceptuar el viaje #${exception.numero}` }}</h2>
+        <p class="mt-2 text-sm text-ink-muted">{{ exception.lifting ? 'Los tramos del viaje vuelven a prever deuda con el cliente y el flete que tienen cargados hoy.' : 'Los tramos del viaje dejan de sumar a la deuda prevista de todos sus clientes. No cambia nada lo ya formalizado y, cuando el tramo se formalice, la deuda nace igual.' }}</p>
+        <label class="mt-3 block"><span class="mb-1 block text-xs font-semibold text-ink-muted">Motivo</span><textarea name="motivo" rows="3" minlength="5" maxlength="500" required :class="fieldClass"></textarea></label>
+        <div class="mt-5 flex justify-end gap-2 border-t border-border-subtle pt-4">
+          <button type="button" :class="secondaryButton" @click="exceptionDialog?.close()">Volver</button>
+          <button type="submit" :class="primaryButton">{{ exception.lifting ? 'Volver a prever deuda' : 'Exceptuar viaje' }}</button>
         </div>
       </form>
     </dialog>

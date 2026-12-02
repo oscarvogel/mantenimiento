@@ -8,6 +8,7 @@ use App\Application\Identity\ActorContext;
 use App\Application\Trips\Port\OperationalTripRepository;
 use App\Application\Trips\Port\TripLegCancellationStore;
 use App\Application\Trips\Port\TripLegRepository;
+use App\Application\Trips\Port\TripCommercialForecast;
 use App\Application\Trips\Port\TripsUnitOfWork;
 use App\Domain\Trips\TripLegCancellation;
 use DomainException;
@@ -19,6 +20,7 @@ final class CancelTripLeg
         private readonly TripLegRepository $legs,
         private readonly TripLegCancellationStore $cancellations,
         private readonly TripsUnitOfWork $unitOfWork,
+        private readonly ?TripCommercialForecast $forecast = null,
     ) {
     }
 
@@ -49,6 +51,8 @@ final class CancelTripLeg
             // El regreso estimado sale del último tramo vigente.
             $trip->syncPlannedReturn($this->legs->lastLegEndDate($trip->companyId(), $tripId));
             $this->trips->updatePlannedReturn($trip->companyId(), $tripId, $trip->plannedReturn(), $actor->userId());
+            // Un tramo anulado deja de prever deuda (#589).
+            $this->forecast?->legChanged($actor, $trip->companyId(), $legId);
         });
     }
 }

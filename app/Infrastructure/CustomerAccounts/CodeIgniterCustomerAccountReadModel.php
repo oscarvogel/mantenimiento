@@ -93,16 +93,23 @@ final class CodeIgniterCustomerAccountReadModel implements CustomerAccountReadMo
             }
 
             $balances = $this->balancesByCurrency($companyId, $pageIds);
+            $forecasts = $this->forecastsByCustomer($companyId, $pageIds);
+            $unvalued = $this->unvaluedLegsByCustomer($companyId, $pageIds);
             foreach ($pageIds as $customerId) {
                 $client = $clientsById[$customerId] ?? null;
                 if ($client === null) {
                     continue;
                 }
-                $rows[] = $this->balanceRow($client, $balances[$customerId] ?? []);
+                $rows[] = $this->balanceRow($client, $balances[$customerId] ?? []) + [
+                    'previsto' => $this->forecastSummary($forecasts[$customerId] ?? []),
+                    'sin_valorizar' => $unvalued[$customerId] ?? 0,
+                ];
             }
         }
 
         $totals = $this->totalsOf($companyId, $customerIds);
+        $totals['previsto'] = $this->forecastSummary($this->forecastsByCustomer($companyId, $customerIds, true)[0] ?? []);
+        $totals['sin_valorizar'] = array_sum($this->unvaluedLegsByCustomer($companyId, $customerIds));
 
         return [
             'rows' => $rows,
@@ -119,23 +126,26 @@ final class CodeIgniterCustomerAccountReadModel implements CustomerAccountReadMo
     }
 
     /**
-     * Clientes con movimientos, con el filtro de búsqueda y de moneda.
+     * Clientes con movimientos o con deuda prevista (#589), con el filtro de
+     * búsqueda y de moneda.
      *
      * @return list<int>
      */
     private function matchingCustomerIds(int $companyId, ?string $search, ?string $currency): array
     {
+        $movements = $this->table('cliente_cc_movimientos');
+        $forecasts = $this->table('cliente_cc_previstos');
         $builder = $this->database->table('clientes c')
             ->select('c.id')
             ->where('c.empresa_id', $companyId)
-            ->where('c.deleted_at', null)
-            ->where('EXISTS (SELECT 1 FROM cliente_cc_movimientos m WHERE m.empresa_id = c.empresa_id AND m.cliente_id = c.id)');
-        if ($currency !== null) {
-            $builder->where(
-                'EXISTS (SELECT 1 FROM cliente_cc_movimientos mc WHERE mc.empresa_id = c.empresa_id AND mc.cliente_id = c.id AND mc.moneda = '
-                . $this->database->escape($currency) . ')',
-            );
-        }
+            ->where('c.deleted_at', null);
+        $currencyFilter = $currency === null ? '' : ' AND x.moneda = ' . $this->database->escape($currency);
+        $builder->where(
+            '(EXISTS (SELECT 1 FROM ' . $movements . ' x WHERE x.empresa_id = c.empresa_id AND x.cliente_id = c.id' . $currencyFilter . ')'
+            . ' OR EXISTS (SELECT 1 FROM ' . $forecasts . " x WHERE x.empresa_id = c.empresa_id AND x.cliente_id = c.id AND x.estado = 'VIGENTE'" . $currencyFilter . '))',
+            null,
+            false,
+        );
         if ($search !== null) {
             $builder->groupStart()->like('c.nombre', $search)->orLike('c.identificacion_fiscal', $search)->groupEnd();
         }
@@ -222,6 +232,109 @@ final class CodeIgniterCustomerAccountReadModel implements CustomerAccountReadMo
             'ultimo_movimiento' => $ultimo,
             'movimientos' => $movimientos,
         ];
+    }
+
+    /**
+     * Deuda prevista vigente (#589) por cliente y moneda. Con `$together` suma
+     * todos los clientes bajo la clave 0 (totales del listado).
+     *
+     * @param list<int> $customerIds
+     * @return array<int,array<string,array{importe:float,importe_ars:float,tramos:int,sin_cotizacion:int}>>
+     */
+    private function forecastsByCustomer(int $companyId, array $customerIds, bool $together = false): array
+    {
+        if ($customerIds === []) {
+            return [];
+        }
+
+        $rows = $this->database->table('cliente_cc_previstos p')
+            ->select(($together ? '0 AS cliente_id' : 'p.cliente_id') . ', p.moneda,'
+                . ' SUM(p.importe_original) AS importe, SUM(COALESCE(p.importe_ars, 0)) AS importe_ars,'
+                . ' COUNT(p.id) AS tramos, SUM(CASE WHEN p.importe_ars IS NULL THEN 1 ELSE 0 END) AS sin_cotizacion', false)
+            ->where('p.empresa_id', $companyId)
+            ->where('p.estado', 'VIGENTE')
+            ->whereIn('p.cliente_id', $customerIds)
+            ->groupBy($together ? 'p.moneda' : 'p.cliente_id, p.moneda')
+            ->get()
+            ->getResultArray();
+
+        $forecasts = [];
+        foreach ($rows as $row) {
+            $forecasts[(int) $row['cliente_id']][(string) $row['moneda']] = [
+                'importe' => round((float) $row['importe'], 4),
+                'importe_ars' => round((float) $row['importe_ars'], 2),
+                'tramos' => (int) $row['tramos'],
+                'sin_cotizacion' => (int) $row['sin_cotizacion'],
+            ];
+        }
+
+        return $forecasts;
+    }
+
+    /**
+     * Resumen del previsto: por moneda y su equivalente estimado en pesos. Si
+     * algún tramo en otra moneda no tiene cotización, el consolidado no se
+     * informa como completo.
+     *
+     * @param array<string,array{importe:float,importe_ars:float,tramos:int,sin_cotizacion:int}> $byCurrency
+     * @return array<string,mixed>
+     */
+    private function forecastSummary(array $byCurrency): array
+    {
+        ksort($byCurrency);
+        $ars = 0.0;
+        $tramos = 0;
+        $missing = [];
+        $currencies = [];
+        foreach ($byCurrency as $currency => $row) {
+            $ars += $row['importe_ars'];
+            $tramos += $row['tramos'];
+            if ($row['sin_cotizacion'] > 0) {
+                $missing[] = (string) $currency;
+            }
+            $currencies[$currency] = ['moneda' => (string) $currency, 'importe' => $row['importe'], 'tramos' => $row['tramos']];
+        }
+
+        return [
+            'currencies' => $currencies,
+            'tramos' => $tramos,
+            'ars' => $missing === [] ? round($ars, 2) : null,
+            'ars_parcial' => $missing === [] ? null : round($ars, 2),
+            'monedas_sin_cotizacion' => $missing,
+        ];
+    }
+
+    /**
+     * Tramos vigentes con cliente y sin flete de facturación, de viajes que no
+     * están cancelados: todavía no se puede prever cuánto se le cobra.
+     *
+     * @param list<int> $customerIds
+     * @return array<int,int>
+     */
+    private function unvaluedLegsByCustomer(int $companyId, array $customerIds): array
+    {
+        if ($customerIds === []) {
+            return [];
+        }
+
+        $rows = $this->database->table('viaje_operativo_tramos t')
+            ->select('t.cliente_id, COUNT(t.id) AS tramos')
+            ->join('viajes_operativos v', 'v.id = t.viaje_id AND v.empresa_id = t.empresa_id')
+            ->where('t.empresa_id', $companyId)
+            ->where('t.anulado_at', null)
+            ->where('t.flete_facturacion', null)
+            ->where('v.estado !=', 'CANCELADO')
+            ->whereIn('t.cliente_id', $customerIds)
+            ->groupBy('t.cliente_id')
+            ->get()
+            ->getResultArray();
+
+        $unvalued = [];
+        foreach ($rows as $row) {
+            $unvalued[(int) $row['cliente_id']] = (int) $row['tramos'];
+        }
+
+        return $unvalued;
     }
 
     /**
@@ -386,6 +499,90 @@ final class CodeIgniterCustomerAccountReadModel implements CustomerAccountReadMo
             'balances' => $balances,
             'totals' => ['debe_ars' => $debit, 'haber_ars' => $credit, 'saldo_ars' => $balance],
             'hasOpeningBalance' => $hasOpening,
+            'forecast' => $this->customerForecast($companyId, $customerId),
+        ];
+    }
+
+    /**
+     * Deuda prevista del cliente (#589): aparte del saldo, porque todavía no es
+     * exigible. Lista los tramos que la componen y los que tienen cliente pero
+     * todavía no tienen flete.
+     *
+     * @return array<string,mixed>
+     */
+    private function customerForecast(int $companyId, int $customerId): array
+    {
+        $legs = $this->database->table('cliente_cc_previstos p')
+            ->select('p.id, p.viaje_id, p.tramo_id, p.moneda, p.importe_original, p.cotizacion, p.importe_ars, p.created_at,'
+                . ' v.numero AS viaje_numero, v.estado AS viaje_estado, t.origen, t.destino, t.fecha_inicio, t.fecha_fin')
+            ->join('viajes_operativos v', 'v.id = p.viaje_id AND v.empresa_id = p.empresa_id')
+            ->join('viaje_operativo_tramos t', 't.id = p.tramo_id AND t.empresa_id = p.empresa_id')
+            ->where('p.empresa_id', $companyId)
+            ->where('p.cliente_id', $customerId)
+            ->where('p.estado', 'VIGENTE')
+            ->orderBy('v.numero', 'ASC')
+            ->orderBy('t.id', 'ASC')
+            ->get()
+            ->getResultArray();
+
+        $unvalued = $this->database->table('viaje_operativo_tramos t')
+            ->select('t.id AS tramo_id, t.viaje_id, v.numero AS viaje_numero, v.estado AS viaje_estado, t.origen, t.destino, t.fecha_inicio, t.fecha_fin')
+            ->join('viajes_operativos v', 'v.id = t.viaje_id AND v.empresa_id = t.empresa_id')
+            ->where('t.empresa_id', $companyId)
+            ->where('t.cliente_id', $customerId)
+            ->where('t.anulado_at', null)
+            ->where('t.flete_facturacion', null)
+            ->where('v.estado !=', 'CANCELADO')
+            ->orderBy('v.numero', 'ASC')
+            ->orderBy('t.id', 'ASC')
+            ->get()
+            ->getResultArray();
+
+        $excepted = $this->database->table('cliente_cc_previstos_excepciones e')
+            ->select('e.viaje_id, v.numero AS viaje_numero, e.motivo, e.created_at')
+            ->join('viajes_operativos v', 'v.id = e.viaje_id AND v.empresa_id = e.empresa_id')
+            ->where('e.empresa_id', $companyId)
+            ->where('e.estado', 'VIGENTE')
+            ->where('EXISTS (SELECT 1 FROM ' . $this->table('viaje_operativo_tramos') . ' te WHERE te.empresa_id = e.empresa_id AND te.viaje_id = e.viaje_id'
+                . ' AND te.anulado_at IS NULL AND te.cliente_id = ' . $customerId . ')', null, false)
+            ->orderBy('v.numero', 'ASC')
+            ->get()
+            ->getResultArray();
+
+        return [
+            'excepted' => array_map(static fn (array $row): array => [
+                'viaje_id' => (int) $row['viaje_id'],
+                'viaje_numero' => (int) $row['viaje_numero'],
+                'motivo' => (string) $row['motivo'],
+                'desde' => $row['created_at'],
+            ], $excepted),
+            'summary' => $this->forecastSummary($this->forecastsByCustomer($companyId, [$customerId])[$customerId] ?? []),
+            'legs' => array_map(static fn (array $row): array => [
+                'id' => (int) $row['id'],
+                'viaje_id' => (int) $row['viaje_id'],
+                'viaje_numero' => (int) $row['viaje_numero'],
+                'viaje_estado' => (string) $row['viaje_estado'],
+                'tramo_id' => (int) $row['tramo_id'],
+                'origen' => $row['origen'],
+                'destino' => $row['destino'],
+                'fecha_inicio' => $row['fecha_inicio'],
+                'fecha_fin' => $row['fecha_fin'],
+                'moneda' => (string) $row['moneda'],
+                'importe' => round((float) $row['importe_original'], 4),
+                'cotizacion' => $row['cotizacion'] === null ? null : (float) $row['cotizacion'],
+                'importe_ars' => $row['importe_ars'] === null ? null : round((float) $row['importe_ars'], 2),
+                'desde' => $row['created_at'],
+            ], $legs),
+            'unvalued' => array_map(static fn (array $row): array => [
+                'tramo_id' => (int) $row['tramo_id'],
+                'viaje_id' => (int) $row['viaje_id'],
+                'viaje_numero' => (int) $row['viaje_numero'],
+                'viaje_estado' => (string) $row['viaje_estado'],
+                'origen' => $row['origen'],
+                'destino' => $row['destino'],
+                'fecha_inicio' => $row['fecha_inicio'],
+                'fecha_fin' => $row['fecha_fin'],
+            ], $unvalued),
         ];
     }
 

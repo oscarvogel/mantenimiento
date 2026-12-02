@@ -123,7 +123,7 @@ final class CodeIgniterCustomerAccountRepository implements CustomerAccountRepos
 
     public function findActiveChargeForUpdate(int $companyId, int $chargeId): ?array
     {
-        $sql = 'SELECT id, cliente_id, sentido, importe_ars, importe_original, moneda, cotizacion, cotizacion_fecha, cotizacion_fuente, documento_fecha FROM ' . $this->database->prefixTable(self::CHARGES)
+        $sql = 'SELECT id, cliente_id, tramo_id, sentido, importe_ars, importe_original, moneda, cotizacion, cotizacion_fecha, cotizacion_fuente, documento_fecha FROM ' . $this->database->prefixTable(self::CHARGES)
             . " WHERE empresa_id = ? AND id = ? AND estado = 'VIGENTE'";
         if ($this->database->DBDriver !== 'SQLite3') {
             $sql .= ' FOR UPDATE';
@@ -136,6 +136,7 @@ final class CodeIgniterCustomerAccountRepository implements CustomerAccountRepos
         return [
             'id' => (int) $row['id'],
             'cliente_id' => (int) $row['cliente_id'],
+            'tramo_id' => $row['tramo_id'] === null ? null : (int) $row['tramo_id'],
             'sentido' => (string) $row['sentido'],
             'importe_ars' => (float) $row['importe_ars'],
             'importe_original' => (float) $row['importe_original'],

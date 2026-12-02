@@ -519,4 +519,111 @@ describe('cuenta corriente de clientes', () => {
     expect(table).not.toContain('Saldo inicial')
     wrapper.unmount()
   })
+
+  it('suma la deuda prevista al saldo del cliente y muestra el desglose', () => {
+    const previsto = { currencies: { USD: { moneda: 'USD', importe: 2800, tramos: 1 } }, tramos: 1, ars: 4284000, ars_parcial: null, monedas_sin_cotizacion: [] }
+    const total = {
+      currencies: {
+        ARS: { moneda: 'ARS', formalizado: 4397000, previsto: 0, saldo_original: 4397000, pendiente: 4397000, a_favor: 0 },
+        USD: { moneda: 'USD', formalizado: 0, previsto: 2800, saldo_original: 2800, pendiente: 2800, a_favor: 0 },
+      },
+      formalizado_ars: 4397000, previsto_ars: 4284000, ars: 8681000, ars_parcial: null, monedas_sin_cotizacion: [],
+    }
+    const data = accountsData({
+      rows: [{ ...accountsData().rows[0], previsto, sin_valorizar: 2, total }],
+      totals: { ...accountsData().totals, previsto, sin_valorizar: 2, total },
+    })
+    const wrapper = mount(CustomerAccountsPage, { props: { data } })
+
+    expect(wrapper.get('[data-testid="accounts-total"]').text()).toBe('ARS 8.681.000,00')
+    expect(wrapper.get('[data-testid="accounts-breakdown"]').text()).toBe('Formalizado ARS 4.397.000,00 · previsto ARS 4.284.000,00')
+    expect(wrapper.get('[data-testid="accounts-formalized"]').text()).toBe('ARS 4.397.000,00')
+    expect(wrapper.get('[data-testid="row-total"]').text()).toContain('ARS 8.681.000,00')
+    expect(wrapper.get('[data-testid="accounts-table"]').text()).toContain('incluye previsto USD 2.800,00')
+    expect(wrapper.get('[data-testid="accounts-forecast"]').text()).toContain('ARS 4.284.000,00')
+    expect(wrapper.get('[data-testid="accounts-forecast"]').text()).toContain('incluido en el saldo')
+    expect(wrapper.get('[data-testid="accounts-unvalued"]').text()).toBe('2 tramos sin flete cargado')
+    expect(wrapper.get('[data-testid="row-forecast"]').text()).toContain('USD 2.800,00')
+    expect(wrapper.get('[data-testid="row-forecast"]').text()).toContain('2 tramos sin flete')
+  })
+
+  it('no inventa el previsto en pesos cuando falta la cotización', () => {
+    const previsto = { currencies: { BRL: { moneda: 'BRL', importe: 3000, tramos: 1 } }, tramos: 1, ars: null, ars_parcial: 0, monedas_sin_cotizacion: ['BRL'] }
+    const total = { currencies: {}, formalizado_ars: 4397000, previsto_ars: null, ars: null, ars_parcial: 4397000, monedas_sin_cotizacion: ['BRL'] }
+    const data = accountsData({ rows: [{ ...accountsData().rows[0], previsto, total }], totals: { ...accountsData().totals, previsto, total } })
+    const wrapper = mount(CustomerAccountsPage, { props: { data } })
+
+    expect(wrapper.get('[data-testid="accounts-total"]').text()).toBe('No disponible')
+    expect(wrapper.get('[data-testid="accounts-breakdown"]').text()).toContain('previsto sin cotización para BRL')
+    expect(wrapper.get('[data-testid="row-forecast"]').text()).toContain('Sin cotización para BRL')
+    expect(wrapper.get('[data-testid="accounts-forecast"]').text()).toContain('BRL 3.000,00')
+  })
+
+  const detailData = (overrides = {}) => ({
+    csrf: { name: 'csrf_test_name', hash: 'abc' },
+    links: { ...links, forecastTripsBase: '/mantenimiento/clientes/cuenta-corriente/viajes/' },
+    returnTo: '/clientes/cuenta-corriente/4',
+    customer: { id: 4, nombre: 'Grupo Pluma' },
+    canFormalize: true,
+    canCollect: false,
+    currencies: ['ARS', 'USD'],
+    totals: { debe_ars: 0, haber_ars: 0, saldo_ars: 0 },
+    balances: {},
+    valuation: { disponible: true, ars: 0, monedas_sin_cotizacion: [] },
+    documents: [],
+    payments: [],
+    movements: [],
+    total: {
+      currencies: { USD: { moneda: 'USD', formalizado: 0, previsto: 2800, saldo_original: 2800, pendiente: 2800, a_favor: 0 } },
+      formalizado_ars: 0, previsto_ars: 4284000, ars: 4284000, ars_parcial: null, monedas_sin_cotizacion: [],
+    },
+    forecast: {
+      summary: { currencies: { USD: { moneda: 'USD', importe: 2800, tramos: 1 } }, tramos: 1, ars: 4284000, monedas_sin_cotizacion: [] },
+      legs: [{ id: 1, viaje_id: 17, viaje_numero: 17, viaje_estado: 'EN_CURSO', tramo_id: 12, origen: 'Rosario', destino: 'Córdoba', fecha_inicio: '2026-11-12', moneda: 'USD', importe: 2800, cotizacion: 1530, importe_ars: 4284000 }],
+      unvalued: [{ tramo_id: 14, viaje_id: 17, viaje_numero: 17, viaje_estado: 'EN_CURSO', origen: 'Córdoba', destino: 'Mendoza' }],
+      excepted: [{ viaje_id: 20, viaje_numero: 20, motivo: 'Lo factura el cliente final', desde: '2026-11-15 10:00:00' }],
+    },
+    ...overrides,
+  })
+
+  it('en el estado de cuenta suma lo previsto al saldo y lista los tramos con los documentos', () => {
+    const wrapper = mount(CustomerAccountDetailPage, { props: { data: detailData() } })
+
+    expect(wrapper.get('[data-testid="statement-balance"]').text()).toBe('ARS 4.284.000,00')
+    expect(wrapper.get('[data-testid="statement-breakdown"]').text()).toContain('Formalizado ARS 0,00 · previsto ARS 4.284.000,00')
+    expect(wrapper.get('[data-testid="balance-card-USD"]').text()).toContain('USD 2.800,00')
+    expect(wrapper.get('[data-testid="forecast-summary"]').text()).toContain('USD 2.800,00')
+    const row = wrapper.get('[data-testid="forecast-row"]').text()
+    expect(row).toContain('Viaje #17')
+    expect(row).toContain('Previsto')
+    expect(row).toContain('Rosario → Córdoba')
+    expect(row).toContain('A formalizar')
+    expect(wrapper.get('[data-testid="forecast-unvalued"]').text()).toContain('Córdoba → Mendoza')
+    expect(wrapper.get('[data-testid="forecast-excepted"]').text()).toContain('Lo factura el cliente final')
+  })
+
+  it('exceptúa un viaje con motivo y permite volver a prever deuda', async () => {
+    const wrapper = mount(CustomerAccountDetailPage, { props: { data: detailData() }, attachTo: document.body })
+
+    await wrapper.get('[data-testid="except-trip-17"]').trigger('click')
+    await nextTick()
+    const form = wrapper.get('[data-testid="exception-form"]')
+    expect(form.attributes('action')).toBe('/mantenimiento/clientes/cuenta-corriente/viajes/17/exceptuar-previsto')
+    expect(form.get('textarea[name="motivo"]').attributes('required')).toBeDefined()
+    expect(form.get('input[name="volver"]').element.value).toBe('/clientes/cuenta-corriente/4')
+
+    await wrapper.findAll('[data-testid="forecast-excepted"] button')[0].trigger('click')
+    await nextTick()
+    expect(wrapper.get('[data-testid="exception-form"]').attributes('action')).toBe('/mantenimiento/clientes/cuenta-corriente/viajes/20/levantar-excepcion')
+    wrapper.unmount()
+  })
+
+  it('sin permiso de formalizar no ofrece exceptuar viajes y sin previsto no muestra el panel', () => {
+    const readOnly = mount(CustomerAccountDetailPage, { props: { data: detailData({ canFormalize: false }) } })
+    expect(readOnly.find('[data-testid="except-trip-17"]').exists()).toBe(false)
+    expect(readOnly.find('[data-testid="forecast-excepted"] button').exists()).toBe(false)
+
+    const empty = mount(CustomerAccountDetailPage, { props: { data: detailData({ forecast: undefined }) } })
+    expect(empty.find('[data-testid="forecast-panel"]').exists()).toBe(false)
+  })
 })

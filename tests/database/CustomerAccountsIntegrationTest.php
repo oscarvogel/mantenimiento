@@ -17,6 +17,7 @@ use App\Application\CustomerAccounts\RegisterOpeningBalanceCommand;
 use App\Application\CustomerAccounts\ReopenNonCollectibleLeg;
 use App\Application\Identity\ActorContext;
 use App\Database\Migrations\AddMultimonedaCustomerAccounts;
+use App\Database\Migrations\CreateCustomerLegForecasts;
 use App\Database\Migrations\CreateCustomerAccounts;
 use App\Infrastructure\CustomerAccounts\CodeIgniterBillableLegLookup;
 use App\Infrastructure\CustomerAccounts\CodeIgniterCustomerAccountReadModel;
@@ -53,7 +54,7 @@ final class CustomerAccountsIntegrationTest extends TestCase
             $this->db->query('SET FOREIGN_KEY_CHECKS = 0');
             // Las tablas de cobranza (#588) se limpian también: sus claves foráneas
             // apuntan a los cargos y bloquean el borrado si quedan filas de otra prueba.
-            foreach (['cliente_cc_imputaciones', 'cliente_cc_pagos', 'cliente_cc_movimientos', 'cliente_cc_tramos_no_cobrables', 'cliente_cc_cargos', 'rol_permisos', 'roles', 'permisos', 'viajes_cotizaciones', 'viajes_monedas', 'viaje_operativo_tramos', 'viajes_operativos', 'clientes', 'sucursales', 'usuarios', 'empresas'] as $table) {
+            foreach (['cliente_cc_previstos_excepciones', 'cliente_cc_previstos', 'cliente_cc_imputaciones', 'cliente_cc_pagos', 'cliente_cc_movimientos', 'cliente_cc_tramos_no_cobrables', 'cliente_cc_cargos', 'rol_permisos', 'roles', 'permisos', 'viajes_cotizaciones', 'viajes_monedas', 'viaje_operativo_tramos', 'viajes_operativos', 'clientes', 'sucursales', 'usuarios', 'empresas'] as $table) {
                 $this->db->query('DROP TABLE IF EXISTS ' . $table);
             }
             $this->db->query('SET FOREIGN_KEY_CHECKS = 1');
@@ -113,6 +114,9 @@ final class CustomerAccountsIntegrationTest extends TestCase
         (new CreateCustomerAccounts(Database::forge($this->db)))->up();
         require_once APPPATH . 'Database/Migrations/2026-11-26-100000_AddMultimonedaCustomerAccounts.php';
         (new AddMultimonedaCustomerAccounts(Database::forge($this->db)))->up();
+        // La deuda prevista (#589) la lee el listado de saldos.
+        require_once APPPATH . 'Database/Migrations/2026-12-02-100000_CreateCustomerLegForecasts.php';
+        (new CreateCustomerLegForecasts(Database::forge($this->db)))->up();
     }
 
     protected function tearDown(): void
@@ -148,7 +152,9 @@ final class CustomerAccountsIntegrationTest extends TestCase
         $this->db->table('cliente_cc_movimientos')->where('cargo_id', $chargeId)->delete();
         $this->db->table('cliente_cc_cargos')->where('id', $chargeId)->delete();
 
-        // La etapa multimoneda (#588) es la última migración y se revierte primero:
+        // La deuda prevista (#589) es la última migración: se revierte primero.
+        (new CreateCustomerLegForecasts(Database::forge($this->db)))->down();
+        // Después la etapa multimoneda (#588):
         // sus tablas referencian a los cargos y MySQL no permite soltar la tabla
         // padre con la hija viva.
         (new AddMultimonedaCustomerAccounts(Database::forge($this->db)))->down();

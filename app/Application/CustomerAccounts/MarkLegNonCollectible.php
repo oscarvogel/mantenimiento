@@ -23,6 +23,7 @@ final class MarkLegNonCollectible
         private readonly CustomerAccountsUnitOfWork $unitOfWork,
         private readonly CustomerAccountsClock $clock,
         private readonly AuditTrail $audit,
+        private readonly ?LegForecastReconciler $forecasts = null,
     ) {
     }
 
@@ -49,6 +50,7 @@ final class MarkLegNonCollectible
                 $this->audit, $actor, $companyId, $leg->branchId(), AuditAction::CLIENTE_CC_TRAMO_NO_COBRABLE, 'viaje_operativo_tramos', $leg->legId(),
                 null, ['estado_comercial' => 'NO_COBRABLE', 'viaje_id' => $leg->tripId()], $closure->reason(),
             );
+            $this->forecasts?->reconcileLeg($actor, $companyId, $leg->legId());
 
             return $closureId;
         });

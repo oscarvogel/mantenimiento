@@ -100,6 +100,29 @@ final class CustomerAccounts extends BaseController
         }
     }
 
+    /** El viaje deja de prever deuda, con motivo (#589). */
+    public function exceptForecast(int $tripId): RedirectResponse
+    {
+        try {
+            service('exceptTripFromForecast')->except($this->actor(), $tripId, (string) $this->request->getPost('motivo'));
+
+            return redirect()->to($this->back())->with('success', 'El viaje quedó exceptuado: sus tramos ya no suman a la deuda prevista. Cuando se formalicen, la deuda nace igual.');
+        } catch (Throwable $exception) {
+            return $this->failure($exception, 'No se pudo exceptuar el viaje de la deuda prevista.', $this->back());
+        }
+    }
+
+    public function liftForecastException(int $tripId): RedirectResponse
+    {
+        try {
+            service('exceptTripFromForecast')->lift($this->actor(), $tripId, (string) $this->request->getPost('motivo'));
+
+            return redirect()->to($this->back())->with('success', 'El viaje vuelve a prever deuda con los datos actuales de sus tramos.');
+        } catch (Throwable $exception) {
+            return $this->failure($exception, 'No se pudo levantar la excepción del viaje.', $this->back());
+        }
+    }
+
     public function accounts(): string|RedirectResponse
     {
         try {
@@ -232,6 +255,7 @@ final class CustomerAccounts extends BaseController
             'chargesBase' => base_url('clientes/cuenta-corriente/cargos/'),
             'paymentsBase' => base_url('clientes/cuenta-corriente/cobranzas/'),
             'tripsBase' => base_url('viajes/operativos'),
+            'forecastTripsBase' => base_url('clientes/cuenta-corriente/viajes/'),
         ];
     }
 

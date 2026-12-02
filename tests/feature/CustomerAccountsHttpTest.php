@@ -6,6 +6,8 @@ use App\Application\CustomerAccounts\AnnulCustomerCharge;
 use App\Application\CustomerAccounts\FormalizeLegCharge;
 use App\Application\CustomerAccounts\GetCommercialClosingQueue;
 use App\Application\CustomerAccounts\GetCustomerStatement;
+use App\Application\CustomerAccounts\ExceptTripFromForecast;
+use App\Application\CustomerAccounts\LegForecastReconciler;
 use App\Application\CustomerAccounts\ListCustomerAccounts;
 use App\Application\CustomerAccounts\MarkLegNonCollectible;
 use App\Application\CustomerAccounts\RegisterOpeningBalance;
@@ -27,6 +29,8 @@ final class CustomerAccountsHttpTest extends CIUnitTestCase
         self::assertInstanceOf(GetCommercialClosingQueue::class, service('getCommercialClosingQueue'));
         self::assertInstanceOf(ListCustomerAccounts::class, service('listCustomerAccounts'));
         self::assertInstanceOf(GetCustomerStatement::class, service('getCustomerStatement'));
+        self::assertInstanceOf(LegForecastReconciler::class, service('legForecastReconciler'));
+        self::assertInstanceOf(ExceptTripFromForecast::class, service('exceptTripFromForecast'));
     }
 
     public function testAnonymousIsSentToLogin(): void
@@ -48,6 +52,8 @@ final class CustomerAccountsHttpTest extends CIUnitTestCase
             "post('viajes/cierre-comercial/tramos/(:num)/reabrir'" => 'clientes.cc.formalizar',
             "post('clientes/cuenta-corriente/cargos/(:num)/anular'" => 'clientes.cc.formalizar',
             "post('clientes/cuenta-corriente/(:num)/saldo-inicial'" => 'clientes.cc.formalizar',
+            "post('clientes/cuenta-corriente/viajes/(:num)/exceptuar-previsto'" => 'clientes.cc.formalizar',
+            "post('clientes/cuenta-corriente/viajes/(:num)/levantar-excepcion'" => 'clientes.cc.formalizar',
         ];
         foreach ($expected as $route => $permission) {
             self::assertMatchesRegularExpression(

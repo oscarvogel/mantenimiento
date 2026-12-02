@@ -26,9 +26,9 @@ final readonly class CustomerCharge
     /**
      * Deuda prevista (#589): existe comercialmente pero todavía no es exigible.
      *
-     * Se declara acá para que el modelo de #588 ya distinga deuda prevista de
-     * deuda formalizada. #589 le dá su circuito de formalización; este módulo
-     * no la genera.
+     * Quedó sin uso: #589 guarda el previsto fuera de los cargos y del libro
+     * (`LegForecast`, tabla `cliente_cc_previstos`). Se conserva la etiqueta
+     * por si alguna lectura vieja la muestra.
      */
     public const PREVISTA = 'PREVISTA';
 
