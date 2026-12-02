@@ -126,9 +126,67 @@ a propósito.
 **Staging queda apuntando a `feat/589-deuda-prevista`.** No borrar la rama del remoto antes de
 reapuntar la aplicación a `main` (mismo procedimiento, con `git_branch=main`).
 
-## 6. Pendiente
+## 6. Producción (Ferozo) — 02/12/2026
 
-- **Verificación visual con sesión** (escritorio y móvil): no se inició sesión en staging. Lo
-  visible está cubierto por las pruebas de componentes y por el contenido del bundle servido.
+PR #616 mergeado (`main @ 5f2f4f26`); CI del PR y de `main` en verde. Producción partía de
+`main @ e56344e9` (`.deploy/production.json` decía `51962941` porque el deploy quirúrgico
+anterior no lo actualizaba; ya quedó en `5f2f4f26`).
+
+**Control previo de drift (solo lectura, FTPS):** los 21 archivos de `app/` que se modifican eran
+idénticos a `e56344e9` (normalizando finales de línea), los 11 nuevos y la migración no
+existían, el manifest coincidía y `migrate.php` no estaba publicado.
+
+Todo se subió desde una copia limpia de `main @ 5f2f4f26` con los finales de línea del repo
+(`git -c core.autocrlf=false`).
+
+### Pasada 1 — esquema (con el código viejo corriendo)
+
+Se subieron la migración y el portón, se consultó el estado y se borró el portón. Comparando el
+historial de producción con las migraciones del repo, la única pendiente era `2026-12-02-100000`.
+Recién entonces se aplicó: `OK: migraciones aplicadas.`; portón borrado y **404**. La migración
+quedó en el historial y el sitio siguió respondiendo (`/login` 200).
+
+### Pasada 2 — código
+
+`scripts/deploy-assets-quirurgico.py --yes --archivos <31 archivos de app/>` desde un worktree
+limpio de `main`, después de un dry-run sin avisos de drift ni commits intermedios y de
+`verify:build-sync` = `BUILD_SYNC=OK`.
+
+```text
+PHP subidos           : 31 (más la migración de la pasada 1)
+Bundles nuevos        : main-3aP69XcX.css, main-D5PMXCIa.js, profile-BzBPJVFL.js, profile-CLjAh69r.js, profile-DndKmRY8.js
+Huérfanos borrados    : main-C8zwG4zn.css, main-DUMKNSiA.js, profile-Cx2F1Mx0.js, profile-II_MrZ6y.js, profile-ZY-R3lM-.js (respaldados)
+Respaldo local        : .deploy/assets-20261202-113007-5f2f4f26/
+```
+
+### Verificación posterior
+
+| Chequeo | Resultado |
+| --- | --- |
+| Archivos de `app/` contra `5f2f4f26` (incluida la migración) | **32/32 idénticos** |
+| Manifest remoto | idéntico al del commit; 0 bundles faltantes; 0 huérfanos |
+| `Routes.php` remoto | las dos rutas nuevas con `permission:clientes.cc.formalizar` |
+| `/login` · `/favicon.ico` · bundle `main-D5PMXCIa.js` | **200** |
+| `/inicio`, `/clientes/cuenta-corriente`, `/clientes/cuenta-corriente/1`, `/viajes/cierre-comercial`, `/viajes/operativos` | **302** al login |
+| `/.env` · `/.env.example` · `/app` · `/vendor` · `/writable` | **403** |
+| `/migrate.php` | **404** |
+| `POST` de las rutas nuevas sin sesión ni CSRF | **303** a la raíz, igual que `cargos/{id}/anular` |
+
+En producción **no se creó ningún previsto ni se modificó ningún saldo**: los viajes ya cargados
+empiezan a sumar al saldo cuando se editan. No se entró a la interfaz con un usuario real.
+
+### Rollback
+
+1. **Código:** subir el manifest de `.deploy/assets-20261202-113007-5f2f4f26/manifest.json`, los
+   bundles de `huerfanos/` y los archivos de `archivos/` a su ruta (el procedimiento del script).
+   Los 11 archivos nuevos pueden quedar: el código anterior no los usa.
+2. **Esquema:** el `down()` se niega si ya hay previstos o excepciones. Con el código anterior las
+   tablas nuevas no se leen, así que pueden quedar.
+
+## 7. Pendiente
+
+- **Verificación visual con sesión** (escritorio y móvil): no se inició sesión ni en staging ni
+  en producción. Lo visible está cubierto por las pruebas de componentes y por el bundle servido.
+- **Staging apunta a `feat/589-deuda-prevista`**: reapuntarlo a `main` antes de borrar la rama.
 - #536 / PR #587 sigue pendiente de rebase sobre `main`. El previsto no le cambia el plan, porque
   los recibos solo imputan documentos formalizados.
