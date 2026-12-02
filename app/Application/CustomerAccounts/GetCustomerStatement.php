@@ -6,13 +6,15 @@ namespace App\Application\CustomerAccounts;
 
 use App\Application\CustomerAccounts\Port\CustomerAccountReadModel;
 use App\Application\CustomerAccounts\Port\CustomerPaymentReadModel;
+use App\Application\CustomerAccounts\Port\CustomerReceiptReadModel;
 use App\Application\CustomerAccounts\Port\ExchangeRateCatalog;
 use App\Application\Identity\ActorContext;
 use DomainException;
 
 /**
  * Estado de cuenta de un cliente: movimientos con saldo acumulado, saldo por
- * moneda, documentos con su estado de cobranza y cobros (#588).
+ * moneda, documentos con su estado de cobranza y cobros (#588), y los recibos
+ * que documentan esos cobros (#536).
  */
 final class GetCustomerStatement
 {
@@ -20,6 +22,7 @@ final class GetCustomerStatement
         private readonly CustomerAccountReadModel $readModel,
         private readonly CustomerPaymentReadModel $payments,
         private readonly ExchangeRateCatalog $rates,
+        private readonly CustomerReceiptReadModel $receipts,
     ) {
     }
 
@@ -54,6 +57,9 @@ final class GetCustomerStatement
             'valuation' => $this->valuation($balances, $catalog),
             'canFormalize' => $actor->hasPermission(CustomerAccountAccess::FORMALIZE),
             'canCollect' => $actor->hasPermission(CustomerAccountAccess::COBRAR),
+            'receipts' => $this->receipts->customerReceipts($companyId, $customerId),
+            'canViewReceipts' => $actor->hasPermission(CustomerReceiptAccess::VIEW),
+            'canRegisterReceipt' => $actor->hasPermission(CustomerReceiptAccess::REGISTER),
             'currencies' => $this->rates->currencies(),
             'currentRates' => array_filter(array_combine(
                 $this->rates->currencies(),

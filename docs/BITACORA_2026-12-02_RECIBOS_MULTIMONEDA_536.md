@@ -1,0 +1,77 @@
+# Bitácora — Recibos sobre el libro multimoneda (#536 / PR #587)
+
+**Fecha:** 02/12/2026 · **Issue:** [#536](https://github.com/oscarvogel/mantenimiento/issues/536) · **PR original:** [#587](https://github.com/oscarvogel/mantenimiento/pull/587)
+**Rama:** `feat/536-recibos-multimoneda` (base `main` @ `a5bce6de`, con #588 y #589) · **Contexto:** Cuenta corriente de clientes.
+
+## 1. Punto de partida
+
+El PR #587 se escribió sobre `18d3f859`, antes de #588 y #589, y quedó 170 commits atrás de
+`main`. Tenía tres incompatibilidades con lo que se aprobó después:
+
+- **Imputaba en pesos** (`importe_ars`): un cobro en ARS podía cancelar una deuda en USD, la
+  compensación cruzada que #588 prohíbe.
+- **Escribía el libro por su cuenta** (`postCredit`/`postDebit` con `recibo_id` en
+  `cliente_cc_movimientos`), sin moneda original ni diferencias de cambio.
+- **El cheque físico quedaba pendiente** hasta acreditarlo, contra la decisión del 26/11/2026.
+
+Se trajo el commit `d5dee521` con `cherry-pick` sobre `main` y se adaptó; el PR #587 no se
+tocó.
+
+## 2. Decisión de diseño
+
+El recibo es el **documento** del cobro; el hecho económico es el **cobro de #588**.
+
+| Pieza | Qué hace |
+| --- | --- |
+| `CustomerPaymentLedger` (nuevo) | Núcleo extraído de `RegisterCustomerPayment`, `CreditCustomerPayment` y `AnnulCustomerPayment`, más `impute` para imputar lo disponible de un cobro sin otro haber. Sin permisos propios. Los tres casos de uso de #588 quedaron como envoltorios que chequean `clientes.cc.cobrar`. |
+| `ReceiptSettlement` (nuevo) | Confirma el recibo registrando **un cobro por medio**, con las imputaciones repartidas entre los medios de la misma moneda; verifica/acepta medios pendientes; imputa lo disponible; anula revirtiendo cada cobro. |
+| `CustomerReceiptRepository` | Solo el documento: cabecera, medios, cheques, imputaciones pedidas, numeración, adjuntos y el vínculo `pago_id`. Ya no escribe en el libro. |
+| `CodeIgniterCustomerReceiptReadModel` | Reescrito: lo acreditado, pendiente, imputado y disponible se derivan de los cobros, **por moneda**. |
+| Migración | `2026-11-25-160000` → `2026-12-02-190000_CreateCustomerReceipts` (nunca se había aplicado). Sin totales acreditado/imputado en la cabecera, `pago_id` en los medios, imputación del borrador con `moneda` + `importe_original`, y sin columnas nuevas en el libro. |
+
+Política de acreditación (decisión del 26/11/2026): efectivo y **cheque físico** reducen la
+deuda al confirmar el recibo; la transferencia, si ya está verificada o al verificarla; el
+eCheq, al aceptarlo. Depositar, endosar o acreditar en el banco no genera otro haber.
+
+Arreglo de paso: anular un cargo con cobros imputados ahora se bloquea mirando
+`cliente_cc_imputaciones` (antes el PR miraba su tabla propia). Cubre también el cobro suelto
+de #588, que no tenía esa protección.
+
+## 3. Pruebas
+
+- `tests/database/CustomerReceiptsIntegrationTest.php`: 25 pruebas reescritas sobre el libro de
+  #588 (ver la lista en `docs/RECIBOS_COBRANZAS_CLIENTES.md` §13), incluidas recibo USD contra
+  factura USD con diferencia de cambio, rechazo de compensación entre monedas, anticipo en USD
+  imputado después que asienta solo la diferencia, anulación que revierte la diferencia y
+  confirmación fallida sin cobros a medias.
+- Dominio: `CustomerReceiptTest` (imputación por moneda, cheque físico y eCheq) y
+  `PaymentInstrumentTest`.
+- Suite PHP completa: **2727 pruebas**; un error ambiental preexistente
+  (`ArchivoRespaldoBucketsTest`, `symlink()` sin permiso en Windows). Las pruebas de #588 y
+  #589 siguen en verde sin cambios de comportamiento.
+- Frontend: **857 pruebas**, sin fallos (`CustomerReceipts.test.js` reescrita: 9).
+
+## 4. Pantallas
+
+- Recibo nuevo: resumen por moneda (lo que reduce la deuda al confirmar y lo que queda
+  pendiente), imputación por documento en su moneda y aviso cuando falta un medio en esa
+  moneda.
+- Detalle: tarjetas por moneda, estado de cada medio, botones «Verificar transferencia» /
+  «Aceptar eCheq», imputación de lo disponible y diferencia de cambio por imputación.
+- Listado: cobrado, acreditado y pendiente por moneda.
+- Cuenta corriente del cliente: botón «Nuevo recibo», panel de recibos y «Ver recibo» en los
+  movimientos de cobro.
+
+## 5. Memoria compartida
+
+La bóveda Vogel (`D:/notebook/vogel-conocimientos`, anotada en `~/.vogel-knowledge-path`)
+describe el PR #587 original como vigente, por ejemplo «el cheque físico queda pendiente
+hasta acreditación expresa». Eso quedó superado por la decisión del 26/11/2026 y por esta
+adaptación; se registró en la nota de sesión para que el consolidador actualice
+`BUSINESS_RULES` y `CURRENT_STATE`.
+
+## 6. Pendiente
+
+- Verificación en staging (`fasa_189`): migración y flujo con MariaDB real.
+- Cerrar el PR #587 como reemplazado por el PR de esta rama, cuando se abra.
+- Revisión visual con sesión iniciada.

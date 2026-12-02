@@ -32,7 +32,8 @@ interface CustomerPaymentRepository
      */
     public function findChargeForUpdate(int $companyId, int $chargeId): ?array;
 
-    public function addPayment(int $companyId, CustomerPayment $payment, int $userId, DateTimeImmutable $now): int;
+    /** `$receiptId`/`$instrumentId` vinculan el cobro al medio del recibo que lo documenta (#536). */
+    public function addPayment(int $companyId, CustomerPayment $payment, int $userId, DateTimeImmutable $now, ?int $receiptId = null, ?int $instrumentId = null): int;
 
     /**
      * @param list<PaymentImputation> $imputations
@@ -47,6 +48,21 @@ interface CustomerPaymentRepository
      * @param list<array{id:int,imputacion:PaymentImputation}> $imputations
      */
     public function postPayment(
+        int $companyId,
+        int $paymentId,
+        CustomerPayment $payment,
+        array $imputations,
+        int $userId,
+        DateTimeImmutable $now,
+    ): void;
+
+    /**
+     * Asienta solo las diferencias de cambio de imputaciones agregadas a un
+     * cobro que ya impacta en el libro: el haber del cobro ya está.
+     *
+     * @param list<array{id:int,imputacion:PaymentImputation}> $imputations
+     */
+    public function postImputationDifferences(
         int $companyId,
         int $paymentId,
         CustomerPayment $payment,

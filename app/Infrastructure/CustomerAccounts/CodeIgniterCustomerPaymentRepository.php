@@ -83,7 +83,7 @@ final class CodeIgniterCustomerPaymentRepository implements CustomerPaymentRepos
         ];
     }
 
-    public function addPayment(int $companyId, CustomerPayment $payment, int $userId, DateTimeImmutable $now): int
+    public function addPayment(int $companyId, CustomerPayment $payment, int $userId, DateTimeImmutable $now, ?int $receiptId = null, ?int $instrumentId = null): int
     {
         $this->database->table(self::PAYMENTS)->insert([
             'empresa_id' => $companyId,
@@ -100,6 +100,8 @@ final class CodeIgniterCustomerPaymentRepository implements CustomerPaymentRepos
             'referencia' => $payment->reference(),
             'clave' => $payment->activeKey(),
             'observaciones' => $payment->notes(),
+            'recibo_id' => $receiptId,
+            'recibo_medio_id' => $instrumentId,
             'created_at' => $now->format('Y-m-d H:i:s'),
             'created_by' => $userId,
             'updated_at' => $now->format('Y-m-d H:i:s'),
@@ -161,6 +163,18 @@ final class CodeIgniterCustomerPaymentRepository implements CustomerPaymentRepos
             'created_by' => $userId,
         ]);
 
+        $this->postDifferences($companyId, $paymentId, $payment, $imputations, $payment->date(), $userId, $now);
+    }
+
+    public function postImputationDifferences(int $companyId, int $paymentId, CustomerPayment $payment, array $imputations, int $userId, DateTimeImmutable $now): void
+    {
+        // La imputación posterior es un hecho de hoy: la diferencia se asienta con la fecha del día.
+        $this->postDifferences($companyId, $paymentId, $payment, $imputations, $now, $userId, $now);
+    }
+
+    /** @param list<array{id:int,imputacion:PaymentImputation}> $imputations */
+    private function postDifferences(int $companyId, int $paymentId, CustomerPayment $payment, array $imputations, DateTimeImmutable $date, int $userId, DateTimeImmutable $now): void
+    {
         foreach ($imputations as $entry) {
             $imputation = $entry['imputacion'];
             $difference = $imputation->difference();
@@ -170,7 +184,7 @@ final class CodeIgniterCustomerPaymentRepository implements CustomerPaymentRepos
             $this->database->table(self::LEDGER)->insert([
                 'empresa_id' => $companyId,
                 'cliente_id' => $payment->customerId(),
-                'fecha' => $payment->date()->format('Y-m-d'),
+                'fecha' => $date->format('Y-m-d'),
                 'tipo' => 'DIFERENCIA_CAMBIO',
                 'moneda' => $imputation->currency()->code(),
                 'debe_original' => '0.00',

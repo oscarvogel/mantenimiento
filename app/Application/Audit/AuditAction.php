@@ -25,10 +25,18 @@ enum AuditAction: string
     case CLIENTE_CC_COBRANZA_REGISTRADA = 'cliente_cc.cobranza_registrada';
     case CLIENTE_CC_COBRANZA_ACREDITADA = 'cliente_cc.cobranza_acreditada';
     case CLIENTE_CC_COBRANZA_ANULADA = 'cliente_cc.cobranza_anulada';
+    case CLIENTE_CC_COBRANZA_IMPUTADA = 'cliente_cc.cobranza_imputada';
     case CLIENTE_CC_PREVISTO_RECONOCIDO = 'cliente_cc.previsto_reconocido';
     case CLIENTE_CC_PREVISTO_MODIFICADO = 'cliente_cc.previsto_modificado';
     case CLIENTE_CC_PREVISTO_CANCELADO = 'cliente_cc.previsto_cancelado';
     case CLIENTE_CC_PREVISTO_FORMALIZADO = 'cliente_cc.previsto_formalizado';
     case CLIENTE_CC_PREVISTO_EXCEPTUADO = 'cliente_cc.previsto_exceptuado';
     case CLIENTE_CC_PREVISTO_EXCEPCION_LEVANTADA = 'cliente_cc.previsto_excepcion_levantada';
+    case CLIENTE_RECIBO_REGISTRADO = 'cliente_recibo.registrado';
+    case CLIENTE_RECIBO_CONFIRMADO = 'cliente_recibo.confirmado';
+    case CLIENTE_RECIBO_ANULADO = 'cliente_recibo.anulado';
+    case CLIENTE_RECIBO_MEDIO_ACREDITADO = 'cliente_recibo.medio_acreditado';
+    case CLIENTE_RECIBO_PAGO_IMPUTADO = 'cliente_recibo.pago_imputado';
+    case CLIENTE_RECIBO_BORRADOR_DESCARTADO = 'cliente_recibo.borrador_descartado';
+    case CLIENTE_RECIBO_ADJUNTO_AGREGADO = 'cliente_recibo.adjunto_agregado';
 }

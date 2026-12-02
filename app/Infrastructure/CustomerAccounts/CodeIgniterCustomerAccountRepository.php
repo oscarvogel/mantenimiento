@@ -51,6 +51,20 @@ final class CodeIgniterCustomerAccountRepository implements CustomerAccountRepos
             ->countAllResults() > 0;
     }
 
+    public function hasActiveImputations(int $companyId, int $chargeId): bool
+    {
+        if (! $this->database->tableExists('cliente_cc_imputaciones')) {
+            return false;
+        }
+
+        // Cualquier cobro, suelto o de un recibo (#588/#536), incluso diferido.
+        return $this->database->table('cliente_cc_imputaciones')
+            ->where('empresa_id', $companyId)
+            ->where('cargo_id', $chargeId)
+            ->where('estado', 'VIGENTE')
+            ->countAllResults() > 0;
+    }
+
     public function addCharge(int $companyId, CustomerCharge $charge, int $userId, DateTimeImmutable $now): int
     {
         $leg = $charge->leg();
