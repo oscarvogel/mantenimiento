@@ -70,8 +70,47 @@ hasta acreditación expresa». Eso quedó superado por la decisión del 26/11/20
 adaptación; se registró en la nota de sesión para que el consolidador actualice
 `BUSINESS_RULES` y `CURRENT_STATE`.
 
-## 6. Pendiente
+## 6. Staging (`fasa_189`)
 
-- Verificación en staging (`fasa_189`): migración y flujo con MariaDB real.
-- Cerrar el PR #587 como reemplazado por el PR de esta rama, cuando se abra.
+Verificación previa: host `fasa-PowerEdge-T40` (192.168.0.189), aplicación `mantenimiento-staging`
+en el environment `staging`, `production` con 0 recursos. Despliegue con PAT temporal de Coolify
+(borrado al terminar; quedan los 6 tokens que había). Un primer deploy se disparó con el SHA
+completo mal escrito y falló en el checkout sin tocar el contenedor; se corrigió y se volvió a
+desplegar.
+
+```text
+rama       : feat/536-recibos-multimoneda @ c1f4c237
+deployment : uj1zbkvm3599djol3ezdvhl6 (finished)
+contenedor : bdqictyu4q5xkfuh6aoh7sr8-20261202T185707   salud: healthy
+migración  : 2026-12-02-190000 CreateCustomerReceipts aplicada (batch 73) contra MariaDB 11,
+             con sus foreign keys; 0 pendientes; 6 permisos clientes.recibos.*
+```
+
+**Prueba con los casos de uso reales, en una transacción revertida al final** (comando temporal
+`prueba:536`, copiado al contenedor y borrado). Empresa 7, cliente 358, tramo 12 formalizado con
+memo. Se corrió en ARS (deuda 3.000.000) y en USD (deuda USD 2.000 a 1.500):
+
+| Paso | ARS | USD |
+| --- | --- | --- |
+| Recibo con efectivo (½) y eCheq (¼), todo imputado: confirmado y numerado; un cobro por medio, efectivo `VIGENTE` y eCheq `PENDIENTE`; solo el efectivo impacta el libro | OK | OK |
+| Aceptar el eCheq: impacta una vez; la segunda aceptación se rechaza | OK | OK |
+| Anticipo en la misma moneda imputado después: sin otro haber; documento cancelado | OK | OK |
+| Recibo en pesos contra el documento en USD: rechazado («no se compensan monedas distintas») | — | OK |
+| Anular el cargo con cobros imputados: bloqueado | OK | OK |
+| Detalle por moneda, listado, estado de cuenta con el recibo y movimientos vinculados, PDF | OK | OK |
+| Anular el recibo: sus dos cobros `ANULADO`, dos contraasientos, el documento recupera ese saldo | OK | OK |
+| Rollback: recibos, medios, cheques, cobros, imputaciones, libro, cargos, previstos y auditoría iguales que antes | OK | OK |
+
+**21/21 en ARS y 22/22 en USD.**
+
+**HTTP sin sesión:** `/login` 200; `.env`, `app`, `vendor` y `writable` 403; listado, nuevo,
+detalle de recibo y cuenta corriente 302 al login; los cinco POST de recibos sin CSRF 403. El
+bundle servido (`main-D8td1zsT.js`) contiene los textos nuevos. Log del día sin errores nuevos.
+
+**Staging queda apuntando a `feat/536-recibos-multimoneda`.** Reapuntarlo a `main` antes de
+borrar la rama.
+
+## 7. Pendiente
+
+- PR #587 cerrado como reemplazado por #619.
 - Revisión visual con sesión iniciada.
