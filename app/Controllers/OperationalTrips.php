@@ -13,6 +13,7 @@ use App\Application\Trips\DeleteOperationalTripCost;
 use App\Application\Trips\DeleteOperationalTripCostCommand;
 use App\Application\Trips\ListOperationalTrips;
 use App\Application\Trips\OperationalTripFilters;
+use App\Application\Trips\OperationalTripOperatorView;
 use App\Application\Trips\RegisterTripCashMovementCommand;
 use App\Application\Trips\RegisterTripExpenseCommand;
 use App\Application\Trips\RegisterTripFuelCommand;
@@ -257,7 +258,8 @@ final class OperationalTrips extends BaseController
     {
         try {
             $actor = $this->actor();
-            $payload = service('getOperationalTrip')->execute($actor, $tripId);
+            // Con esta pantalla se liquida al chofer: no lleva el resultado de la empresa.
+            $payload = OperationalTripOperatorView::fromDetail(service('getOperationalTrip')->execute($actor, $tripId));
             $payload['backUrl'] = base_url('viajes/operativos');
             if (! empty($payload['canEdit'])) {
                 $formOptions = service('tripFormOptions')->execute($actor);
@@ -303,6 +305,18 @@ final class OperationalTrips extends BaseController
             return $this->renderApp($actor, 'trips-operations', 'trip-driver-settlement', 'Liquidación del chofer', $payload);
         } catch (Throwable $exception) {
             return $this->failure($exception, 'No se pudo cargar la liquidación del chofer.', '/viajes/operativos/' . $tripId);
+        }
+    }
+
+    public function companyResult(int $tripId): string|RedirectResponse
+    {
+        try {
+            $actor = $this->actor();
+            $payload = service('getTripCompanyResult')->execute($actor, $tripId);
+
+            return $this->renderApp($actor, 'trips-operations', 'trip-company-result', 'Resultado para la empresa', $payload);
+        } catch (Throwable $exception) {
+            return $this->failure($exception, 'No se pudo cargar el resultado del viaje para la empresa.', '/viajes/operativos/' . $tripId);
         }
     }
 

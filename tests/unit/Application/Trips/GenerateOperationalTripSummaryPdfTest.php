@@ -16,7 +16,7 @@ final class GenerateOperationalTripSummaryPdfTest extends TestCase
     {
         $readModel = new SummaryPdfReadModelFake('FINALIZADO');
         $renderer = new SummaryPdfRendererFake();
-        $actor = new ActorContext(12, 5, false, false, [], ['viajes.ver'], [10, 11]);
+        $actor = new ActorContext(12, 5, false, false, [], ['viajes.ver', 'viajes.economico.ver'], [10, 11]);
 
         $pdf = (new GenerateOperationalTripSummaryPdf(new GetOperationalTrip($readModel), $renderer))
             ->execute($actor, 42);
@@ -35,7 +35,7 @@ final class GenerateOperationalTripSummaryPdfTest extends TestCase
             static fn (): string => '2026-11-20',
         );
 
-        self::assertSame('%PDF-example', $useCase->execute(new ActorContext(12, 5, false, false, [], ['viajes.ver'], [10]), 42));
+        self::assertSame('%PDF-example', $useCase->execute(new ActorContext(12, 5, false, false, [], ['viajes.ver', 'viajes.economico.ver'], [10]), 42));
         self::assertTrue($renderer->trip['summary']['draft']);
         self::assertSame('2026-11-20', $renderer->trip['summary']['generated_on']);
         self::assertSame(22, $renderer->trip['summary']['kpis']['days'], 'En curso cuenta los días hasta hoy');
@@ -48,7 +48,7 @@ final class GenerateOperationalTripSummaryPdfTest extends TestCase
             new GetOperationalTrip(new SummaryPdfReadModelFake('FINALIZADO')),
             $renderer,
             static fn (): string => '2026-11-20',
-        ))->execute(new ActorContext(12, 5, false, false, [], ['viajes.ver'], [10]), 42);
+        ))->execute(new ActorContext(12, 5, false, false, [], ['viajes.ver', 'viajes.economico.ver'], [10]), 42);
 
         self::assertFalse($renderer->trip['summary']['draft']);
         self::assertSame('ODOMETRO_VIAJE', $renderer->trip['summary']['consumption_source']);
@@ -70,7 +70,7 @@ final class GenerateOperationalTripSummaryPdfTest extends TestCase
         $this->expectExceptionMessage('en curso o finalizado');
 
         try {
-            $useCase->execute(new ActorContext(12, 5, false, false, [], ['viajes.ver'], [10]), 42);
+            $useCase->execute(new ActorContext(12, 5, false, false, [], ['viajes.ver', 'viajes.economico.ver'], [10]), 42);
         } finally {
             self::assertNull($renderer->trip);
         }

@@ -2,7 +2,7 @@
 import * as uiLabels from '../../ui/labels.js'
 import * as format from '../../ui/format.js'
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
-import { ArrowDownTrayIcon, BanknotesIcon, BeakerIcon, BookOpenIcon, CheckCircleIcon, CurrencyDollarIcon, PencilSquareIcon, ReceiptPercentIcon, XCircleIcon } from '@heroicons/vue/24/outline'
+import { ArrowDownTrayIcon, BanknotesIcon, BeakerIcon, BookOpenIcon, ChartBarIcon, CheckCircleIcon, CurrencyDollarIcon, PencilSquareIcon, ReceiptPercentIcon, XCircleIcon } from '@heroicons/vue/24/outline'
 import PageHeading from './components/PageHeading.vue'
 import PanelCard from './components/PanelCard.vue'
 import AutocompleteSelect from './components/AutocompleteSelect.vue'
@@ -94,9 +94,9 @@ const openLegCancel = (leg) => {
     action: `${props.data.links?.legs ?? ''}/${leg.id}/anular`,
     field: 'motivo_anulacion',
     title: `Anular el tramo ${leg.orden}: ${leg.origen} → ${leg.destino}`,
-    description: (leg.assigned_costs_ars ?? 0) > 0
+    description: leg.tiene_cargas
       ? 'Este tramo tiene combustible o gastos imputados. Antes de anularlo, pasalos a otro tramo o dejalos sin tramo.'
-      : 'El tramo deja de contar en fletes, comisión, margen, liquidación y cuenta corriente. Conserva sus datos y el motivo queda registrado. No se puede deshacer.',
+      : 'El tramo deja de contar en fletes, comisión, liquidación y cuenta corriente. Conserva sus datos y el motivo queda registrado. No se puede deshacer.',
     button: 'Anular tramo',
   }
   nextTick(() => cancelDialog.value?.showModal())
@@ -777,9 +777,9 @@ const legLabel = (legId) => {
   return leg ? `Tramo ${leg.orden}: ${leg.origen} → ${leg.destino}` : 'Todo el viaje'
 }
 const financialNote = computed(() => {
-  if (!totals.value.has_legs) return 'Cargá al menos un tramo para calcular facturación, comisión y margen.'
+  if (!totals.value.has_legs) return 'Cargá al menos un tramo para calcular la comisión del chofer.'
   if (legsWithoutAmounts.value.length > 0) {
-    return `Completá los fletes de facturación y liquidación de los tramos ${legsWithoutAmounts.value.join(', ')} para calcular facturación, comisión y margen.`
+    return `Completá los fletes de facturación y liquidación de los tramos ${legsWithoutAmounts.value.join(', ')} para calcular la comisión del chofer.`
   }
   if (totals.value.driver_percentage_source === 'EMPRESA') {
     return 'El chofer no tiene un porcentaje propio en el maestro: se está usando el porcentaje por defecto de la empresa.'
@@ -999,11 +999,8 @@ const facts = computed(() => {
     <PageHeading eyebrow="Viajes · Operativo" :title="`Viaje #${trip.numero}`" description="Seguimiento del recorrido, equipo, choferes, combustible, gastos y caja. Los movimientos de caja del chofer no son costo del viaje." :back="{ href: backHref, label: 'Volver a viajes operativos' }">
       <template #actions>
         <div class="flex flex-wrap items-center gap-2 sm:justify-end" data-testid="trip-header-actions">
-          <a v-if="['EN_CURSO', 'FINALIZADO'].includes(trip.estado) && data.links?.summaryPdf" :href="data.links.summaryPdf" data-testid="trip-summary-pdf-link" :class="headerAction">
-            <ArrowDownTrayIcon class="size-4 shrink-0 text-ink-muted" aria-hidden="true" />{{ trip.estado === 'FINALIZADO' ? 'Resumen del viaje (PDF)' : 'Resumen del viaje (borrador)' }}
-          </a>
-          <a v-if="data.canViewDriverSettlement && data.links?.driverSettlement" :href="data.links.driverSettlement" data-testid="driver-settlement-link" :class="headerAction">
-            <ReceiptPercentIcon class="size-4 shrink-0 text-ink-muted" aria-hidden="true" />Ver liquidación del chofer
+          <a v-if="data.canViewCompanyResult && data.links?.companyResult" :href="data.links.companyResult" data-testid="company-result-link" :class="headerAction">
+            <ChartBarIcon class="size-4 shrink-0 text-ink-muted" aria-hidden="true" />Resultado para la empresa
           </a>
           <a v-if="data.canViewDriverSettlement && data.links?.driverSettlementPdf" :href="data.links.driverSettlementPdf" target="_blank" rel="noopener" data-testid="driver-settlement-pdf-link" :class="headerAction">
             <ArrowDownTrayIcon class="size-4 shrink-0 text-ink-muted" aria-hidden="true" />{{ trip.estado === 'FINALIZADO' ? 'PDF liquidación del chofer' : 'PDF liquidación (borrador)' }}
@@ -1095,8 +1092,8 @@ const facts = computed(() => {
       </dl>
     </PanelCard>
 
-    <section aria-label="Resumen económico" class="mb-5">
-      <div class="grid grid-cols-2 gap-3 lg:grid-cols-6">
+    <section aria-label="Resumen del viaje" class="mb-5">
+      <div class="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <article class="rounded-card bg-surface-raised p-4 shadow-card">
           <p class="text-xs font-semibold text-ink-muted">Comisión chofer</p>
           <p class="mt-2 text-xl font-bold text-ink">{{ moneyOrNoData(totals.commission_ars) }}</p>
@@ -1117,16 +1114,6 @@ const facts = computed(() => {
           <p class="mt-2 text-xl font-bold text-ink">{{ money(totals.expense_amount_ars) }}</p>
           <p class="mt-1 text-xs text-ink-muted">del viaje</p>
         </article>
-        <article class="rounded-card bg-surface-raised p-4 shadow-card">
-          <p class="text-xs font-semibold text-ink-muted">Costos sin asignar</p>
-          <p class="mt-2 text-xl font-bold text-ink">{{ money(totals.unassigned_costs_ars) }}</p>
-          <p class="mt-1 text-xs text-ink-muted">no imputados a un tramo</p>
-        </article>
-        <article class="rounded-card bg-surface-raised p-4 shadow-card">
-          <p class="text-xs font-semibold text-ink-muted">Margen del viaje</p>
-          <p class="mt-2 text-xl font-bold" :class="totals.margin_ars === null || totals.margin_ars === undefined ? 'text-ink-muted' : (totals.margin_ars < 0 ? 'text-danger-strong' : 'text-success-strong')">{{ moneyOrNoData(totals.margin_ars) }}</p>
-          <p class="mt-1 text-xs text-ink-muted">{{ totals.margin_pct === null || totals.margin_pct === undefined ? 'Sin datos suficientes' : `${totals.margin_pct}%` }}</p>
-        </article>
       </div>
       <p v-if="financialNote" class="mt-3 rounded-lg border border-info/30 bg-info-subtle px-3 py-2 text-sm text-info-strong">{{ financialNote }}</p>
     </section>
@@ -1137,7 +1124,7 @@ const facts = computed(() => {
       </template>
       <p v-if="legs.length === 0" class="mb-4 text-sm text-ink-muted">Cargá el primer tramo con origen, destino, el flete de facturación y el acuerdo con el chofer.</p>
       <div v-else class="mb-4 overflow-x-auto">
-        <table class="ui-table w-full min-w-[64rem] text-left text-sm">
+        <table class="ui-table w-full min-w-[52rem] text-left text-sm">
           <thead class="text-xs font-semibold text-ink-subtle">
             <tr>
               <th class="px-3 py-2">#</th>
@@ -1147,8 +1134,6 @@ const facts = computed(() => {
               <th class="px-3 py-2 text-right">Km</th>
               <th class="px-3 py-2 text-right">Flete liquidación (ARS)</th>
               <th class="px-3 py-2 text-right">Comisión</th>
-              <th class="px-3 py-2 text-right">Costos asignados</th>
-              <th class="px-3 py-2 text-right">Margen</th>
               <th v-if="canEdit" class="px-3 py-2">Acciones</th>
             </tr>
           </thead>
@@ -1164,8 +1149,6 @@ const facts = computed(() => {
               <td class="px-3 py-2 text-right text-ink-muted">{{ leg.km === null ? '—' : number(leg.km) }}</td>
               <td class="px-3 py-2 text-right text-ink" :title="legAmountTitle(leg, 'liquidation')">{{ moneyOrNoData(leg.flete_liquidacion_ars) }}<span class="block text-xs font-normal text-ink-muted" data-testid="leg-basis-mode">{{ leg.modo_liquidacion_label || 'Monto acordado' }}</span></td>
               <td class="px-3 py-2 text-right text-ink-muted">{{ moneyOrNoData(leg.commission_ars) }}</td>
-              <td class="px-3 py-2 text-right text-ink-muted">{{ money(leg.assigned_costs_ars) }}</td>
-              <td class="px-3 py-2 text-right font-semibold" :class="leg.margin_ars === null ? 'text-ink-muted' : (leg.margin_ars < 0 ? 'text-danger-strong' : 'text-success-strong')">{{ moneyOrNoData(leg.margin_ars) }}</td>
               <td v-if="canEdit" class="whitespace-nowrap px-3 py-2"><div class="flex gap-2"><button type="button" :class="secondaryButton" @click="openLegEdit(leg)">Editar</button><button v-if="canCancelLegs" type="button" aria-haspopup="dialog" :class="dangerButton" :data-testid="`leg-cancel-${leg.id}`" @click="openLegCancel(leg)">Anular</button></div></td>
             </tr>
           </tbody>
@@ -1173,7 +1156,7 @@ const facts = computed(() => {
       </div>
       <div v-if="cancelledLegs.length" class="mb-4 rounded-2xl bg-surface-subtle p-4" data-testid="cancelled-legs">
         <h3 class="text-sm font-bold text-ink">Tramos anulados ({{ cancelledLegs.length }})</h3>
-        <p class="mt-1 text-xs text-ink-muted">No cuentan en fletes, comisión, margen, liquidación ni cuenta corriente.</p>
+        <p class="mt-1 text-xs text-ink-muted">No cuentan en fletes, comisión, liquidación ni cuenta corriente.</p>
         <ul class="mt-3 divide-y divide-border-subtle">
           <li v-for="leg in cancelledLegs" :key="leg.id" class="py-2 text-sm first:pt-0 last:pb-0">
             <p class="text-ink-muted line-through">{{ leg.orden }}. {{ leg.origen }} → {{ leg.destino }}<span v-if="leg.cliente"> · {{ leg.cliente }}</span></p>
@@ -1213,7 +1196,7 @@ const facts = computed(() => {
       </form>
     </PanelCard>
 
-    <section aria-label="Resumen de costos" class="mb-5 grid grid-cols-2 gap-3 lg:grid-cols-4">
+    <section aria-label="Combustible, gastos y caja" class="mb-5 grid grid-cols-2 gap-3 lg:grid-cols-3">
       <article class="rounded-card bg-surface-raised p-4 shadow-card">
         <p class="text-xs font-semibold text-ink-muted">Combustible</p>
         <p class="mt-2 text-xl font-bold text-ink">{{ liters(totals.fuel_liters) }}</p>
@@ -1222,11 +1205,6 @@ const facts = computed(() => {
       <article class="rounded-card bg-surface-raised p-4 shadow-card">
         <p class="text-xs font-semibold text-ink-muted">Gastos</p>
         <p class="mt-2 text-xl font-bold text-ink">{{ money(totals.expense_amount_ars) }}</p>
-      </article>
-      <article class="rounded-card bg-surface-raised p-4 shadow-card">
-        <p class="text-xs font-semibold text-ink-muted">Combustible + gastos</p>
-        <p class="mt-2 text-xl font-bold text-ink">{{ money(totals.direct_cost_ars) }}</p>
-        <p class="mt-1 text-xs text-ink-muted">sin comisión</p>
       </article>
       <article class="rounded-card bg-surface-raised p-4 shadow-card">
         <p class="text-xs font-semibold text-ink-muted">Caja entregada</p>
@@ -1426,7 +1404,7 @@ const facts = computed(() => {
       <PanelCard title="Combustible" :count="fuel.length">
         <p v-if="!canRegisterCosts" class="mb-4 rounded-lg bg-surface p-3 text-sm text-ink-muted">El viaje está cancelado o finalizado; sus costos quedan de solo lectura<template v-if="fuelWithoutPrice > 0 && canCompleteFuelPrices">, salvo el precio del combustible que falta</template>.</p>
         <div v-if="fuelWithoutPrice > 0" class="mb-4 flex flex-col gap-2 rounded-lg border border-warning/30 bg-warning-subtle px-3 py-2 text-sm text-warning-strong sm:flex-row sm:items-center sm:justify-between" data-fuel-pending-banner>
-          <p>{{ fuelWithoutPrice === 1 ? '1 carga' : `${fuelWithoutPrice} cargas` }} sin precio ({{ liters(totals.fuel_liters_without_price) }}). El costo y el margen del viaje no las incluyen todavía.</p>
+          <p>{{ fuelWithoutPrice === 1 ? '1 carga' : `${fuelWithoutPrice} cargas` }} sin precio ({{ liters(totals.fuel_liters_without_price) }}). Su importe se suma cuando se complete el precio.</p>
           <a v-if="canCompleteFuelPrices" :href="data.links?.fuelPending" class="shrink-0 font-semibold underline">Completar precios</a>
         </div>
         <p v-if="fuel.length === 0" class="text-sm text-ink-muted">Todavía no hay cargas de combustible.</p>

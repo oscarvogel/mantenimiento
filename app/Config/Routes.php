@@ -45,7 +45,8 @@ $routes->get('viajes/operativos/localidades', 'OperationalTrips::localities', ['
 $routes->get('viajes/operativos/localidades/provincias', 'OperationalTrips::provinces', ['filter' => ['auth', 'permission:viajes.operar']]);
 $routes->post('viajes/operativos/localidades', 'OperationalTrips::storeLocality', ['filter' => ['auth', 'permission:viajes.operar']]);
 $routes->post('viajes/operativos', 'OperationalTrips::store', ['filter' => ['auth', 'permission:viajes.operar']]);
-$routes->get('viajes/operativos/(:num)/resumen.pdf', 'OperationalTrips::summaryPdf/$1', ['filter' => ['auth', 'permission:viajes.ver']]);
+$routes->get('viajes/operativos/(:num)/resumen.pdf', 'OperationalTrips::summaryPdf/$1', ['filter' => ['auth', 'permission:viajes.economico.ver']]);
+$routes->get('viajes/operativos/(:num)/resultado-empresa', 'OperationalTrips::companyResult/$1', ['filter' => ['auth', 'permission:viajes.economico.ver']]);
 $routes->get('viajes/operativos/(:num)/liquidacion-chofer.pdf', 'OperationalTrips::driverSettlementPdf/$1', ['filter' => ['auth', 'permission:viajes.liquidacion_chofer.ver']]);
 $routes->get('viajes/operativos/(:num)/liquidacion-chofer', 'OperationalTrips::driverSettlement/$1', ['filter' => ['auth', 'permission:viajes.liquidacion_chofer.ver']]);
 $routes->get('viajes/operativos/(:num)', 'OperationalTrips::show/$1', ['filter' => ['auth', 'permission:viajes.ver']]);

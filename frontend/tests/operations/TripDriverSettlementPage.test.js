@@ -149,12 +149,14 @@ describe('detalle administrativo del viaje', () => {
     ...overrides,
   })
 
-  it('ofrece ver la liquidación del chofer a quien tiene el permiso', () => {
+  it('no repite el acceso a la liquidación: ya está en la pantalla del viaje', () => {
+    // Con la pantalla del viaje se liquida al chofer; el botón del encabezado
+    // pasó a ser «Resultado para la empresa» (02/12/2026).
     const wrapper = mount(TripOperationsDetailPage, { props: { data: adminData({ canViewDriverSettlement: true }) } })
 
-    const link = wrapper.get('[data-testid="driver-settlement-link"]')
-    expect(link.text()).toBe('Ver liquidación del chofer')
-    expect(link.attributes('href')).toBe('/mantenimiento/viajes/operativos/42/liquidacion-chofer')
+    expect(wrapper.find('[data-testid="driver-settlement-link"]').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('Ver liquidación del chofer')
+    expect(wrapper.text()).toContain('Liquidación del chofer')
     wrapper.unmount()
   })
 

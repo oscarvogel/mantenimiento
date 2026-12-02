@@ -214,47 +214,51 @@ describe('detalle de viaje operativo', () => {
     wrapper.unmount()
   })
 
-  it('ofrece descargar el resumen PDF cuando el viaje terminó', () => {
+  it('ofrece el resultado para la empresa a quien puede ver el económico', () => {
     const wrapper = mount(TripOperationsDetailPage, {
       props: {
         data: {
           ...data,
-          links: { ...data.links, summaryPdf: '/mantenimiento/viajes/operativos/42/resumen.pdf' },
+          canViewCompanyResult: true,
+          canViewDriverSettlement: true,
+          links: {
+            ...data.links,
+            companyResult: '/mantenimiento/viajes/operativos/42/resultado-empresa',
+            driverSettlement: '/mantenimiento/viajes/operativos/42/liquidacion-chofer',
+            driverSettlementPdf: '/mantenimiento/viajes/operativos/42/liquidacion-chofer.pdf',
+            summaryPdf: '/mantenimiento/viajes/operativos/42/resumen.pdf',
+          },
           trip: { ...data.trip, estado: 'FINALIZADO', estado_label: 'Finalizado' },
         },
       },
     })
 
-    expect(wrapper.get('a[href="/mantenimiento/viajes/operativos/42/resumen.pdf"]').text()).toContain('Resumen del viaje (PDF)')
-    wrapper.unmount()
-  })
-
-  it('ofrece el resumen PDF como borrador mientras el viaje está en curso', () => {
-    const wrapper = mount(TripOperationsDetailPage, {
-      props: {
-        data: {
-          ...data,
-          links: { ...data.links, summaryPdf: '/mantenimiento/viajes/operativos/42/resumen.pdf' },
-          trip: { ...data.trip, estado: 'EN_CURSO', estado_label: 'En curso' },
-        },
-      },
-    })
-
-    expect(wrapper.get('[data-testid="trip-summary-pdf-link"]').text()).toContain('Resumen del viaje (borrador)')
-    wrapper.unmount()
-  })
-
-  it('no ofrece el resumen PDF mientras el viaje está planificado', () => {
-    const wrapper = mount(TripOperationsDetailPage, {
-      props: {
-        data: {
-          ...data,
-          links: { ...data.links, summaryPdf: '/mantenimiento/viajes/operativos/42/resumen.pdf' },
-        },
-      },
-    })
-
+    const link = wrapper.get('[data-testid="company-result-link"]')
+    expect(link.attributes('href')).toBe('/mantenimiento/viajes/operativos/42/resultado-empresa')
+    expect(link.text()).toContain('Resultado para la empresa')
+    // La liquidación ya está en la pantalla: queda solo su PDF.
+    expect(wrapper.find('[data-testid="driver-settlement-link"]').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('Ver liquidación del chofer')
+    expect(wrapper.get('[data-testid="driver-settlement-pdf-link"]').text()).toContain('PDF liquidación del chofer')
+    // El resumen PDF es interno: se descarga desde la pantalla de la empresa.
     expect(wrapper.find('a[href="/mantenimiento/viajes/operativos/42/resumen.pdf"]').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('Resumen del viaje (PDF)')
+    wrapper.unmount()
+  })
+
+  it('no ofrece el resultado para la empresa sin el permiso económico', () => {
+    const wrapper = mount(TripOperationsDetailPage, {
+      props: {
+        data: {
+          ...data,
+          canViewCompanyResult: false,
+          links: { ...data.links, companyResult: '/mantenimiento/viajes/operativos/42/resultado-empresa' },
+          trip: { ...data.trip, estado: 'FINALIZADO', estado_label: 'Finalizado' },
+        },
+      },
+    })
+
+    expect(wrapper.find('[data-testid="company-result-link"]').exists()).toBe(false)
     wrapper.unmount()
   })
 
@@ -286,7 +290,7 @@ describe('detalle de viaje operativo', () => {
           canEdit: true,
           canCancelLegs: true,
           links: { ...data.links, legs: '/mantenimiento/viajes/operativos/42/tramos' },
-          legs: [{ id: 7, orden: 1, origen: 'Mendoza', destino: 'Dionisio Cerqueira', cliente: 'Prosper', flete_liquidacion_ars: 3290000, assigned_costs_ars: 0 }],
+          legs: [{ id: 7, orden: 1, origen: 'Mendoza', destino: 'Dionisio Cerqueira', cliente: 'Prosper', flete_liquidacion_ars: 3290000, tiene_cargas: false }],
           cancelled_legs: [{ id: 8, orden: 2, origen: 'Dionisio Cerqueira', destino: 'Mendoza', cliente: 'Prosper', anulado_at: '2026-11-20 16:00:00', anulado_por: 'Camila Kunrath', motivo_anulacion: 'Duplicado' }],
         },
       },
@@ -297,6 +301,8 @@ describe('detalle de viaje operativo', () => {
     expect(dialog.get('form').attributes('action')).toBe('/mantenimiento/viajes/operativos/42/tramos/7/anular')
     expect(dialog.get('textarea').attributes('name')).toBe('motivo_anulacion')
     expect(dialog.text()).toContain('Anular el tramo 1: Mendoza → Dionisio Cerqueira')
+    expect(dialog.text()).toContain('El tramo deja de contar en fletes, comisión, liquidación y cuenta corriente.')
+    expect(dialog.text()).not.toContain('margen')
 
     const cancelled = wrapper.get('[data-testid="cancelled-legs"]')
     expect(cancelled.text()).toContain('Tramos anulados (1)')
@@ -512,7 +518,7 @@ describe('detalle de viaje operativo', () => {
     wrapper.unmount()
   })
 
-  it('muestra tramos, comisión, margen y cierre del viaje', async () => {
+  it('muestra tramos, comisión y cierre del viaje sin el margen de la empresa', async () => {
     const wrapper = mount(TripOperationsDetailPage, {
       props: {
         data: {
@@ -555,7 +561,12 @@ describe('detalle de viaje operativo', () => {
     expect(wrapper.text()).not.toContain('Facturado')
     expect(wrapper.text()).not.toContain('Flete facturación (ARS)')
     expect(wrapper.text()).toContain('$\u00a0800.000,00')
-    expect(wrapper.text()).toContain('$\u00a0638.000,00')
+    // Con esta pantalla se liquida al chofer: ni margen ni costos de la empresa.
+    expect(wrapper.text()).not.toContain('$\u00a0638.000,00')
+    expect(wrapper.text()).not.toContain('Margen')
+    expect(wrapper.text()).not.toContain('Costos asignados')
+    expect(wrapper.text()).not.toContain('Costos sin asignar')
+    expect(wrapper.text()).toContain('$\u00a0112.000,00')
     expect(wrapper.text()).toContain('Fechas')
     expect(wrapper.text()).toContain('20/10/2026 → 21/10/2026')
     expect(wrapper.get('form[action="/mantenimiento/viajes/operativos/42/tramos"]').exists()).toBe(true)
@@ -1617,5 +1628,25 @@ describe('cargas del viaje y mapa de secciones', () => {
     expect(wrapper.get('a[href="/mantenimiento/viajes/operativos"]').text()).toContain('Volver a viajes operativos')
     wrapper.unmount()
     window.history.replaceState({}, '', '/')
+  })
+})
+
+describe('anulación de un tramo con cargas', () => {
+  it('pide pasar las cargas a otro tramo cuando el tramo tiene cargas imputadas', async () => {
+    const wrapper = mount(TripOperationsDetailPage, {
+      props: {
+        data: {
+          ...data,
+          canEdit: true,
+          canCancelLegs: true,
+          links: { ...data.links, legs: '/mantenimiento/viajes/operativos/42/tramos' },
+          legs: [{ id: 7, orden: 1, origen: 'Mendoza', destino: 'Posadas', flete_liquidacion_ars: 3290000, tiene_cargas: true }],
+        },
+      },
+    })
+
+    await wrapper.get('[data-testid="leg-cancel-7"]').trigger('click')
+    expect(wrapper.get('[data-testid="cancel-dialog"]').text()).toContain('Antes de anularlo, pasalos a otro tramo')
+    wrapper.unmount()
   })
 })
