@@ -35,7 +35,7 @@ const emptyLine = () => ({
   titular: '',
   fecha_transferencia: today(),
   referencia: '',
-  estado_verificacion: 'PENDIENTE',
+  estado_verificacion: 'VERIFICADA',
   cheque_numero: '',
   librador: '',
   cuit_librador: '',
@@ -84,8 +84,8 @@ const arsOf = (line) => {
 
   return Math.round((cents * Math.round(rate * 1e6)) / 1e6)
 }
-// Decisión del 26/11/2026: efectivo y cheque físico al confirmar; transferencia si ya está verificada; eCheq al aceptarse.
-const creditsOnConfirm = (line) => line.medio === 'EFECTIVO' || line.medio === 'CHEQUE' || (line.medio === 'TRANSFERENCIA' && line.estado_verificacion !== 'PENDIENTE')
+// Todo medio del recibo reduce la deuda al confirmar: el recibo registra lo que ya se recibió.
+const creditsOnConfirm = () => true
 const isCheque = (line) => line.medio === 'CHEQUE' || line.medio === 'E_CHEQ'
 const isTransfer = (line) => line.medio === 'TRANSFERENCIA'
 
@@ -109,7 +109,6 @@ const byCurrency = computed(() => {
 const collectedIn = (currency) => byCurrency.value.find((entry) => entry.moneda === currency)?.cobrado ?? 0
 const overImputed = computed(() => byCurrency.value.some((entry) => entry.imputado > entry.cobrado))
 const overPending = computed(() => documents.value.some((document) => parseCents(allocation[document.id]) > Math.round(Number(document.saldo_pendiente ?? 0) * 100)))
-const hasPending = computed(() => byCurrency.value.some((entry) => entry.acreditado < entry.cobrado))
 
 const addLine = () => lines.value.push(emptyLine())
 const removeLine = (index) => {
@@ -183,12 +182,7 @@ const quickApply = () => {
                   <label class="block"><span class="mb-1 block text-xs font-semibold text-ink-muted">Titular</span><input v-model="line.titular" :name="`medios[${index}][titular]`" maxlength="150" :class="fieldClass" /></label>
                   <label class="block"><span class="mb-1 block text-xs font-semibold text-ink-muted">Fecha de transferencia</span><input v-model="line.fecha_transferencia" type="date" :max="today()" :name="`medios[${index}][fecha_transferencia]`" required :class="fieldClass" /></label>
                   <label class="block"><span class="mb-1 block text-xs font-semibold text-ink-muted">Referencia / operación</span><input v-model="line.referencia" :name="`medios[${index}][referencia]`" maxlength="100" required :class="fieldClass" /></label>
-                  <label class="block"><span class="mb-1 block text-xs font-semibold text-ink-muted">Verificación</span>
-                    <select v-model="line.estado_verificacion" :name="`medios[${index}][estado_verificacion]`" :class="fieldClass">
-                      <option value="PENDIENTE">Pendiente (se acredita al verificarla)</option>
-                      <option value="VERIFICADA">Verificada (se acredita al confirmar)</option>
-                    </select>
-                  </label>
+                  <input type="hidden" :name="`medios[${index}][estado_verificacion]`" value="VERIFICADA" />
                 </template>
 
                 <template v-if="isCheque(line)">
@@ -205,9 +199,7 @@ const quickApply = () => {
               </div>
               <p class="mt-2 rounded-lg border border-info/30 bg-info-subtle px-3 py-2 text-xs text-info-strong" :data-testid="`receipt-line-preview-${index}`">
                 Equivalente <strong>{{ money(arsOf(line) / 100) }}</strong>
-                <template v-if="creditsOnConfirm(line)"> · reduce la deuda al confirmar</template>
-                <template v-else-if="line.medio === 'E_CHEQ'"> · queda pendiente hasta aceptar el eCheq</template>
-                <template v-else> · queda pendiente hasta verificar la transferencia</template>
+ · reduce la deuda al confirmar
               </p>
             </article>
           </div>
@@ -244,11 +236,10 @@ const quickApply = () => {
             <p class="text-xs font-semibold text-ink-muted">Cobra en {{ entry.moneda }}</p>
             <p class="mt-1 text-xl font-bold text-ink">{{ money(entry.cobrado / 100, entry.moneda) }}</p>
             <p class="text-xs text-success-strong">Reduce la deuda al confirmar: {{ money(entry.acreditado / 100, entry.moneda) }}</p>
-            <p v-if="entry.acreditado < entry.cobrado" class="text-xs text-warning-strong">Queda pendiente: {{ money((entry.cobrado - entry.acreditado) / 100, entry.moneda) }}</p>
           </div>
           <div><p class="text-xs font-semibold text-ink-muted">Equivalente en pesos</p><p class="mt-1 text-xl font-bold text-ink" data-testid="receipt-total">{{ money(totalCents / 100) }}</p><p class="text-xs text-ink-muted">Informativo, con la cotización de cada medio</p></div>
         </div>
-        <p v-if="hasPending" class="mt-3 text-sm text-ink-muted" data-testid="receipt-forecast">Los medios pendientes no reducen la deuda hasta verificarse o aceptarse, pero sus imputaciones quedan reservadas.</p>
+        <p class="mt-3 text-sm text-ink-muted" data-testid="receipt-forecast">Al confirmar, todo el recibo reduce la deuda del cliente. Si un cheque o eCheq se rechaza después, se registra un débito.</p>
       </section>
 
       <div class="mt-5 flex flex-wrap justify-end gap-2">

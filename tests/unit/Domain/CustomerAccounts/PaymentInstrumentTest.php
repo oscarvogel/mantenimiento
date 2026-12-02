@@ -23,13 +23,14 @@ final class PaymentInstrumentTest extends TestCase
         self::assertSame(1500.0, $cash->rate()->rate());
     }
 
-    public function testTransferOnlyAccreditsWhenVerifiedOrConciled(): void
+    public function testTransferRegisteredInAReceiptAlreadyArrivedAndAccredits(): void
     {
         $pending = PaymentInstrument::transfer($this->ars(), Money::toMinor('1000'), 'Banco Nación', null, null, new DateTimeImmutable('2026-11-20'), 'TRF-1');
         $verified = PaymentInstrument::transfer($this->ars(), Money::toMinor('1000'), 'Banco Nación', null, null, new DateTimeImmutable('2026-11-20'), 'TRF-2', PaymentInstrument::VERIFICATION_VERIFIED);
         $concilied = PaymentInstrument::transfer($this->ars(), Money::toMinor('1000'), 'Banco Nación', null, null, new DateTimeImmutable('2026-11-20'), 'TRF-3', PaymentInstrument::VERIFICATION_CONCILIED);
 
-        self::assertFalse($pending->accreditsOnConfirmation());
+        // Decisión del 02/12/2026: si está en el recibo es porque ya entró.
+        self::assertTrue($pending->accreditsOnConfirmation());
         self::assertTrue($verified->accreditsOnConfirmation());
         self::assertTrue($concilied->accreditsOnConfirmation());
     }
@@ -54,11 +55,11 @@ final class PaymentInstrumentTest extends TestCase
             new DateTimeImmutable('2026-12-01'),
             new DateTimeImmutable('2026-11-20'),
         );
-        // Decisión del 26/11/2026: el cheque físico reduce la deuda al recibirse.
+        // El cheque físico y el eCheq reducen la deuda al recibirse; un rechazo posterior se debita (#537).
         self::assertTrue($cheque->accreditsOnConfirmation());
         self::assertTrue($cheque->isCheque());
-        self::assertFalse(PaymentInstrument::accreditsOnConfirmationFor(PaymentInstrument::E_CHEQ, null), 'El eCheq espera aceptación.');
-        self::assertSame('Aceptar eCheq', PaymentInstrument::cheque(
+        self::assertTrue(PaymentInstrument::accreditsOnConfirmationFor(PaymentInstrument::E_CHEQ, null), 'El eCheq también reduce la deuda al confirmar.');
+        self::assertNull(PaymentInstrument::cheque(
             PaymentInstrument::E_CHEQ, $this->ars(), Money::toMinor('10'), 'Banco', '1', 'Grupo Pluma', null,
             new DateTimeImmutable('2026-11-01'), new DateTimeImmutable('2026-12-01'), new DateTimeImmutable('2026-11-20'),
         )->pendingActionLabel());

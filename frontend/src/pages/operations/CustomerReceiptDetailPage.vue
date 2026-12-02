@@ -6,7 +6,7 @@
  * muestra su estado (acreditado, pendiente o anulado), lo imputado con su
  * diferencia de cambio y lo disponible. Las cifras van por moneda: un recibo
  * no compensa monedas distintas. Acciones: confirmar, verificar una
- * transferencia o aceptar un eCheq, imputar lo disponible, adjuntar, imprimir
+ * transferencia, imputar lo disponible, adjuntar, imprimir
  * y anular con motivo.
  */
 import { computed, nextTick, ref } from 'vue'
@@ -72,9 +72,7 @@ const imputeDocument = computed(() => imputableDocuments.value.find((document) =
 const applyAll = () => {
   if (imputeDocument.value) impute.value.importe = Math.min(Number(imputeDocument.value.saldo_pendiente), availableIn(imputeDocument.value.moneda)).toFixed(2)
 }
-const accreditText = (instrument) => instrument.medio === 'E_CHEQ'
-  ? 'El eCheq quedó aceptado: el cobro impacta en la cuenta corriente una sola vez. Depositarlo o endosarlo después no genera otro haber.'
-  : 'La transferencia quedó verificada: el cobro impacta en la cuenta corriente una sola vez.'
+const accreditText = () => 'La transferencia quedó verificada: el cobro impacta en la cuenta corriente una sola vez.'
 </script>
 
 <template>

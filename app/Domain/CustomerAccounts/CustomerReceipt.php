@@ -12,9 +12,9 @@ use DomainException;
  *
  * Nace en BORRADOR y recién al confirmarse consume su número correlativo. Al
  * confirmarse, cada medio se convierte en un cobro del libro de cobranzas
- * (#588), en su propia moneda: el efectivo, el cheque físico y la
- * transferencia ya verificada impactan en el acto; el eCheq y la
- * transferencia sin verificar quedan diferidos hasta aceptarse o verificarse.
+ * (#588), en su propia moneda, y reduce la deuda en el acto: un recibo registra
+ * lo que ya se recibió (efectivo, transferencia acreditada, cheque físico o
+ * eCheq). Un cheque rechazado después se debita (#537).
  * Nunca se edita ni se borra una vez confirmado: se anula, y cada cobro se
  * revierte con su contraasiento.
  *

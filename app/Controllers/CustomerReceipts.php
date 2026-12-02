@@ -246,7 +246,8 @@ final class CustomerReceipts extends BaseController
                 holder: $this->nullable($row['titular'] ?? null),
                 transferDate: $this->dateOrNull($row['fecha_transferencia'] ?? null),
                 reference: $this->nullable($row['referencia'] ?? null),
-                verification: strtoupper(trim((string) ($row['estado_verificacion'] ?? 'PENDIENTE'))),
+                // Una transferencia registrada en el recibo ya entró (decisión del 02/12/2026).
+                verification: 'VERIFICADA',
                 chequeNumber: $this->nullable($row['cheque_numero'] ?? null),
                 drawer: $this->nullable($row['librador'] ?? null),
                 drawerTaxId: $this->nullable($row['cuit_librador'] ?? null),

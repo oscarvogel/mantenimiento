@@ -229,37 +229,26 @@ final class CustomerReceiptsIntegrationTest extends TestCase
         self::assertSame('Acreditado', $detail['instruments'][0]['estado_label']);
     }
 
-    public function testVerifiedTransferCreditsAndPendingTransferWaitsForVerification(): void
+    public function testEveryMeanReducesTheDebtOnConfirmation(): void
     {
-        $chargeId = $this->formalize(9, 2_000_000);
-        $this->receipt(4, [$this->transfer('1000000', true)], [new ReceiptImputationInput($chargeId, '1000000')]);
-        $pendingReceipt = $this->receipt(4, [$this->transfer('500000', false)]);
+        // Decisión del 02/12/2026: si la transferencia está en el recibo es porque ya entró;
+        // el cheque físico y el eCheq ya se recibieron (un rechazo posterior se debita, #537).
+        $this->formalize(9, 5_000_000);
+        $receiptId = $this->receipt(4, [
+            $this->cash('500000'),
+            $this->transfer('1000000'),
+            $this->cheque('750000', 'CHEQUE'),
+            $this->cheque('250000', 'E_CHEQ'),
+        ]);
 
-        self::assertSame(1_000_000.0, $this->saldo(4), 'Solo la transferencia verificada impactó el libro.');
-        $detail = $this->getReceipt()->execute($this->actor(), $pendingReceipt);
-        self::assertSame('Pendiente', $detail['instruments'][0]['estado_label']);
-        self::assertSame('Verificar transferencia', $detail['instruments'][0]['accion_pendiente']);
-        self::assertSame(500_000.0, $detail['receipt']['totales'][0]['pendiente']);
-
-        $this->accredit()->execute($this->actor(), $pendingReceipt, (int) $detail['instruments'][0]['id']);
-        self::assertSame(500_000.0, $this->saldo(4));
-        self::assertSame('VERIFICADA', $this->db->table('cliente_recibo_medios')->where('id', $detail['instruments'][0]['id'])->get()->getRowArray()['estado_verificacion']);
-    }
-
-    public function testPhysicalChequeCreditsOnConfirmationAndECheqWhenAccepted(): void
-    {
-        $this->formalize(9, 3_000_000);
-        $receiptId = $this->receipt(4, [$this->cheque('750000', 'CHEQUE'), $this->cheque('250000', 'E_CHEQ')]);
-
-        self::assertSame(2_250_000.0, $this->saldo(4), 'El cheque físico reduce la deuda al recibirse; el eCheq espera aceptación.');
-        $cheques = $this->db->table('cliente_cheques')->where('recibo_id', $receiptId)->orderBy('id')->get()->getResultArray();
-        self::assertCount(2, $cheques);
+        self::assertSame(2_500_000.0, $this->saldo(4));
+        self::assertSame(['VIGENTE', 'VIGENTE', 'VIGENTE', 'VIGENTE'], array_column($this->payments($receiptId), 'estado'));
+        $cheques = $this->db->table('cliente_cheques')->where('recibo_id', $receiptId)->get()->getResultArray();
         self::assertSame(['EN_CARTERA'], array_values(array_unique(array_column($cheques, 'estado'))), 'El crédito comercial no mueve la cartera.');
-        self::assertSame(['VIGENTE', 'PENDIENTE'], array_column($this->payments($receiptId), 'estado'));
 
-        $this->accredit()->execute($this->actor(), $receiptId, (int) $cheques[1]['recibo_medio_id']);
-        self::assertSame(2_000_000.0, $this->saldo(4));
-        self::assertSame('EN_CARTERA', $this->db->table('cliente_cheques')->where('id', $cheques[1]['id'])->get()->getRowArray()['estado']);
+        $detail = $this->getReceipt()->execute($this->actor(), $receiptId);
+        self::assertSame([null], array_values(array_unique(array_column($detail['instruments'], 'accion_pendiente'))));
+        self::assertSame(0.0, $detail['receipt']['totales'][0]['pendiente']);
 
         $this->expectExceptionMessage('ya impacta');
         $this->accredit()->execute($this->actor(), $receiptId, (int) $cheques[1]['recibo_medio_id']);
@@ -530,11 +519,11 @@ final class CustomerReceiptsIntegrationTest extends TestCase
         $confirmed = (new ListCustomerReceipts($this->receiptReadModel()))->execute($this->actor(), new ReceiptFilters(status: 'CONFIRMADO'));
         self::assertSame(2, $confirmed['pagination']['total']);
         self::assertSame(300.0, $confirmed['totals'][0]['cobrado']);
-        self::assertSame(200.0, $confirmed['totals'][0]['pendiente'], 'El eCheq sin aceptar está pendiente.');
+        self::assertSame(300.0, $confirmed['totals'][0]['acreditado'], 'El eCheq también reduce la deuda al confirmar.');
 
         $cheques = (new ListCustomerReceipts($this->receiptReadModel()))->execute($this->actor(), new ReceiptFilters(medium: 'E_CHEQ'));
         self::assertSame(1, $cheques['pagination']['total']);
-        self::assertTrue($cheques['rows'][0]['tiene_pendientes']);
+        self::assertFalse($cheques['rows'][0]['tiene_pendientes']);
 
         $byCustomer = (new ListCustomerReceipts($this->receiptReadModel()))->execute($this->actor(), new ReceiptFilters(search: 'Lottus'));
         self::assertSame(1, $byCustomer['pagination']['total']);

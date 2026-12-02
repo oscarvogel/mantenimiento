@@ -34,27 +34,31 @@ Consecuencias:
 
 ---
 
-## 2. Política de acreditación de medios (decisión del 26/11/2026)
+## 2. Política de acreditación de medios (decisión del 02/12/2026)
 
-Recepción, confirmación, acreditación y disponibilidad **no son lo mismo**. Se separa el
-crédito comercial (reduce la deuda) de la disponibilidad financiera (tesorería, #537/#538).
+**Todo medio registrado en un recibo reduce la deuda al confirmarlo.** El recibo registra lo
+que ya se recibió:
 
-| Medio | ¿Reduce la deuda al confirmar el recibo? | Si no, ¿cuándo? |
-|---|---|---|
-| Efectivo | **Sí.** | — |
-| Cheque físico | **Sí**: confirmar el recibo es confirmar que se recibió. | — |
-| eCheq | No. | Al **aceptarlo** (acción «Aceptar eCheq»). |
-| Transferencia | Solo si se carga ya **verificada**. | Al **verificarla** (acción «Verificar transferencia»). |
+| Medio | ¿Reduce la deuda al confirmar el recibo? |
+|---|---|
+| Efectivo | Sí. |
+| Transferencia | Sí: si está en el recibo es porque ya entró. No se pide verificación. |
+| Cheque físico | Sí: ya se recibió. |
+| eCheq | Sí: ya se recibió, igual que el cheque físico. |
 
-1. Depositar, endosar o acreditar en el banco **no genera un segundo haber**: es tesorería.
-2. Un medio pendiente es un cobro `PENDIENTE` de #588: no impacta el libro, pero sus
-   imputaciones quedan **reservadas** contra el documento.
-3. Al verificar/aceptar se revalidan las imputaciones y se asienta el haber una sola vez.
-4. Un rechazo de cheque (#537) restituye la deuda con contraasiento en la moneda original de
-   la deuda y con trazabilidad de imputaciones: corresponde a #537, que reutilizará
-   `CustomerPaymentLedger::annul`.
-5. Si el cheque ya fue depositado, endosado, acreditado o rechazado, o la transferencia ya
+1. El crédito comercial no es disponibilidad de fondos. Que un cheque todavía no esté cobrado
+   es tema de tesorería (#537/#538).
+2. Depositar, endosar o acreditar en el banco **no genera un segundo haber**.
+3. Si un cheque o eCheq se rechaza después, se registra **un débito** que restituye la deuda
+   en la moneda original y con trazabilidad de las imputaciones: corresponde a #537, que
+   reutilizará `CustomerPaymentLedger::annul`.
+4. Si el cheque ya fue depositado, endosado, acreditado o rechazado, o la transferencia ya
    fue conciliada, el recibo no se anula: primero se resuelve en tesorería.
+
+Esto reemplaza la versión del 26/11/2026 (comentarios del PR #587), que dejaba el eCheq
+hasta su aceptación y la transferencia hasta su verificación. La capa de #588 sigue
+admitiendo cobros diferidos (`AccreditReceiptInstrument`), pero las pantallas del recibo ya
+no los generan.
 
 ---
 
@@ -97,7 +101,7 @@ asientos usan las claves de #588 (`COBRANZA:{pago}`, `DIFERENCIA:{imputación}`,
 
 - Solo recibos confirmados, con motivo (5 a 500 caracteres) y permiso.
 - Cada cobro del recibo se anula con `CustomerPaymentLedger::annul`: contraasiento del haber y
-  reversión de sus diferencias de cambio. Los cobros pendientes se anulan sin asiento.
+  reversión de sus diferencias de cambio.
 - Los cheques en cartera pasan a `ANULADO`. El recibo conserva número, medios y auditoría.
 - Bloqueos de tesorería del punto 2.5.
 
@@ -153,12 +157,10 @@ oculta acciones, pero no es la autoridad.
   cobrado por moneda y aviso de medios pendientes, y enlace «Ver recibo» en cada movimiento
   de cobro. Documentos, cobros y saldos son los de #588/#589.
 - `clientes/recibos/nuevo/{cliente}`: formulario con líneas dinámicas de medios, cotización
-  precargada, resumen por moneda (lo que reduce la deuda al confirmar y lo que queda
-  pendiente) e imputación por documento en su moneda.
+  precargada, resumen por moneda e imputación por documento en su moneda.
 - `clientes/recibos`: listado paginado con búsqueda y filtros.
-- `clientes/recibos/{id}`: detalle por moneda, estado de cada medio, «Verificar
-  transferencia» / «Aceptar eCheq», imputación de lo disponible con su diferencia de cambio,
-  adjuntos, impresión y anulación.
+- `clientes/recibos/{id}`: detalle por moneda, estado de cada medio, imputación de lo
+  disponible con su diferencia de cambio, adjuntos, impresión y anulación.
 
 El comprobante PDF es interno: **no declara ser un comprobante fiscal autorizado por ARCA**.
 Se imprime con estado `BORRADOR` o `ANULADO` bien visible. El maestro de empresas no tiene
@@ -172,14 +174,14 @@ CUIT; incorporar el logo real queda como pendiente de datos del cliente.
 - **#537 (cartera de cheques):** `cliente_cheques` ya contiene la identidad y el estado
   (`EN_CARTERA`, `DEPOSITADO`, `ENDOSADO`, `ACREDITADO`, `RECHAZADO`, `ANULADO`). El #537
   debe agregar sus movimientos y usar `recibo_medio_id` para no duplicar el cheque. El
-  cheque físico ya redujo la deuda al recibirse: depositarlo o acreditarlo no genera haber.
+  cheque físico y el eCheq ya redujeron la deuda al recibirse: depositarlos o acreditarlos no
+  genera haber.
   Al rechazarlo debe anular el cobro del medio con `CustomerPaymentLedger::annul` (restituye
   la deuda en la moneda original y revierte imputaciones y diferencias de cambio). El recibo
   no podrá anularse una vez que el cheque salió de `EN_CARTERA`.
 - **#538 (cajas, bancos y conciliación):** `cliente_recibo_medios` ya reserva
   `conciliado_at`/`conciliado_por` para transferencias y `cuenta_destino`. La conciliación
-  debe marcar esos campos y, si la transferencia estaba pendiente, verificarla por
-  `AccreditReceiptInstrument`.
+  debe marcar esos campos. La transferencia ya redujo la deuda al confirmarse el recibo.
   Una transferencia conciliada bloquea la anulación.
 
 ---
@@ -202,7 +204,7 @@ habitual de `docs/DEPLOY_MIGRACIONES_FEROZO.md`, con backup previo y sin CLI.
 
 | Riesgo / pendiente | Estado |
 |---|---|
-| Política de acreditación por medio | **Aprobada el 26/11/2026** (punto 2). La transferencia se carga `PENDIENTE` por defecto. |
+| Política de acreditación por medio | **Definida el 02/12/2026** (punto 2): todo medio acredita al confirmar. |
 | Logo real de la empresa en el PDF | **Pendiente de datos.** No existe archivo de logo en el esquema; se usa marca tipográfica. |
 | Adjuntos en el alta inicial | Se adjuntan desde el detalle (con asociación opcional al medio). No se suben en el mismo POST de creación para no mezclar archivos con la transacción contable. |
 | Rechazo de cheque y conciliación | Fuera del #536; columnas y bloqueos preparados para #537/#538. |

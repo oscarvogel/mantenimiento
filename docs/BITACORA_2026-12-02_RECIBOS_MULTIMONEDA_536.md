@@ -29,9 +29,12 @@ El recibo es el **documento** del cobro; el hecho económico es el **cobro de #5
 | `CodeIgniterCustomerReceiptReadModel` | Reescrito: lo acreditado, pendiente, imputado y disponible se derivan de los cobros, **por moneda**. |
 | Migración | `2026-11-25-160000` → `2026-12-02-190000_CreateCustomerReceipts` (nunca se había aplicado). Sin totales acreditado/imputado en la cabecera, `pago_id` en los medios, imputación del borrador con `moneda` + `importe_original`, y sin columnas nuevas en el libro. |
 
-Política de acreditación (decisión del 26/11/2026): efectivo y **cheque físico** reducen la
-deuda al confirmar el recibo; la transferencia, si ya está verificada o al verificarla; el
-eCheq, al aceptarlo. Depositar, endosar o acreditar en el banco no genera otro haber.
+Política de acreditación (Oscar, 02/12/2026): **todo medio del recibo reduce la deuda al
+confirmarlo**. La transferencia, porque si está en el recibo ya entró; el cheque físico y el
+eCheq, porque ya se recibieron. Si un cheque o eCheq se rechaza después, se registra un débito
+(#537). Depositar, endosar o acreditar en el banco no genera otro haber. Reemplaza la lectura
+del 26/11 (eCheq al aceptarse, transferencia al verificarse), con la que se hizo la primera
+prueba de staging.
 
 Arreglo de paso: anular un cargo con cobros imputados ahora se bloquea mirando
 `cliente_cc_imputaciones` (antes el PR miraba su tabla propia). Cubre también el cobro suelto
@@ -106,6 +109,9 @@ memo. Se corrió en ARS (deuda 3.000.000) y en USD (deuda USD 2.000 a 1.500):
 **HTTP sin sesión:** `/login` 200; `.env`, `app`, `vendor` y `writable` 403; listado, nuevo,
 detalle de recibo y cuenta corriente 302 al login; los cinco POST de recibos sin CSRF 403. El
 bundle servido (`main-D8td1zsT.js`) contiene los textos nuevos. Log del día sin errores nuevos.
+
+Esa primera corrida se hizo con la política anterior (eCheq pendiente hasta aceptarlo). Ver §6 bis
+para la corrida con la política definitiva.
 
 **Staging queda apuntando a `feat/536-recibos-multimoneda`.** Reapuntarlo a `main` antes de
 borrar la rama.

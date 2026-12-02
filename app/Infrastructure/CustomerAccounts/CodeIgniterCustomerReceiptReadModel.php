@@ -474,7 +474,7 @@ final class CodeIgniterCustomerReceiptReadModel implements CustomerReceiptReadMo
         $state = $row['pago_id'] === null ? null : (string) $row['pago_estado'];
         $accredits = PaymentInstrument::accreditsOnConfirmationFor($kind, $row['estado_verificacion'] ?? null);
         $amount = Money::toMinor((string) $row['importe']);
-        $pendingAction = $kind === PaymentInstrument::E_CHEQ ? 'Aceptar eCheq' : 'Verificar transferencia';
+        $pendingAction = 'Acreditar';
 
         return [
             'id' => (int) $row['id'],

@@ -34,13 +34,13 @@ final class CustomerReceiptTest extends TestCase
         self::assertSame(['USD' => 100_000], $receipt->imputationsByCurrency());
     }
 
-    public function testPhysicalChequeCreditsOnConfirmationButECheqWaitsForAcceptance(): void
+    public function testEveryMeanCreditsOnConfirmation(): void
     {
         $receipt = $this->draft([$this->cash('500'), $this->cheque('1500'), $this->cheque('300', PaymentInstrument::E_CHEQ)], []);
 
         self::assertSame(2_300.0, $receipt->total());
-        self::assertSame(2_000.0, $receipt->creditableOnConfirmation());
-        self::assertEquals(300.0, $receipt->pendingAccreditationMinor() / 100);
+        self::assertSame(2_300.0, $receipt->creditableOnConfirmation());
+        self::assertSame(0, $receipt->pendingAccreditationMinor());
     }
 
     public function testImputationsCannotExceedWhatTheReceiptCollectsInThatCurrency(): void

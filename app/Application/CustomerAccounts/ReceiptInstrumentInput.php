@@ -23,7 +23,7 @@ final readonly class ReceiptInstrumentInput
         public ?string $holder = null,
         public ?DateTimeImmutable $transferDate = null,
         public ?string $reference = null,
-        public string $verification = 'PENDIENTE',
+        public string $verification = 'VERIFICADA',
         public ?string $chequeNumber = null,
         public ?string $drawer = null,
         public ?string $drawerTaxId = null,

@@ -131,7 +131,7 @@ final class ReceiptSettlement
         });
     }
 
-    /** La transferencia se verificó o el eCheq se aceptó: el cobro diferido impacta en la cuenta corriente. */
+    /** Un cobro diferido impacta en la cuenta corriente (hoy ningún medio queda diferido al confirmar). */
     public function accredit(ActorContext $actor, int $companyId, ?array $branchIds, int $receiptId, int $instrumentId): void
     {
         $now = $this->clock->now();

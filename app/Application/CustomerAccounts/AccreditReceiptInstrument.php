@@ -7,8 +7,9 @@ namespace App\Application\CustomerAccounts;
 use App\Application\Identity\ActorContext;
 
 /**
- * Acredita un medio que quedó diferido al confirmar el recibo (#536): una
- * transferencia que se verificó o un eCheq que se aceptó.
+ * Acredita un medio que hubiera quedado diferido al confirmar el recibo (#536).
+ * Desde el 02/12/2026 todo medio impacta al confirmar, así que las pantallas no
+ * ofrecen esta acción; queda para cobros diferidos que pueda traer tesorería.
  *
  * Es la acreditación del cobro de #588: revalida las imputaciones y asienta el
  * haber una sola vez. Depositar, endosar o acreditar en el banco no pasa por

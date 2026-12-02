@@ -30,7 +30,7 @@ const receipt = (overrides = {}) => ({
   total_ars: 2750000,
   totales: [
     total('ARS', { cobrado: 2000000, acreditado: 2000000, imputado: 500000, disponible: 1500000 }),
-    total('USD', { cobrado: 500, pendiente: 500, disponible: 500 }),
+    total('USD', { cobrado: 500, acreditado: 500, disponible: 500 }),
   ],
   anulado_por: null, anulado_at: null, motivo_anulacion: null, observaciones: null,
   ...overrides,
@@ -45,7 +45,7 @@ const listData = (overrides = {}) => ({
     estado: 'CONFIRMADO', estado_label: 'Confirmado', total_ars: 2750000,
     totales: receipt().totales,
     medios: [{ value: 'EFECTIVO', label: 'Efectivo' }, { value: 'E_CHEQ', label: 'eCheq' }],
-    tiene_pendientes: true,
+    tiene_pendientes: false,
   }],
   totals: receipt().totales,
   pagination: { page: 1, totalPages: 2, total: 11, perPage: 10, nextUrl: '/clientes/recibos?page=2' },
@@ -90,7 +90,7 @@ const detailData = (overrides = {}) => ({
     instrument(),
     instrument({
       id: 52, medio: 'E_CHEQ', medio_label: 'eCheq', moneda: 'USD', importe: 500, cotizacion: 1500, importe_ars: 750000, pago_id: 702,
-      estado: 'PENDIENTE', estado_label: 'Pendiente', accion_pendiente: 'Aceptar eCheq', imputado: 0, disponible: 500,
+      estado: 'VIGENTE', estado_label: 'Acreditado', accion_pendiente: null, imputado: 0, disponible: 500,
       cheque: { numero: '000123', banco: 'Galicia', librador: 'Grupo Pluma', fecha_pago: '2026-12-01', estado_label: 'En cartera' },
     }),
   ],
@@ -110,14 +110,14 @@ describe('recibos de cobranza (#536)', () => {
     expect(operationPageComponents['customer-receipt-detail']).toBe(CustomerReceiptDetailPage)
   })
 
-  it('lista recibos con importes por moneda, medios pendientes y paginación', () => {
+  it('lista recibos con importes por moneda y paginación', () => {
     const wrapper = mount(CustomerReceiptsPage, { props: { data: listData() }, attachTo: document.body })
 
     expect(wrapper.get('[data-testid="receipts-filters"]').exists()).toBe(true)
     const table = wrapper.get('[data-testid="receipts-table"]').text()
     expect(table).toContain('R-000009')
     expect(table).toContain('Efectivo + eCheq')
-    expect(table).toContain('Con medios pendientes')
+    expect(table).not.toContain('Con medios pendientes')
     expect(table).toContain('ARS 2.000.000,00 · USD 500,00')
     expect(wrapper.get('[data-testid="receipts-totals"]').text()).toContain('USD 500,00')
     expect(wrapper.find('[aria-label="Paginación"]').exists()).toBe(true)
@@ -136,7 +136,7 @@ describe('recibos de cobranza (#536)', () => {
     wrapper.unmount()
   })
 
-  it('arma un recibo multimoneda con lo que se acredita por moneda', async () => {
+  it('arma un recibo multimoneda y todo medio reduce la deuda al confirmar', async () => {
     const wrapper = mount(CustomerReceiptFormPage, { props: { data: formData() }, attachTo: document.body })
 
     await wrapper.get('[data-testid="receipt-line-0"] input[name="medios[0][importe]"]').setValue('500000')
@@ -151,17 +151,19 @@ describe('recibos de cobranza (#536)', () => {
     await second.get('input[name="medios[1][importe]"]').setValue('500')
 
     expect(wrapper.get('[data-testid="receipt-total"]').text()).toBe('ARS 1.250.000,00')
-    expect(wrapper.get('[data-testid="receipt-summary-USD"]').text()).toContain('Queda pendiente: USD 500,00')
-    expect(wrapper.get('[data-testid="receipt-line-preview-1"]').text()).toContain('hasta aceptar el eCheq')
-    expect(wrapper.get('[data-testid="receipt-forecast"]').text()).toContain('reservadas')
+    expect(wrapper.get('[data-testid="receipt-summary-USD"]').text()).toContain('Reduce la deuda al confirmar: USD 500,00')
+    expect(wrapper.get('[data-testid="receipt-line-preview-1"]').text()).toContain('reduce la deuda al confirmar')
+    expect(wrapper.get('[data-testid="receipt-forecast"]').text()).toContain('se registra un débito')
     wrapper.unmount()
   })
 
-  it('el cheque físico reduce la deuda al confirmar', async () => {
+  it('la transferencia no pide verificación: si está en el recibo ya entró', async () => {
     const wrapper = mount(CustomerReceiptFormPage, { props: { data: formData() }, attachTo: document.body })
-    await wrapper.get('[data-testid="receipt-line-kind"]').setValue('CHEQUE')
+    await wrapper.get('[data-testid="receipt-line-kind"]').setValue('TRANSFERENCIA')
     await wrapper.get('input[name="medios[0][importe]"]').setValue('1000')
 
+    expect(wrapper.find('select[name="medios[0][estado_verificacion]"]').exists()).toBe(false)
+    expect(wrapper.get('input[name="medios[0][estado_verificacion]"]').element.value).toBe('VERIFICADA')
     expect(wrapper.get('[data-testid="receipt-line-preview-0"]').text()).toContain('reduce la deuda al confirmar')
     wrapper.unmount()
   })
@@ -180,17 +182,16 @@ describe('recibos de cobranza (#536)', () => {
     wrapper.unmount()
   })
 
-  it('muestra el detalle por moneda, con la acción pendiente del eCheq e imputación de lo disponible', async () => {
+  it('muestra el detalle por moneda e imputación de lo disponible', async () => {
     const wrapper = mount(CustomerReceiptDetailPage, { props: { data: detailData() }, attachTo: document.body })
 
     expect(wrapper.get('[data-testid="receipt-detail-total"]').text()).toBe('ARS 2.750.000,00')
-    expect(wrapper.get('[data-testid="receipt-total-USD"]').text()).toContain('USD 500,00 pendiente de acreditar')
+    expect(wrapper.get('[data-testid="receipt-total-USD"]').text()).toContain('disponible USD 500,00')
     expect(wrapper.get('[data-testid="receipt-instrument-51"]').text()).toContain('Acreditado')
     const echeq = wrapper.get('[data-testid="receipt-instrument-52"]')
     expect(echeq.text()).toContain('USD 500,00 × 1.500')
-    expect(echeq.get('[data-testid="accredit-52"]').text()).toBe('Aceptar eCheq')
-    expect(echeq.get('[data-testid="accredit-52"]').element.closest('form').getAttribute('action')).toBe('/mantenimiento/clientes/recibos/9/medios/52/acreditar')
-    expect(wrapper.find('[data-testid="accredit-51"]').exists()).toBe(false)
+    expect(echeq.text()).toContain('Acreditado')
+    expect(wrapper.find('[data-testid="accredit-52"]').exists()).toBe(false, 'Ningún medio queda pendiente.')
 
     const impute = wrapper.get('[data-testid="receipt-impute-form"]')
     expect(impute.attributes('action')).toBe('/mantenimiento/clientes/recibos/9/imputar')
@@ -202,7 +203,7 @@ describe('recibos de cobranza (#536)', () => {
     await wrapper.get('[data-testid="receipt-annul-open"]').trigger('click')
     await nextTick()
     expect(wrapper.get('[data-testid="receipt-annul-detail-form"]').attributes('action')).toBe('/mantenimiento/clientes/recibos/9/anular')
-    expect(wrapper.get('[data-testid="receipt-annul-detail-form"]').text()).toContain('sin asiento')
+    expect(wrapper.get('[data-testid="receipt-annul-detail-form"]').text()).toContain('contraasiento')
     wrapper.unmount()
   })
 
@@ -238,7 +239,7 @@ describe('recibos de cobranza (#536)', () => {
     const panel = wrapper.get('[data-testid="receipts-panel"]').text()
     expect(panel).toContain('R-000009')
     expect(panel).toContain('ARS 2.000.000,00 · USD 500,00')
-    expect(panel).toContain('Medios pendientes')
+    expect(panel).not.toContain('Medios pendientes')
     expect(wrapper.find('a[href="/mantenimiento/clientes/recibos/9"]').exists()).toBe(true)
     wrapper.unmount()
   })

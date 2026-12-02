@@ -12,10 +12,11 @@ use DomainException;
  *
  * Conserva la moneda original, el importe original y la cotización histórica
  * congelada. La decisión de acreditar (impactar el Haber en la cuenta
- * corriente) es explícita: el efectivo se acredita al confirmar; una
- * transferencia solo si estaba verificada; un cheque físico o un eCheq queda
- * pendiente hasta que se acredite, porque recibirlo no equivale a tener el
- * dinero disponible.
+ * corriente) es explícita: **todo medio registrado en un recibo reduce la deuda
+ * al confirmarlo** (decisión del 02/12/2026): si la transferencia está en el
+ * recibo es porque ya entró, y el cheque físico o el eCheq ya se recibieron.
+ * El crédito comercial no es disponibilidad de fondos: el cheque que después
+ * se rechaza se debita (#537).
  */
 final readonly class PaymentInstrument
 {
@@ -51,7 +52,7 @@ final readonly class PaymentInstrument
         private ?string $holder = null,
         private ?DateTimeImmutable $transferDate = null,
         private ?string $reference = null,
-        private string $verification = self::VERIFICATION_PENDING,
+        private string $verification = self::VERIFICATION_VERIFIED,
         private ?string $chequeNumber = null,
         private ?string $drawer = null,
         private ?string $drawerTaxId = null,
@@ -121,7 +122,7 @@ final readonly class PaymentInstrument
         ?string $holder,
         DateTimeImmutable $transferDate,
         string $reference,
-        string $verification = self::VERIFICATION_PENDING,
+        string $verification = self::VERIFICATION_VERIFIED,
         ?string $notes = null,
     ): self {
         return new self(
@@ -282,14 +283,13 @@ final readonly class PaymentInstrument
     }
 
     /**
-     * ¿El medio reduce la deuda al confirmar el recibo? (decisión del 26/11/2026)
+     * ¿El medio reduce la deuda al confirmar el recibo? Siempre (decisión del
+     * 02/12/2026): un recibo registra lo que ya se recibió.
      *
-     * - Efectivo: sí, al confirmar.
-     * - Cheque físico: sí, al confirmar el recibo, que es confirmar que se
-     *   recibió. Que todavía no esté cobrado es tema de tesorería (#537/#538):
-     *   el crédito comercial no es disponibilidad de fondos.
-     * - eCheq: no; reduce la deuda cuando se acepta.
-     * - Transferencia: solo si ya está verificada; si no, cuando se verifica.
+     * - Efectivo y transferencia: ya están en la cuenta de la empresa.
+     * - Cheque físico y eCheq: ya se recibieron. Que todavía no estén cobrados
+     *   es tema de tesorería (#537/#538); si después se rechazan, se registra un
+     *   débito (#537).
      *
      * Depositar, endosar o acreditar en el banco nunca genera un segundo haber.
      */
@@ -301,21 +301,14 @@ final readonly class PaymentInstrument
     /** La misma regla, para un medio ya guardado. */
     public static function accreditsOnConfirmationFor(string $kind, ?string $verification): bool
     {
-        return match ($kind) {
-            self::EFECTIVO, self::CHEQUE => true,
-            self::TRANSFERENCIA => in_array($verification, [self::VERIFICATION_VERIFIED, self::VERIFICATION_CONCILIED], true),
-            default => false,
-        };
+        // Se conserva la firma por los medios ya guardados: todos los tipos acreditan.
+        return in_array($kind, self::KINDS, true);
     }
 
-    /** Lo que hace falta para que el medio impacte en la cuenta corriente, si queda pendiente. */
+    /** Lo que haría falta para que el medio impacte, si quedara pendiente. Hoy ninguno queda. */
     public function pendingActionLabel(): ?string
     {
-        if ($this->accreditsOnConfirmation()) {
-            return null;
-        }
-
-        return $this->kind === self::E_CHEQ ? 'Aceptar eCheq' : 'Verificar transferencia';
+        return $this->accreditsOnConfirmation() ? null : 'Acreditar';
     }
 
     /** @return array<string,mixed> */

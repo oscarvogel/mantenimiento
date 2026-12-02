@@ -57,7 +57,7 @@ const openAnnul = (row) => {
     <section aria-label="Totales" class="mb-5 grid grid-cols-1 gap-3 sm:grid-cols-3" data-testid="receipts-totals">
       <article class="rounded-xl border border-border bg-surface-raised p-4 shadow-card"><p class="text-xs font-semibold text-ink-muted">Cobrado en recibos confirmados</p><p class="mt-2 text-lg font-bold text-ink">{{ byCurrency(totals, 'cobrado') || '—' }}</p></article>
       <article class="rounded-xl border border-border bg-surface-raised p-4 shadow-card"><p class="text-xs font-semibold text-ink-muted">Acreditado</p><p class="mt-2 text-lg font-bold text-success-strong">{{ byCurrency(totals, 'acreditado') || '—' }}</p></article>
-      <article class="rounded-xl border border-border bg-surface-raised p-4 shadow-card"><p class="text-xs font-semibold text-ink-muted">Pendiente de acreditación</p><p class="mt-2 text-lg font-bold text-warning-strong">{{ byCurrency(totals, 'pendiente') || '—' }}</p><p class="text-xs text-ink-muted">Transferencias sin verificar y eCheq sin aceptar</p></article>
+      <article class="rounded-xl border border-border bg-surface-raised p-4 shadow-card"><p class="text-xs font-semibold text-ink-muted">Imputado a documentos</p><p class="mt-2 text-lg font-bold text-ink">{{ byCurrency(totals, 'imputado') || '—' }}</p><p class="text-xs text-ink-muted">Disponible: {{ byCurrency(totals, 'disponible') || '—' }}</p></article>
     </section>
 
     <form method="get" :action="links.receipts" class="mb-4 grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-6" data-testid="receipts-filters">
