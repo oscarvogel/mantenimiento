@@ -291,3 +291,19 @@ Una tarea no está terminada si solo compila o si solo se ve bien. Debe cumplir 
 - PRs pequeños con problema, decisión, bounded context afectado, migraciones y evidencia de pruebas.
 - No mezclar refactors arquitectónicos amplios con una feature funcional.
 - Documentar decisiones importantes y supuestos; pedir confirmación para cambios materiales de alcance.
+
+<!-- BEGIN VOGEL SHARED MEMORY -->
+## Memoria compartida Vogel
+
+Proyecto: `mantenimiento`.
+
+Buscá la bóveda por `VOGEL_KNOWLEDGE_PATH`, luego por el archivo local
+`~/.vogel-knowledge-path` y luego por el directorio hermano
+`vogel-conocimientos` (o su subcarpeta `Vogel Conocimientos`).
+Verificá `AGENTS.md` y `00-General/PROTOCOLO_MEMORIA.md` en la raíz de la bóveda.
+Leé ambos, los estándares y `01-Proyectos/mantenimiento/README.md` y
+`CURRENT_STATE.md` si existe. Consultá reglas y decisiones pertinentes.
+Al cerrar, registrá resultados en una nota exclusiva de `sessions/`.
+Excluí secretos y datos personales. Si la bóveda no está disponible,
+seguí las reglas de este repositorio y registrá la indisponibilidad.
+<!-- END VOGEL SHARED MEMORY -->
