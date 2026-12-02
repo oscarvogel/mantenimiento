@@ -16,6 +16,8 @@ use App\Domain\Trips\TripLeg;
 use App\Domain\Trips\TripStop;
 use PHPUnit\Framework\TestCase;
 
+require_once __DIR__ . '/TripCommercialForecastSpy.php';
+
 final class AddTripLegTest extends TestCase
 {
     public function testAddsLegInsideTripScope(): void
@@ -47,6 +49,16 @@ final class AddTripLegTest extends TestCase
         self::assertSame(800_000.0, $legs->leg->liquidation()->amount());
         self::assertSame(112_000.0, $legs->leg->commission(14.0));
         self::assertSame(55, $trips->trip->id());
+    }
+
+    public function testTheNewLegIsNotifiedToTheCustomerAccountInsideTheTransaction(): void
+    {
+        $spy = new TripCommercialForecastSpy();
+        $handler = new AddTripLeg(new AddLegTripRepositoryFake(Trip::PLANIFICADO), new AddLegRepositoryFake(), new AddLegDirectoryFake(), new AddLegLocalityFake(), new AddLegUnitOfWorkFake(), $spy);
+
+        $id = $handler->execute($this->actor(['viajes.operar']), new AddTripLegCommand(55, 'Rosario', 'Córdoba', 1_000_000, 800_000, 320, 3, 'ARS', 1.0, null, 947, 30, 1, 2));
+
+        self::assertSame([['leg', 5, $id]], $spy->notices);
     }
 
     public function testElRegresoEstimadoSeCompletaConLaFechaDelUltimoTramo(): void

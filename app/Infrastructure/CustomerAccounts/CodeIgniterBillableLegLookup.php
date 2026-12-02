@@ -50,6 +50,7 @@ final class CodeIgniterBillableLegLookup implements BillableLegLookup
             strtoupper((string) ($row['moneda'] ?? 'ARS')),
             $row['cotizacion'] === null ? null : (float) $row['cotizacion'],
             $row['flete_facturacion_ars'] === null ? null : (float) $row['flete_facturacion_ars'],
+            $row['estado'] === 'CANCELADO',
         );
     }
 }

@@ -36,6 +36,55 @@
 - `clientes/cuenta-corriente`: saldo único ARS por cliente.
 - `clientes/cuenta-corriente/{id}`: estado de cuenta con saldo acumulado, saldo inicial y anulación.
 
+## Deuda prevista (#589, 02/12/2026)
+
+Decisiones de Oscar (02/12/2026):
+
+- **El saldo del cliente incluye lo cargado en los viajes:** saldo = formalizado (el libro) +
+  previsto. Cambiar el flete de un tramo cambia el saldo. Siempre se muestra el desglose.
+- La deuda prevista **no entra al libro**: así no hay asientos ni contraasientos por cada
+  edición del viaje. El libro sigue teniendo solo hechos definitivos y la deuda exigible nace,
+  como hasta ahora, al formalizar el tramo (memo, factura o cierre interno).
+- **No se imputan cobros a la deuda prevista.** Un cobro anticipado queda como saldo a favor en
+  su moneda, **descuenta del saldo total** y se imputa cuando el tramo se formaliza.
+- **Política única para todos los clientes:** el previsto nace cuando el tramo tiene cliente y
+  flete de facturación. No hay configuración por cliente.
+- **Excepción por viaje:** con motivo, la autoriza quien tiene `clientes.cc.formalizar`. El
+  viaje exceptuado no prevé deuda; levantar la excepción la vuelve a calcular.
+
+Reglas implementadas:
+
+1. Un tramo con cliente y flete prevé deuda en su moneda original, con la cotización del viaje.
+   Sin cotización en otra moneda se guarda el importe y no se inventa el equivalente en pesos.
+2. Un tramo con cliente y sin flete queda **sin valorizar**: no prevé deuda y se lista aparte.
+3. Cambiar cliente, moneda, flete o cotización **reemplaza** el previsto: la versión anterior
+   queda `REEMPLAZADO` y la nueva la referencia (`reemplaza_id`). Repetir el aviso sin cambios
+   no hace nada.
+4. Se **cancela** con su motivo al anular el tramo, cancelar el viaje, quitar cliente o flete,
+   cerrar como no cobrable o exceptuar el viaje.
+5. **Formalizar no duplica:** el previsto pasa a `FORMALIZADO` y guarda el cargo definitivo. La
+   diferencia entre previsto y definitivo (en la moneda y en pesos) queda en la auditoría.
+   Anular el cargo o reabrir un no cobrable vuelve a prever la deuda con los datos actuales.
+6. Un previsto vigente por tramo, garantizado por `clave_vigente` única por empresa.
+7. Todo queda en `auditoria` (`cliente_cc.previsto_*`).
+8. **No se generan previstos de viajes ya cargados.** Un tramo existente empieza a prever deuda
+   la próxima vez que se edita.
+
+Pantallas: en el listado, «Saldo total» (con el desglose formalizado/previsto), las columnas por
+moneda con lo previsto incluido y la valorización actual sobre el saldo total. En el estado de
+cuenta, las tarjetas por moneda y el saldo total con su desglose; los tramos previstos van en la
+tabla de documentos marcados como «Previsto · A formalizar». Si un previsto en otra moneda no
+tiene cotización, el saldo total en pesos se informa como no disponible. El cálculo está en
+`CustomerBalanceTotals`.
+
+Tablas: `cliente_cc_previstos` y `cliente_cc_previstos_excepciones` (migración
+`2026-12-02-100000_CreateCustomerLegForecasts`, aditiva; `down()` se niega con datos).
+
+Diferencia con `docs/INTEGRACION_588_589_536.md` §6: ese plan suponía el previsto como un cargo
+`PREVISTA` en `cliente_cc_cargos` con asiento en el libro y ajuste al formalizar. Con la decisión
+de no asentarlo, el previsto vive en su propia tabla y ninguna consulta de documentos, saldos o
+imputaciones lo ve. La constante `CustomerCharge::PREVISTA` queda sin uso.
+
 ## Fuera de esta etapa
 
 - Cobros y recibos (#536), cheques (#537), tesorería (#538).

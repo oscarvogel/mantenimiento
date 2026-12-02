@@ -22,6 +22,7 @@ final class ReopenNonCollectibleLeg
         private readonly CustomerAccountsUnitOfWork $unitOfWork,
         private readonly CustomerAccountsClock $clock,
         private readonly AuditTrail $audit,
+        private readonly ?LegForecastReconciler $forecasts = null,
     ) {
     }
 
@@ -49,6 +50,7 @@ final class ReopenNonCollectibleLeg
                 $this->audit, $actor, $companyId, $leg->branchId(), AuditAction::CLIENTE_CC_TRAMO_REABIERTO, 'viaje_operativo_tramos', $legId,
                 ['estado_comercial' => 'NO_COBRABLE'], ['estado_comercial' => 'PENDIENTE'], $reason,
             );
+            $this->forecasts?->reconcileLeg($actor, $companyId, $legId);
         });
     }
 }

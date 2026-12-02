@@ -93,6 +93,9 @@ $routes->post('clientes/cuenta-corriente/(:num)/cobranzas', 'CustomerAccounts::r
 $routes->get('clientes/cuenta-corriente', 'CustomerAccounts::accounts', ['filter' => ['auth', 'permission:clientes.cc.ver']]);
 $routes->get('clientes/cuenta-corriente/(:num)', 'CustomerAccounts::statement/$1', ['filter' => ['auth', 'permission:clientes.cc.ver']]);
 $routes->post('clientes/cuenta-corriente/(:num)/saldo-inicial', 'CustomerAccounts::openingBalance/$1', ['filter' => ['auth', 'permission:clientes.cc.formalizar']]);
+// Deuda prevista (#589): excepción por viaje, con motivo.
+$routes->post('clientes/cuenta-corriente/viajes/(:num)/exceptuar-previsto', 'CustomerAccounts::exceptForecast/$1', ['filter' => ['auth', 'permission:clientes.cc.formalizar']]);
+$routes->post('clientes/cuenta-corriente/viajes/(:num)/levantar-excepcion', 'CustomerAccounts::liftForecastException/$1', ['filter' => ['auth', 'permission:clientes.cc.formalizar']]);
 
 // Maestros independientes del módulo operativo de viajes y de la telemetría.
 $routes->group('viajes/maestros', ['filter' => ['auth']], static function ($routes): void {

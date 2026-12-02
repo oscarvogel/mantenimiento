@@ -11,6 +11,8 @@ use App\Domain\Trips\TripAssignment;
 use App\Domain\Trips\TripStop;
 use PHPUnit\Framework\TestCase;
 
+require_once __DIR__ . '/TripCommercialForecastSpy.php';
+
 final class CancelTripTest extends TestCase
 {
     public function testCancelsPlannedTripWithReasonAndAuthorship(): void
@@ -25,6 +27,16 @@ final class CancelTripTest extends TestCase
         self::assertNotNull($repository->saved);
         self::assertSame(Trip::CANCELADO, $repository->saved->status());
         self::assertSame('El cliente suspendió la carga.', $repository->saved->cancellationReason());
+    }
+
+    public function testCancellingTheTripNotifiesTheCustomerAccount(): void
+    {
+        $spy = new TripCommercialForecastSpy();
+        $handler = new CancelTrip(new CancelTripRepositoryFake($this->plannedTrip()), new CancelTripUnitOfWorkFake(), $spy);
+
+        $handler->execute($this->actor(['viajes.operar'], [10]), 55, 'El cliente suspendió la carga.');
+
+        self::assertSame([['trip', 5, 55]], $spy->notices);
     }
 
     public function testRejectsActorWithoutOperatePermission(): void

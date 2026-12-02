@@ -17,6 +17,8 @@ use App\Domain\Trips\Trip;
 use App\Domain\Trips\TripAssignment;
 use PHPUnit\Framework\TestCase;
 
+require_once __DIR__ . '/TripCommercialForecastSpy.php';
+
 final class CreateTripTest extends TestCase
 {
     public function testCreatesTripAlreadyInProgressInsideActorCompanyAndReturnsNumber(): void
@@ -47,6 +49,16 @@ final class CreateTripTest extends TestCase
         self::assertEquals(new DateTimeImmutable('2026-10-20 00:00:00'), $repository->added->actualDeparture());
         self::assertSame([7, 9], $repository->queriedEquipmentIds);
         self::assertSame([11, 12], $repository->queriedEmployeeIds);
+    }
+
+    public function testCreatingTheTripNotifiesItsLegsToTheCustomerAccount(): void
+    {
+        $spy = new TripCommercialForecastSpy();
+        $handler = new CreateTrip(new CreateTripRepositoryFake(), new CreateTripLegsFake(), $this->fleet(), $this->directory(), new CreateTripLocalityFake(), new CreateTripUnitOfWorkFake(), $spy);
+
+        $result = $handler->execute($this->actor(['viajes.operar'], [10]), $this->command());
+
+        self::assertSame([['trip', 5, $result->id]], $spy->notices);
     }
 
     public function testRejectsActorWithoutOperatePermission(): void

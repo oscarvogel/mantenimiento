@@ -14,6 +14,8 @@ use App\Domain\Trips\TripLeg;
 use App\Domain\Trips\TripStop;
 use PHPUnit\Framework\TestCase;
 
+require_once __DIR__ . '/TripCommercialForecastSpy.php';
+
 final class CancelTripLegTest extends TestCase
 {
     public function testCancelsTheLegAndRecomputesThePlannedReturnFromTheLiveLegs(): void
@@ -24,6 +26,15 @@ final class CancelTripLegTest extends TestCase
 
         self::assertSame([5, 10, 55, 9, 'Cargado dos veces', 1], $store->cancelled);
         self::assertSame('2026-11-18', $trips->plannedReturn?->format('Y-m-d'));
+    }
+
+    public function testCancellingTheLegNotifiesTheCustomerAccount(): void
+    {
+        $spy = new TripCommercialForecastSpy();
+        (new CancelTripLeg(new CancelLegTripRepositoryFake(Trip::EN_CURSO), new CancelLegLegsFake(), new CancelLegStoreFake(['cancelled' => false, 'assigned_costs' => 0]), new CancelLegUnitOfWorkFake(), $spy))
+            ->execute($this->actor(), 55, 9, 'Cargado dos veces');
+
+        self::assertSame([['leg', 5, 9]], $spy->notices);
     }
 
     public function testRejectsLegsOfAnotherTrip(): void

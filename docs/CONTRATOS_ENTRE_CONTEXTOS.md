@@ -55,6 +55,7 @@ seguir.
 | `AcuseLecturaWhatsApp` (nuevo) | `ReadingReceiptNotifier` | `app/Application/Measurement/Port/ReadingReceiptNotifier.php` | Notifications | **Implementado.** Lo dispara `PublicEquipmentReadings` después del commit. |
 | Tools del chatbot | `ToolRegistry` | `app/Application/Chatbot/Port/ToolRegistry.php` | Chatbot | **Ya existía. Implementado.** |
 | — (nuevo, #530) | `BillableLegLookup` | `app/Application/CustomerAccounts/Port/BillableLegLookup.php` | Viajes (lectura) | **Implementado.** Cuenta corriente lee tramo, cliente, flete estimado y estado del viaje; bloquea el tramo al formalizar. No escribe en Viajes. |
+| — (nuevo, #589) | `TripCommercialForecast` | `app/Application/Trips/Port/TripCommercialForecast.php` | Cuenta corriente de clientes | **Implementado** por `CustomerAccountsTripCommercialForecast`. Viajes avisa, dentro de su transacción, que cambió lo que un tramo le va a cobrar al cliente; la cuenta corriente actualiza la deuda prevista. Viajes no sabe qué hace con el aviso. |
 | — (nuevo) | `ViajesDeclaradosReader` | `app/Application/Telematic/Port/ViajesDeclaradosReader.php` | Viajes (lectura) | **Implementado.** Telemetría lee los viajes en curso y finalizados con su tractor y los litros declarados por el chofer, para conciliarlos con el sensor del tanque. No escribe en Viajes. |
 | — (nuevo) | `LecturaKmVigenteReader` | `app/Application/PreventiveMaintenance/Port/LecturaKmVigenteReader.php` | Medición (lectura) | **Implementado.** Preventivo lee la lectura que define el odómetro actual y su fecha, para anclar el GPS. No escribe lecturas. |
 | — (nuevo, rediseño del portal) | `FleetAvailabilityReadModel` | `app/Application/Platform/Port/FleetAvailabilityReadModel.php` | Registro de activos + Ejecución de mantenimiento (lectura) | **Implementado** por `CodeIgniterFleetAvailabilityReadModel`. El portal lee los equipos activos (`estado = 'ACTIVO'`, sin borrar) con su sucursal actual y sus OT abiertas (estado distinto de `FINALIZADA` y `CANCELADA`, la misma regla que `hasOpenOrders`), y los clasifica con `EquipmentAvailability` en Operativo, En taller o Detenido. Solo lectura, con la empresa y las sucursales del actor y `equipos.ver`. No escribe en ningún contexto. |
@@ -253,6 +254,25 @@ cotización y ARS) y si el viaje está `FINALIZADO`. Respeta empresa y sucursale
 bloquea la fila del tramo (`FOR UPDATE` en MySQL) para que dos formalizaciones simultáneas
 se ordenen. El flete estimado es solo sugerencia: la deuda la fija la cotización del
 evento de formalización (#530). Adaptador: `CodeIgniterBillableLegLookup`.
+
+### 4.11 bis `TripCommercialForecast` — lo llama Viajes, responde Cuenta corriente de clientes
+
+```php
+interface TripCommercialForecast
+{
+    public function legChanged(ActorContext $actor, int $companyId, int $legId): void;
+    public function tripChanged(ActorContext $actor, int $companyId, int $tripId): void;
+}
+```
+
+Puerto de Viajes (#589). `CreateTrip` y `CancelTrip` avisan por viaje; `AddTripLeg`,
+`UpdateTripLeg` y `CancelTripLeg`, por tramo. El aviso va **dentro** de la transacción del
+caso de uso de Viajes: si la cuenta corriente falla, el cambio del viaje se revierte. El
+aviso no dice qué cambió: `LegForecastReconciler` vuelve a leer el tramo con
+`BillableLegLookup` y decide (crear, reemplazar, cancelar o nada), así repetirlo es
+idempotente. La cuenta corriente no valida sus propios permisos en el aviso: es la
+consecuencia de una operación de Viajes ya autorizada. Adaptador:
+`App\Infrastructure\Trips\CustomerAccountsTripCommercialForecast`.
 
 ---
 

@@ -24,6 +24,7 @@ final class AnnulCustomerCharge
         private readonly CustomerAccountsUnitOfWork $unitOfWork,
         private readonly CustomerAccountsClock $clock,
         private readonly AuditTrail $audit,
+        private readonly ?LegForecastReconciler $forecasts = null,
     ) {
     }
 
@@ -50,6 +51,10 @@ final class AnnulCustomerCharge
                 ['estado' => 'ANULADO'],
                 $reason,
             );
+            // El tramo vuelve a pendientes: si sigue teniendo cliente y flete, vuelve a prever deuda (#589).
+            if ($charge['tramo_id'] !== null) {
+                $this->forecasts?->reconcileLeg($actor, $companyId, $charge['tramo_id']);
+            }
         });
     }
 }

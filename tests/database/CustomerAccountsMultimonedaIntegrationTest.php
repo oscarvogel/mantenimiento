@@ -18,6 +18,7 @@ use App\Application\CustomerAccounts\RegisterCustomerPayment;
 use App\Application\CustomerAccounts\RegisterCustomerPaymentCommand;
 use App\Application\Identity\ActorContext;
 use App\Database\Migrations\AddMultimonedaCustomerAccounts;
+use App\Database\Migrations\CreateCustomerLegForecasts;
 use App\Database\Migrations\CreateCustomerAccounts;
 use App\Domain\CustomerAccounts\Money;
 use App\Infrastructure\CustomerAccounts\CodeIgniterBillableLegLookup;
@@ -81,7 +82,7 @@ final class CustomerAccountsMultimonedaIntegrationTest extends TestCase
             $this->db->query('SET FOREIGN_KEY_CHECKS = 0');
             // Un bloqueo esperando metadatos no debe colgar la suite.
             $this->db->query('SET SESSION lock_wait_timeout = 15');
-            foreach (['cliente_cc_imputaciones', 'cliente_cc_pagos', 'cliente_cc_movimientos', 'cliente_cc_tramos_no_cobrables', 'cliente_cc_cargos', 'rol_permisos', 'roles', 'permisos', 'viajes_cotizaciones', 'viajes_monedas', 'viaje_operativo_tramos', 'viajes_operativos', 'clientes', 'sucursales', 'usuarios', 'empresas'] as $table) {
+            foreach (['cliente_cc_previstos_excepciones', 'cliente_cc_previstos', 'cliente_cc_imputaciones', 'cliente_cc_pagos', 'cliente_cc_movimientos', 'cliente_cc_tramos_no_cobrables', 'cliente_cc_cargos', 'rol_permisos', 'roles', 'permisos', 'viajes_cotizaciones', 'viajes_monedas', 'viaje_operativo_tramos', 'viajes_operativos', 'clientes', 'sucursales', 'usuarios', 'empresas'] as $table) {
                 $this->db->query('DROP TABLE IF EXISTS ' . $table);
             }
             $this->db->query('SET FOREIGN_KEY_CHECKS = 1');
@@ -138,6 +139,8 @@ final class CustomerAccountsMultimonedaIntegrationTest extends TestCase
         (new CreateCustomerAccounts(Database::forge($this->db)))->up();
         require_once APPPATH . 'Database/Migrations/2026-11-26-100000_AddMultimonedaCustomerAccounts.php';
         (new AddMultimonedaCustomerAccounts(Database::forge($this->db)))->up();
+        require_once APPPATH . 'Database/Migrations/2026-12-02-100000_CreateCustomerLegForecasts.php';
+        (new CreateCustomerLegForecasts(Database::forge($this->db)))->up();
     }
 
     protected function tearDown(): void

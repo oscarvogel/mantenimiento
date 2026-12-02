@@ -11,6 +11,10 @@ use App\Application\Identity\ActorContext;
 /**
  * Clientes con cuenta corriente y su saldo por moneda (#588).
  *
+ * El saldo que se muestra es lo formalizado más la deuda prevista de los
+ * viajes (#589), con el desglose; la valorización actual se calcula sobre ese
+ * saldo total.
+ *
  * El saldo de cada moneda se deriva del libro; el consolidado histórico sale
  * de la diferencia entre Debe y Haber. La valorización actual es una vista
  * gerencial: no genera movimientos contables y, si falta la cotización de
@@ -46,9 +50,13 @@ final class ListCustomerAccounts
         $catalog = $this->rateDetails($companyId);
         $rows = [];
         foreach ($result['rows'] as $row) {
-            $row['valuation'] = $this->valuation((array) ($row['balances'] ?? []), $catalog);
+            // El saldo del cliente incluye lo cargado en los viajes (#589).
+            $row['total'] = CustomerBalanceTotals::combine((array) ($row['balances'] ?? []), (float) ($row['saldo_ars'] ?? 0), (array) ($row['previsto'] ?? []));
+            $row['valuation'] = $this->valuation($row['total']['currencies'], $catalog);
             $rows[] = $row;
         }
+        $totals = $result['totals'];
+        $totals['total'] = CustomerBalanceTotals::combine((array) ($totals['currencies'] ?? []), (float) ($totals['saldo_ars'] ?? 0), (array) ($totals['previsto'] ?? []));
 
         $pagination = $result['pagination'] + ['perPageOptions' => self::PER_PAGE_OPTIONS];
 
@@ -56,8 +64,8 @@ final class ListCustomerAccounts
             'search' => $search,
             'currency' => $currency,
             'rows' => $rows,
-            'totals' => $result['totals'],
-            'valuation' => $this->valuation((array) ($result['totals']['currencies'] ?? []), $catalog),
+            'totals' => $totals,
+            'valuation' => $this->valuation($totals['total']['currencies'], $catalog),
             'pagination' => $pagination,
             'customers' => $this->readModel->customerOptions($companyId),
             'currencies' => $this->rates->currencies(),

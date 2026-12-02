@@ -6,6 +6,7 @@ namespace App\Application\Trips;
 
 use App\Application\Identity\ActorContext;
 use App\Application\Trips\Port\OperationalTripRepository;
+use App\Application\Trips\Port\TripCommercialForecast;
 use App\Application\Trips\Port\TripsUnitOfWork;
 use DomainException;
 
@@ -14,6 +15,7 @@ final class CancelTrip
     public function __construct(
         private readonly OperationalTripRepository $trips,
         private readonly TripsUnitOfWork $unitOfWork,
+        private readonly ?TripCommercialForecast $forecast = null,
     ) {
     }
 
@@ -32,6 +34,8 @@ final class CancelTrip
             }
             $trip->cancel($reason);
             $this->trips->save($trip, $actor->userId());
+            // Un viaje cancelado deja de prever deuda en todos sus tramos (#589).
+            $this->forecast?->tripChanged($actor, $companyId, $tripId);
         });
     }
 

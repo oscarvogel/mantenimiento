@@ -17,6 +17,8 @@ use App\Domain\Trips\TripLeg;
 use App\Domain\Trips\TripStop;
 use PHPUnit\Framework\TestCase;
 
+require_once __DIR__ . '/TripCommercialForecastSpy.php';
+
 final class UpdateTripLegTest extends TestCase
 {
     public function testUpdatesLegAmountsWhileTripIsOpen(): void
@@ -52,6 +54,23 @@ final class UpdateTripLegTest extends TestCase
         self::assertNull($legs->updated->invoice()->amount());
         self::assertNull($legs->updated->liquidation()->amount());
         self::assertSame('Rosario', $legs->updated->origin());
+    }
+
+    public function testEditingTheLegNotifiesTheCustomerAccount(): void
+    {
+        $spy = new TripCommercialForecastSpy();
+        $handler = new UpdateTripLeg(
+            new UpdateLegTripRepositoryFake(Trip::EN_CURSO),
+            new UpdateLegRepositoryFake(),
+            new UpdateLegDirectoryFake(),
+            new UpdateLegLocalityFake(),
+            new UpdateLegUnitOfWorkFake(),
+            $spy,
+        );
+
+        $handler->execute($this->actor(), new UpdateTripLegCommand(9, new AddTripLegCommand(55, 'Rosario', 'Córdoba', 1_000_000, 800_000, 320, 3, 'ARS', 1.0, null, 947, 30, 1, 2)));
+
+        self::assertSame([['leg', 5, 9]], $spy->notices);
     }
 
     public function testUpdatesTheLiquidationInPesosWhileTheInvoiceIsInDollars(): void

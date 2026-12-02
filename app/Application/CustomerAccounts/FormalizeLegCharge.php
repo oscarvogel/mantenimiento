@@ -33,6 +33,7 @@ final class FormalizeLegCharge
         private readonly CustomerAccountsUnitOfWork $unitOfWork,
         private readonly CustomerAccountsClock $clock,
         private readonly AuditTrail $audit,
+        private readonly ?LegForecastReconciler $forecasts = null,
     ) {
     }
 
@@ -61,6 +62,8 @@ final class FormalizeLegCharge
 
             $chargeId = $this->accounts->addCharge($companyId, $charge, $actor->userId(), $this->clock->now());
             CustomerAccountAudit::record($this->audit, $actor, $companyId, $leg->branchId(), AuditAction::CLIENTE_CC_CARGO_REGISTRADO, 'cliente_cc_cargos', $chargeId, null, ChargeSnapshot::of($charge));
+            // El previsto del tramo (#589) no se duplica: pasa a formalizado y apunta a este cargo.
+            $this->forecasts?->markFormalized($actor, $companyId, $charge, $chargeId);
 
             return $chargeId;
         });
