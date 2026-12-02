@@ -1866,6 +1866,15 @@ public static function getEquipmentTelemetry(bool $getShared = true): \App\Appli
         );
     }
 
+    public static function getTripCompanyResult(bool $getShared = true): \App\Application\Trips\GetTripCompanyResult
+    {
+        if ($getShared) {
+            return static::getSharedInstance('getTripCompanyResult');
+        }
+
+        return new \App\Application\Trips\GetTripCompanyResult(static::getOperationalTrip());
+    }
+
     public static function getDriverSettlement(bool $getShared = true): \App\Application\Trips\GetDriverSettlement
     {
         if ($getShared) {

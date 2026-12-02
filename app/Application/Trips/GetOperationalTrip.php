@@ -58,6 +58,7 @@ final class GetOperationalTrip
             'summaryPdf' => base_url('viajes/operativos/' . $tripId . '/resumen.pdf'),
             'driverSettlementPdf' => base_url('viajes/operativos/' . $tripId . '/liquidacion-chofer.pdf'),
             'driverSettlement' => base_url('viajes/operativos/' . $tripId . '/liquidacion-chofer'),
+            'companyResult' => base_url('viajes/operativos/' . $tripId . '/resultado-empresa'),
             'fuel' => base_url('viajes/operativos/' . $tripId . '/combustible'),
             'expense' => base_url('viajes/operativos/' . $tripId . '/gastos'),
             'reattributeExpenses' => base_url('viajes/operativos/' . $tripId . '/gastos/reatribuir-caja'),
@@ -90,6 +91,8 @@ final class GetOperationalTrip
         $detail['canCompleteFuelPrices'] = $detail['canOperate']
             && ($detail['trip']['estado'] ?? null) !== Trip::CANCELADO;
         $detail['canViewDriverSettlement'] = $actor->hasPermission(GetDriverSettlement::PERMISSION)
+            && ($detail['trip']['estado'] ?? null) !== Trip::CANCELADO;
+        $detail['canViewCompanyResult'] = GetTripCompanyResult::canView($actor)
             && ($detail['trip']['estado'] ?? null) !== Trip::CANCELADO;
 
         return $detail;
