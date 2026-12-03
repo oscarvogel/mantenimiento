@@ -18,17 +18,22 @@ final readonly class FuelPriceEntry
         public int $fuelId,
         public float $amount,
         public string $currency = 'ARS',
-        public float $exchangeRate = 1.0,
+        public ?float $exchangeRate = null,
+        public bool $confirmForeignRateOne = false,
     ) {
     }
 
     /**
-     * Lee los importes enviados como `importe[<id>]`, `moneda[<id>]` y
-     * `cotizacion[<id>]`.
+     * Lee los importes enviados como `importe[<id>]`, `moneda[<id>]`,
+     * `cotizacion[<id>]` y `confirma_cotizacion_uno[<id>]`.
      *
      * Una fila vacía es una carga que sigue pendiente: se la salta, no se
      * inventa un precio. Un importe que no es un número, en cambio, es un
      * error: guardar la mitad de los precios sería peor que no guardar nada.
+     *
+     * La cotización vacía queda en null: TripMoneyRules decide si alcanza con
+     * la configurada por la empresa o si hay que pedirla. Nunca se completa un
+     * precio en moneda extranjera con 1 en silencio.
      *
      * @param array<string,mixed> $post
      *
@@ -43,6 +48,7 @@ final readonly class FuelPriceEntry
 
         $currencies = is_array($post['moneda'] ?? null) ? $post['moneda'] : [];
         $rates = is_array($post['cotizacion'] ?? null) ? $post['cotizacion'] : [];
+        $confirms = is_array($post['confirma_cotizacion_uno'] ?? null) ? $post['confirma_cotizacion_uno'] : [];
 
         $entries = [];
         foreach ($amounts as $fuelId => $rawAmount) {
@@ -61,15 +67,13 @@ final readonly class FuelPriceEntry
                 throw new DomainException('La moneda no es válida.');
             }
 
-            $rate = str_replace(',', '.', trim((string) ($rates[$fuelId] ?? '')));
-            if ($currency === 'ARS' || $rate === '') {
-                $rate = '1';
-            }
-            if (! is_numeric($rate) || (float) $rate <= 0) {
-                throw new DomainException('La cotización debe ser mayor que cero.');
-            }
-
-            $entries[] = new self((int) $id, (float) $amount, $currency, (float) $rate);
+            $entries[] = new self(
+                (int) $id,
+                (float) $amount,
+                $currency,
+                TripCostExchangeRate::fromInput($rates[$fuelId] ?? null),
+                filter_var($confirms[$fuelId] ?? false, FILTER_VALIDATE_BOOL),
+            );
         }
 
         return $entries;

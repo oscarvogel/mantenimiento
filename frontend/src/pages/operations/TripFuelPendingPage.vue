@@ -14,7 +14,7 @@ const currencies = computed(() => props.data.currencies?.length ? props.data.cur
 const links = computed(() => props.data.links ?? { save: '/viajes/operativos/combustible-sin-precio', trips: '/viajes/operativos' })
 const csrf = computed(() => props.data.csrf ?? { name: 'csrf_test_name', hash: '' })
 
-const rows = reactive(Object.fromEntries(loads.value.map((load) => [load.id, { price: '', amount: '', currency: 'ARS', rate: '1' }])))
+const rows = reactive(Object.fromEntries(loads.value.map((load) => [load.id, { price: '', amount: '', currency: 'ARS', rate: '1', confirm: false }])))
 const bulkPrice = ref('')
 
 const toNumber = (value) => {
@@ -23,6 +23,7 @@ const toNumber = (value) => {
   return Number.isFinite(parsed) ? parsed : null
 }
 const round = (value, decimals) => Math.round(value * 10 ** decimals) / 10 ** decimals
+const needsRateOneConfirmation = (row) => row.currency !== 'ARS' && Math.abs((toNumber(row.rate) ?? 0) - 1) < 0.0000005
 
 // Precio por litro e importe se completan uno a partir del otro.
 const onPrice = (load) => {
@@ -37,6 +38,7 @@ const onCurrency = (load) => {
   const row = rows[load.id]
   const currency = currencies.value.find((item) => item.code === row.currency)
   row.rate = row.currency === 'ARS' ? '1' : String(currency?.rate ?? '')
+  row.confirm = false
 }
 
 const applyBulkPrice = () => {
@@ -112,6 +114,7 @@ const statusBadge = {
       <PanelCard title="Cargas pendientes" :count="loads.length">
         <ul class="divide-y divide-border-subtle">
           <li v-for="load in loads" :key="load.id" class="grid gap-3 py-4 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,2fr)] lg:items-center" data-fuel-row>
+            <input type="hidden" :name="`confirma_cotizacion_uno[${load.id}]`" :value="needsRateOneConfirmation(rows[load.id]) && rows[load.id].confirm ? '1' : '0'" />
             <div class="min-w-0">
               <div class="flex flex-wrap items-center gap-2">
                 <a :href="load.url" class="font-semibold text-primary hover:text-primary-hover">Viaje #{{ load.viaje_numero }}</a>
@@ -140,9 +143,13 @@ const statusBadge = {
               </label>
               <label v-if="rows[load.id].currency !== 'ARS'" class="block">
                 <span class="mb-1 block text-xs font-semibold text-ink-muted">Cotización</span>
-                <input v-model="rows[load.id].rate" type="number" min="0.000001" step="0.000001" :name="`cotizacion[${load.id}]`" required :class="fieldClass" />
+                <input v-model="rows[load.id].rate" type="number" min="0.000001" step="0.000001" :name="`cotizacion[${load.id}]`" required :class="fieldClass" @input="rows[load.id].confirm = false" />
               </label>
             </div>
+            <label v-if="needsRateOneConfirmation(rows[load.id])" class="flex items-start gap-2 rounded-lg border border-warning/40 bg-warning-subtle px-3 py-2 text-xs text-warning-strong lg:col-span-3">
+              <input v-model="rows[load.id].confirm" type="checkbox" class="mt-0.5 size-4" />
+              <span>Confirmo que 1 {{ rows[load.id].currency }} = 1 ARS. Si no es correcto, corregí la cotización antes de guardar.</span>
+            </label>
           </li>
         </ul>
       </PanelCard>

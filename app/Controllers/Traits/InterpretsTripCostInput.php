@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Controllers\Traits;
 
+use App\Application\Trips\TripCostExchangeRate;
 use App\Domain\Trips\TripFuelDestination;
 use DateTimeImmutable;
 use DomainException;
@@ -94,15 +95,7 @@ trait InterpretsTripCostInput
 
     protected function rate(): ?float
     {
-        $raw = str_replace(',', '.', trim((string) $this->request->getPost('cotizacion')));
-        if ($raw === '') {
-            return null;
-        }
-        if (! is_numeric($raw) || (float) $raw <= 0) {
-            throw new DomainException('La cotización debe ser mayor que cero.');
-        }
-
-        return (float) $raw;
+        return TripCostExchangeRate::fromInput($this->request->getPost('cotizacion'));
     }
 
     protected function confirmsRateOne(): bool

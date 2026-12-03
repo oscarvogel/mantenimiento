@@ -9,7 +9,6 @@ use App\Application\Trips\Port\PendingFuelPriceRepository;
 use App\Application\Trips\Port\TripDirectoryLookup;
 use App\Application\Trips\Port\TripsUnitOfWork;
 use App\Domain\Trips\Trip;
-use App\Domain\Trips\TripMoney;
 use DomainException;
 
 /**
@@ -63,10 +62,20 @@ final class CompleteFuelPrices
                     throw new DomainException(sprintf('Una carga del viaje #%d ya tiene precio. Recargá la pantalla para ver lo pendiente.', $load['viaje_numero']));
                 }
 
-                $money = new TripMoney($entry->amount, $entry->currency, $entry->exchangeRate);
-                if ($money->amount() <= 0) {
+                if ($entry->amount <= 0) {
                     throw new DomainException(sprintf('El importe de la carga del viaje #%d debe ser mayor que cero.', $load['viaje_numero']));
                 }
+                // La misma regla que la ficha y el módulo de Combustible: ARS
+                // vale 1, la moneda extranjera usa la cotización de la empresa y
+                // la cotización 1 exige confirmación explícita.
+                $money = TripMoneyRules::resolve(
+                    $this->directory,
+                    $companyId,
+                    $entry->amount,
+                    $entry->currency,
+                    $entry->exchangeRate,
+                    $entry->confirmForeignRateOne,
+                );
                 if (! $this->fuel->completePrice($companyId, $entry->fuelId, $money, $actor->userId())) {
                     throw new DomainException(sprintf('Una carga del viaje #%d ya tiene precio. Recargá la pantalla para ver lo pendiente.', $load['viaje_numero']));
                 }

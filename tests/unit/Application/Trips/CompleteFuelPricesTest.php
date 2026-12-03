@@ -32,6 +32,52 @@ final class CompleteFuelPricesTest extends TestCase
         self::assertSame([5, [10]], $fuel->scope);
     }
 
+    public function testUsesTheCompanyRateWhenTheEntryHasNoRate(): void
+    {
+        $fuel = new PendingFuelFake([1 => ['viaje_numero' => 7, 'viaje_estado' => 'EN_CURSO', 'con_precio' => false]]);
+
+        $this->handler($fuel)->execute($this->actor(), [new FuelPriceEntry(1, 100.0, 'USD')]);
+
+        self::assertSame(150_000.0, $fuel->completed[1]->amountArs());
+    }
+
+    public function testRejectsAForeignRateOneWithoutConfirmation(): void
+    {
+        $fuel = new PendingFuelFake([1 => ['viaje_numero' => 7, 'viaje_estado' => 'EN_CURSO', 'con_precio' => false]]);
+
+        try {
+            $this->handler($fuel)->execute($this->actor(), [new FuelPriceEntry(1, 100.0, 'USD', 1.0)]);
+            self::fail('Tenía que pedir confirmación para la cotización 1.');
+        } catch (DomainException $exception) {
+            self::assertStringContainsString('Confirmá', $exception->getMessage());
+        }
+        self::assertSame([], $fuel->completed);
+    }
+
+    public function testAcceptsAForeignRateOneWhenConfirmed(): void
+    {
+        $fuel = new PendingFuelFake([1 => ['viaje_numero' => 7, 'viaje_estado' => 'EN_CURSO', 'con_precio' => false]]);
+
+        $this->handler($fuel)->execute($this->actor(), [new FuelPriceEntry(1, 100.0, 'USD', 1.0, true)]);
+
+        self::assertSame(100.0, $fuel->completed[1]->amountArs());
+    }
+
+    public function testRejectsForeignCurrencyWithoutRateOrCompanyDefault(): void
+    {
+        $directory = new FuelPriceDirectoryFake();
+        $directory->rates = [];
+        $fuel = new PendingFuelFake([1 => ['viaje_numero' => 7, 'viaje_estado' => 'EN_CURSO', 'con_precio' => false]]);
+
+        try {
+            $this->handler($fuel, $directory)->execute($this->actor(), [new FuelPriceEntry(1, 100.0, 'USD')]);
+            self::fail('Tenía que rechazar la moneda extranjera sin cotización.');
+        } catch (DomainException $exception) {
+            self::assertStringContainsString('Indicá la cotización', $exception->getMessage());
+        }
+        self::assertSame([], $fuel->completed);
+    }
+
     public function testRejectsCancelledTrips(): void
     {
         $fuel = new PendingFuelFake([1 => ['viaje_numero' => 7, 'viaje_estado' => 'CANCELADO', 'con_precio' => false]]);
@@ -104,9 +150,9 @@ final class CompleteFuelPricesTest extends TestCase
         self::assertSame('ARS', $payload['currencies'][0]['code']);
     }
 
-    private function handler(PendingFuelFake $fuel): CompleteFuelPrices
+    private function handler(PendingFuelFake $fuel, ?FuelPriceDirectoryFake $directory = null): CompleteFuelPrices
     {
-        return new CompleteFuelPrices($fuel, new FuelPriceDirectoryFake(), new FuelPriceUnitOfWorkFake());
+        return new CompleteFuelPrices($fuel, $directory ?? new FuelPriceDirectoryFake(), new FuelPriceUnitOfWorkFake());
     }
 
     private function actor(): ActorContext
@@ -157,6 +203,9 @@ final class PendingFuelFake implements PendingFuelPriceRepository
 
 final class FuelPriceDirectoryFake implements TripDirectoryLookup
 {
+    /** @var array<string,float> */
+    public array $rates = ['USD' => 1500.0];
+
     public function customerExists(int $companyId, int $customerId): bool { return true; }
     public function loadUnitExists(int $companyId, int $loadUnitId): bool { return true; }
     public function addressBelongsToCustomer(int $companyId, int $customerId, int $addressId): bool { return true; }
@@ -164,7 +213,10 @@ final class FuelPriceDirectoryFake implements TripDirectoryLookup
     public function paymentMethodExists(int $companyId, int $paymentMethodId): bool { return true; }
     public function concept(int $companyId, int $conceptId): ?array { return null; }
     public function currencyExists(string $code): bool { return in_array($code, ['ARS', 'USD'], true); }
-    public function exchangeRateFor(int $companyId, string $currency): ?float { $c = strtoupper(trim($currency)); return $c === 'ARS' ? 1.0 : 1.0; }
+    public function exchangeRateFor(int $companyId, string $currency): ?float
+    {
+        return $this->rates[strtoupper(trim($currency))] ?? null;
+    }
 }
 
 final class FuelPriceUnitOfWorkFake implements TripsUnitOfWork
