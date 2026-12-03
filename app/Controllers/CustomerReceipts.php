@@ -89,7 +89,7 @@ final class CustomerReceipts extends BaseController
             return redirect()->to(self::RECEIPTS . '/' . $receiptId)->with(
                 'success',
                 $command->confirm
-                    ? 'El recibo quedó confirmado, numerado y con sus medios acreditados según corresponda.'
+                    ? 'El recibo quedó confirmado y numerado. Sus cobros ya reducen la deuda del cliente.'
                     : 'El recibo quedó guardado en borrador. Confirmalo para numerarlo y contabilizarlo.',
             );
         } catch (Throwable $exception) {

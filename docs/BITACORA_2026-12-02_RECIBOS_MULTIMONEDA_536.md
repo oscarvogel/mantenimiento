@@ -131,7 +131,39 @@ confirmar:
 **Staging queda apuntando a `feat/536-recibos-multimoneda`.** Reapuntarlo a `main` antes de
 borrar la rama.
 
+### 6 ter. Revisión visual con sesión iniciada (03/12/2026)
+
+En `https://mantenimiento.staging.186.5.245.12.sslip.io`, con la sesión de una usuaria de TSA
+iniciada por el usuario, sobre `baab5372` (deployment `pbf7k2atwolh0e6eizyhmhuo`, contenedor
+`bdqictyu4q5xkfuh6aoh7sr8-20261202T195509`). Cliente de prueba con un saldo inicial de
+ARS 1.000.000 cargado para la ocasión.
+
+| Paso | Resultado |
+|---|---|
+| Borrador con efectivo ARS 400.000 imputado y eCheq USD 100 × 1.500 | Cada medio dice «Impacta al confirmar»; ya no aparece «pendiente» |
+| «Confirmar y numerar» desde el detalle | PRU-000001; los dos medios «Acreditado»; ARS imputado 400.000, USD disponible 100 |
+| Cuenta corriente del cliente | ARS 600.000 a cobrar, USD 100 a favor, saldo total ARS 450.000 |
+| Listado de recibos | Totales por moneda; fila con «Efectivo + eCheq» y equivalente ARS 550.000 |
+| «Confirmar recibo» desde el formulario (efectivo ARS 1.000) | Confirma y numera directo (PRU-000002), ya no deja un borrador |
+| Anular los dos recibos | Cobros y eCheq `Anulado`, contraasientos, el documento recupera su saldo |
+| Anular el saldo inicial | Cliente en cero; libro con debe = haber = ARS 1.551.000 |
+| Móvil (375 px) | Detalle, listado (en tarjetas), cuenta corriente y formulario se leen sin desborde |
+
+Arreglos que salieron de la revisión (en este PR):
+
+- La fila «Desde / Hasta» del listado se cortaba en 375 px: ahora se acomoda en dos renglones.
+- El aviso al confirmar desde el formulario decía «acreditados según corresponda», resto de la
+  política anterior: ahora dice que los cobros ya reducen la deuda.
+
+Observaciones ajenas a este PR (de #588), para un arreglo aparte:
+
+- El concepto del movimiento del libro se guarda con el formato técnico: «Cobro ARS 400000.00».
+- Un documento anulado sigue mostrando la etiqueta «Pendiente de cobro» (`DocumentBalance`).
+
+Los datos de prueba quedaron anulados, no borrados: los dos recibos y el saldo inicial de
+prueba se conservan con su motivo.
+
 ## 7. Pendiente
 
 - PR #587 cerrado como reemplazado por #619.
-- Revisión visual con sesión iniciada.
+- Reapuntar staging a `main` después del merge de #619.

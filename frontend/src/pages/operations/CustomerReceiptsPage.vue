@@ -65,9 +65,9 @@ const openAnnul = (row) => {
       <select name="estado" :class="fieldClass"><option value="">Todos los estados</option><option v-for="status in statuses" :key="status.value" :value="status.value" :selected="filters.estado === status.value">{{ status.label }}</option></select>
       <select name="medio" :class="fieldClass"><option value="">Todos los medios</option><option v-for="medium in media" :key="medium.value" :value="medium.value" :selected="filters.medio === medium.value">{{ medium.label }}</option></select>
       <select name="moneda" :class="fieldClass"><option value="">Toda moneda</option><option value="ARS" :selected="filters.moneda === 'ARS'">ARS</option><option value="USD" :selected="filters.moneda === 'USD'">USD</option><option value="BRL" :selected="filters.moneda === 'BRL'">BRL</option></select>
-      <div class="flex gap-2 lg:col-span-6">
-        <label class="flex items-center gap-2 text-xs font-semibold text-ink-muted">Desde <input type="date" name="desde" :value="filters.desde ?? ''" :class="fieldClass" /></label>
-        <label class="flex items-center gap-2 text-xs font-semibold text-ink-muted">Hasta <input type="date" name="hasta" :value="filters.hasta ?? ''" :class="fieldClass" /></label>
+      <div class="flex flex-wrap items-center gap-2 lg:col-span-6">
+        <label class="flex min-w-0 flex-1 basis-40 items-center gap-2 text-xs font-semibold text-ink-muted">Desde <input type="date" name="desde" :value="filters.desde ?? ''" :class="[fieldClass, 'min-w-0']" /></label>
+        <label class="flex min-w-0 flex-1 basis-40 items-center gap-2 text-xs font-semibold text-ink-muted">Hasta <input type="date" name="hasta" :value="filters.hasta ?? ''" :class="[fieldClass, 'min-w-0']" /></label>
         <button type="submit" :class="secondaryButton">Filtrar</button>
         <a :href="links.receipts" class="inline-flex items-center text-sm font-semibold text-primary hover:underline">Limpiar</a>
       </div>
