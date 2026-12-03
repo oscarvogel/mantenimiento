@@ -45,7 +45,9 @@ operarlo para tareas de mantenimiento salvo instrucción explícita del usuario.
    - Build Pack: `Dockerfile` (raíz). Port `80`, Healthcheck `GET /login` 200.
 3. **Database → MariaDB 11:** recurso existente `mantenimiento-mariadb-staging`,
    base `mantenimiento_staging`, credenciales propias y red `coolify` compartida con App.
-4. **Domain vigente:** `http://bdqictyu4q5xkfuh6aoh7sr8.186.5.245.12.sslip.io/`.
+4. **Domain vigente:** `https://mantenimiento.staging.186.5.245.12.sslip.io/` (el que usa `app.baseURL`).
+   Coolify también responde en `bdqictyu4q5xkfuh6aoh7sr8.186.5.245.12.sslip.io`, pero ahí la app se
+   ve en blanco porque pide sus recursos al dominio de `app.baseURL`: usar siempre el primero.
    Si se reemplaza por un dominio HTTPS, actualizar `app.baseURL` y activar Force HTTPS.
 
 ## 3. Variables (Coolify Secrets — nunca versionar)
@@ -54,7 +56,7 @@ Cargar exactamente estas keys (vaciar las no requeridas):
 
 ```
 CI_ENVIRONMENT=development
-app.baseURL=http://bdqictyu4q5xkfuh6aoh7sr8.186.5.245.12.sslip.io/
+app.baseURL=https://mantenimiento.staging.186.5.245.12.sslip.io/
 app.forceGlobalSecureRequests=false
 # En Coolify usar aliases con guion bajo para que Apache/PHP los herede:
 database_default_hostname=we7ppyik29cgwvfpf1plkw1y

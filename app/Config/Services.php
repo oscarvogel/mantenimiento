@@ -3106,6 +3106,184 @@ return new AsignarPlan(
             new \App\Infrastructure\CustomerAccounts\CodeIgniterCustomerAccountReadModel($db),
             new \App\Infrastructure\CustomerAccounts\CodeIgniterCustomerPaymentReadModel($db),
             new \App\Infrastructure\CustomerAccounts\CodeIgniterExchangeRateCatalog($db),
+            new \App\Infrastructure\CustomerAccounts\CodeIgniterCustomerReceiptReadModel($db),
+        );
+    }
+
+    // Recibos y cobranzas de clientes (#536): composition root del contexto.
+
+    public static function createCustomerReceipt(bool $getShared = true): \App\Application\CustomerAccounts\CreateCustomerReceipt
+    {
+        if ($getShared) {
+            return static::getSharedInstance('createCustomerReceipt');
+        }
+
+        $db = db_connect();
+
+        return new \App\Application\CustomerAccounts\CreateCustomerReceipt(
+            new \App\Infrastructure\CustomerAccounts\CodeIgniterCustomerReceiptRepository($db),
+            new \App\Infrastructure\CustomerAccounts\CodeIgniterExchangeRateCatalog($db),
+            static::receiptSettlement(),
+            new \App\Infrastructure\CustomerAccounts\CodeIgniterCustomerAccountsUnitOfWork($db),
+            new \App\Infrastructure\CustomerAccounts\SystemCustomerAccountsClock(),
+            static::auditTrail(),
+        );
+    }
+
+    /** Lleva el recibo al libro de cobranzas: cada medio es un cobro de #588 (#536). */
+    public static function receiptSettlement(bool $getShared = true): \App\Application\CustomerAccounts\ReceiptSettlement
+    {
+        if ($getShared) {
+            return static::getSharedInstance('receiptSettlement');
+        }
+
+        $db = db_connect();
+
+        return new \App\Application\CustomerAccounts\ReceiptSettlement(
+            new \App\Infrastructure\CustomerAccounts\CodeIgniterCustomerReceiptRepository($db),
+            static::customerPaymentLedger(),
+            new \App\Infrastructure\CustomerAccounts\CodeIgniterCustomerAccountsUnitOfWork($db),
+            new \App\Infrastructure\CustomerAccounts\SystemCustomerAccountsClock(),
+            static::auditTrail(),
+        );
+    }
+
+    public static function confirmCustomerReceipt(bool $getShared = true): \App\Application\CustomerAccounts\ConfirmCustomerReceipt
+    {
+        if ($getShared) {
+            return static::getSharedInstance('confirmCustomerReceipt');
+        }
+
+        return new \App\Application\CustomerAccounts\ConfirmCustomerReceipt(static::receiptSettlement());
+    }
+
+    public static function annulCustomerReceipt(bool $getShared = true): \App\Application\CustomerAccounts\AnnullCustomerReceipt
+    {
+        if ($getShared) {
+            return static::getSharedInstance('annulCustomerReceipt');
+        }
+
+        return new \App\Application\CustomerAccounts\AnnullCustomerReceipt(static::receiptSettlement());
+    }
+
+    public static function accreditReceiptInstrument(bool $getShared = true): \App\Application\CustomerAccounts\AccreditReceiptInstrument
+    {
+        if ($getShared) {
+            return static::getSharedInstance('accreditReceiptInstrument');
+        }
+
+        return new \App\Application\CustomerAccounts\AccreditReceiptInstrument(static::receiptSettlement());
+    }
+
+    public static function imputeCustomerPayment(bool $getShared = true): \App\Application\CustomerAccounts\ImputeCustomerPayment
+    {
+        if ($getShared) {
+            return static::getSharedInstance('imputeCustomerPayment');
+        }
+
+        return new \App\Application\CustomerAccounts\ImputeCustomerPayment(static::receiptSettlement());
+    }
+
+    public static function discardCustomerReceiptDraft(bool $getShared = true): \App\Application\CustomerAccounts\DiscardCustomerReceiptDraft
+    {
+        if ($getShared) {
+            return static::getSharedInstance('discardCustomerReceiptDraft');
+        }
+
+        $db = db_connect();
+
+        return new \App\Application\CustomerAccounts\DiscardCustomerReceiptDraft(
+            new \App\Infrastructure\CustomerAccounts\CodeIgniterCustomerReceiptRepository($db),
+            new \App\Infrastructure\CustomerAccounts\LocalPrivateReceiptAttachmentStorage(),
+            new \App\Infrastructure\CustomerAccounts\CodeIgniterCustomerAccountsUnitOfWork($db),
+            new \App\Infrastructure\CustomerAccounts\SystemCustomerAccountsClock(),
+            static::auditTrail(),
+        );
+    }
+
+    public static function listCustomerReceipts(bool $getShared = true): \App\Application\CustomerAccounts\ListCustomerReceipts
+    {
+        if ($getShared) {
+            return static::getSharedInstance('listCustomerReceipts');
+        }
+
+        $db = db_connect();
+
+        return new \App\Application\CustomerAccounts\ListCustomerReceipts(
+            new \App\Infrastructure\CustomerAccounts\CodeIgniterCustomerReceiptReadModel($db),
+        );
+    }
+
+    public static function getCustomerReceiptForm(bool $getShared = true): \App\Application\CustomerAccounts\GetCustomerReceiptForm
+    {
+        if ($getShared) {
+            return static::getSharedInstance('getCustomerReceiptForm');
+        }
+
+        $db = db_connect();
+
+        return new \App\Application\CustomerAccounts\GetCustomerReceiptForm(
+            new \App\Infrastructure\CustomerAccounts\CodeIgniterCustomerReceiptReadModel($db),
+            new \App\Infrastructure\CustomerAccounts\CodeIgniterExchangeRateCatalog($db),
+        );
+    }
+
+    public static function getCustomerReceipt(bool $getShared = true): \App\Application\CustomerAccounts\GetCustomerReceipt
+    {
+        if ($getShared) {
+            return static::getSharedInstance('getCustomerReceipt');
+        }
+
+        $db = db_connect();
+
+        return new \App\Application\CustomerAccounts\GetCustomerReceipt(
+            new \App\Infrastructure\CustomerAccounts\CodeIgniterCustomerReceiptReadModel($db),
+            new \App\Infrastructure\CustomerAccounts\CodeIgniterExchangeRateCatalog($db),
+        );
+    }
+
+    public static function generateCustomerReceiptPdf(bool $getShared = true): \App\Application\CustomerAccounts\GenerateCustomerReceiptPdf
+    {
+        if ($getShared) {
+            return static::getSharedInstance('generateCustomerReceiptPdf');
+        }
+
+        $db = db_connect();
+
+        return new \App\Application\CustomerAccounts\GenerateCustomerReceiptPdf(
+            new \App\Infrastructure\CustomerAccounts\CodeIgniterCustomerReceiptReadModel($db),
+            new \App\Infrastructure\CustomerAccounts\FpdfCustomerReceiptPdfGenerator(),
+        );
+    }
+
+    public static function uploadReceiptAttachment(bool $getShared = true): \App\Application\CustomerAccounts\UploadReceiptAttachment
+    {
+        if ($getShared) {
+            return static::getSharedInstance('uploadReceiptAttachment');
+        }
+
+        $db = db_connect();
+
+        return new \App\Application\CustomerAccounts\UploadReceiptAttachment(
+            new \App\Infrastructure\CustomerAccounts\CodeIgniterCustomerReceiptRepository($db),
+            new \App\Infrastructure\CustomerAccounts\FileinfoReceiptFileInspector(),
+            new \App\Infrastructure\CustomerAccounts\LocalPrivateReceiptAttachmentStorage(),
+            new \App\Infrastructure\CustomerAccounts\SystemCustomerAccountsClock(),
+            static::auditTrail(),
+        );
+    }
+
+    public static function downloadReceiptAttachment(bool $getShared = true): \App\Application\CustomerAccounts\DownloadReceiptAttachment
+    {
+        if ($getShared) {
+            return static::getSharedInstance('downloadReceiptAttachment');
+        }
+
+        $db = db_connect();
+
+        return new \App\Application\CustomerAccounts\DownloadReceiptAttachment(
+            new \App\Infrastructure\CustomerAccounts\CodeIgniterCustomerReceiptRepository($db),
+            new \App\Infrastructure\CustomerAccounts\LocalPrivateReceiptAttachmentStorage(),
         );
     }
 
@@ -3118,7 +3296,23 @@ return new AsignarPlan(
 
         $db = db_connect();
 
-        return new \App\Application\CustomerAccounts\RegisterCustomerPayment(
+        return new \App\Application\CustomerAccounts\RegisterCustomerPayment(static::customerPaymentLedger());
+    }
+
+    /**
+     * Libro de cobranzas (#588, #536): el único camino por el que un cobro
+     * entra, se acredita, se imputa o sale del libro. Lo usan el cobro suelto y
+     * el recibo; cada uno autoriza con su propio permiso.
+     */
+    public static function customerPaymentLedger(bool $getShared = true): \App\Application\CustomerAccounts\CustomerPaymentLedger
+    {
+        if ($getShared) {
+            return static::getSharedInstance('customerPaymentLedger');
+        }
+
+        $db = db_connect();
+
+        return new \App\Application\CustomerAccounts\CustomerPaymentLedger(
             new \App\Infrastructure\CustomerAccounts\CodeIgniterCustomerPaymentRepository($db),
             new \App\Infrastructure\CustomerAccounts\CodeIgniterExchangeRateCatalog($db),
             new \App\Infrastructure\CustomerAccounts\CodeIgniterCustomerAccountsUnitOfWork($db),
@@ -3135,12 +3329,7 @@ return new AsignarPlan(
 
         $db = db_connect();
 
-        return new \App\Application\CustomerAccounts\CreditCustomerPayment(
-            new \App\Infrastructure\CustomerAccounts\CodeIgniterCustomerPaymentRepository($db),
-            new \App\Infrastructure\CustomerAccounts\CodeIgniterCustomerAccountsUnitOfWork($db),
-            new \App\Infrastructure\CustomerAccounts\SystemCustomerAccountsClock(),
-            static::auditTrail(),
-        );
+        return new \App\Application\CustomerAccounts\CreditCustomerPayment(static::customerPaymentLedger());
     }
 
     public static function annulCustomerPayment(bool $getShared = true): \App\Application\CustomerAccounts\AnnulCustomerPayment
@@ -3151,12 +3340,7 @@ return new AsignarPlan(
 
         $db = db_connect();
 
-        return new \App\Application\CustomerAccounts\AnnulCustomerPayment(
-            new \App\Infrastructure\CustomerAccounts\CodeIgniterCustomerPaymentRepository($db),
-            new \App\Infrastructure\CustomerAccounts\CodeIgniterCustomerAccountsUnitOfWork($db),
-            new \App\Infrastructure\CustomerAccounts\SystemCustomerAccountsClock(),
-            static::auditTrail(),
-        );
+        return new \App\Application\CustomerAccounts\AnnulCustomerPayment(static::customerPaymentLedger());
     }
 
     public static function registerNeumatic(bool $getShared = true): \App\Application\Neumaticos\RegisterNeumatic

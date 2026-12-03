@@ -29,6 +29,12 @@ const totals = computed(() => props.data.totals ?? {})
 const valuation = computed(() => props.data.valuation ?? {})
 const canFormalize = computed(() => Boolean(props.data.canFormalize))
 const canCollect = computed(() => Boolean(props.data.canCollect))
+// Recibos (#536): documentan los cobros; cada medio es un cobro de esta cuenta.
+const receipts = computed(() => props.data.receipts ?? [])
+const canViewReceipts = computed(() => Boolean(props.data.canViewReceipts))
+const canRegisterReceipt = computed(() => Boolean(props.data.canRegisterReceipt))
+const receiptAmounts = (receipt) => (receipt.totales ?? []).map((total) => formatMoney(total.cobrado, total.moneda)).join(' · ') || '—'
+const receiptPending = (receipt) => receipt.estado === 'CONFIRMADO' && (receipt.totales ?? []).some((total) => Number(total.pendiente) > 0)
 const currencies = computed(() => props.data.currencies ?? ['ARS'])
 const currentRates = computed(() => props.data.currentRates ?? {})
 
@@ -186,7 +192,8 @@ const openPaymentAnnul = (row) => {
   <div>
     <PageHeading eyebrow="Clientes · Cuenta corriente" :title="customer.nombre ?? 'Cliente'" :description="customer.identificacion_fiscal ? `CUIT/ID fiscal ${customer.identificacion_fiscal} · Estado de cuenta multimoneda` : 'Estado de cuenta multimoneda'" :back="{ href: links.accounts ?? '/clientes/cuenta-corriente', label: 'Volver a cuenta corriente' }">
       <template #actions>
-        <button v-if="canCollect" type="button" :class="primaryButton" data-testid="open-payment" @click="openPayment">Registrar cobro</button>
+        <a v-if="canRegisterReceipt && links.newReceiptBase" :href="`${links.newReceiptBase}${customer.id}`" :class="primaryButton" data-testid="new-receipt">Nuevo recibo</a>
+        <button v-if="canCollect" type="button" :class="canRegisterReceipt ? secondaryButton : primaryButton" data-testid="open-payment" @click="openPayment">Registrar cobro</button>
         <button v-if="canFormalize && !data.hasOpeningBalance" type="button" :class="secondaryButton" data-testid="open-opening-balance" @click="openOpening">Cargar saldo inicial</button>
       </template>
     </PageHeading>
@@ -312,6 +319,20 @@ const openPaymentAnnul = (row) => {
       </div>
     </PanelCard>
 
+    <PanelCard v-if="canViewReceipts && receipts.length > 0" title="Recibos" :count="receipts.length" flush data-testid="receipts-panel">
+      <ul class="divide-y divide-border-subtle">
+        <li v-for="receipt in receipts" :key="receipt.id" class="flex flex-wrap items-start justify-between gap-3 px-4 py-3 text-sm" :class="receipt.estado === 'ANULADO' ? 'opacity-60' : ''">
+          <div>
+            <a :href="`${links.receiptsBase}${receipt.id}`" class="font-semibold text-primary hover:underline">{{ receipt.numero_visible }}</a>
+            <span class="ml-2 rounded-full bg-surface-muted px-2 py-0.5 text-xs font-semibold text-ink-muted">{{ receipt.estado_label }}</span>
+            <span v-if="receiptPending(receipt)" class="ml-2 rounded-full bg-warning-subtle px-2 py-0.5 text-xs font-semibold text-warning-strong">Medios pendientes</span>
+            <p class="text-xs text-ink-muted">Recibido {{ fmtDate(receipt.fecha_recepcion) }}</p>
+          </div>
+          <p class="whitespace-nowrap text-right font-semibold text-ink">{{ receiptAmounts(receipt) }}</p>
+        </li>
+      </ul>
+    </PanelCard>
+
     <PanelCard v-if="payments.length > 0" title="Cobros" :count="payments.length" flush>
       <ul class="divide-y divide-border-subtle" data-testid="payments-list">
         <li v-for="paymentRow in payments" :key="paymentRow.id" class="space-y-1 px-4 py-3 text-sm" :class="paymentRow.anulado ? 'opacity-60' : ''">
@@ -362,6 +383,7 @@ const openPaymentAnnul = (row) => {
           </div>
           <div class="flex gap-3">
             <a v-if="row.viaje_id" :href="`${links.tripsBase}/${row.viaje_id}`" class="text-xs font-semibold text-primary hover:underline">Ver viaje</a>
+            <a v-if="row.recibo_id" :href="`${links.receiptsBase}${row.recibo_id}`" class="text-xs font-semibold text-primary hover:underline">Ver recibo {{ row.recibo_numero_visible }}</a>
             <button v-if="canFormalize && row.cargo_vigente" type="button" class="text-xs font-semibold text-danger-strong hover:underline" @click="openAnnul(row)">Anular</button>
           </div>
         </li>
@@ -380,6 +402,7 @@ const openPaymentAnnul = (row) => {
                 <span v-if="isDifference(row)" class="ml-2 rounded-full bg-info-subtle px-2 py-0.5 text-xs font-semibold text-info-strong">Diferencia de cambio</span>
                 <span class="block text-xs text-ink-muted">{{ detail(row) }}</span>
                 <a v-if="row.viaje_id" :href="`${links.tripsBase}/${row.viaje_id}`" class="text-xs font-semibold text-primary hover:underline">Ver viaje</a>
+                <a v-if="row.recibo_id" :href="`${links.receiptsBase}${row.recibo_id}`" class="ml-2 text-xs font-semibold text-primary hover:underline">Ver recibo {{ row.recibo_numero_visible }}</a>
               </td>
               <td class="px-3 py-2 text-xs text-ink-muted">{{ origin(row) }}</td>
               <td class="whitespace-nowrap px-3 py-2 text-right text-ink">{{ row.debe_ars ? money(row.debe_ars) : '' }}</td>

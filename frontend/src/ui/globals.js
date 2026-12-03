@@ -71,6 +71,19 @@ function installNativeFormFeedback() {
 
     form.setAttribute('aria-busy', 'true')
     submitter.classList.add('ui-submitting')
+    // Un botón deshabilitado no viaja con el formulario: si el botón distingue la acción
+    // (name/value, por ejemplo «Guardar borrador» y «Confirmar recibo»), se conserva en un
+    // campo oculto antes de deshabilitarlo.
+    // Solo con el botón que informa el navegador: el de respaldo podría no ser el apretado.
+    const copied = [...form.querySelectorAll('input[data-submitter-copy]')].some((input) => input.name === submitter.name)
+    if (submitter === event.submitter && submitter.name && !copied) {
+      const copy = document.createElement('input')
+      copy.type = 'hidden'
+      copy.name = submitter.name
+      copy.value = submitter.value
+      copy.dataset.submitterCopy = ''
+      form.appendChild(copy)
+    }
     submitter.disabled = true
     // Sin texto propio se conserva la etiqueta (y su ícono): el aro alcanza.
     const loadingLabel = form.dataset.loadingLabel
@@ -84,6 +97,7 @@ function installNativeFormFeedback() {
   window.addEventListener('pageshow', (event) => {
     if (!event.persisted) return
     document.querySelectorAll('form[aria-busy="true"]').forEach((form) => form.removeAttribute('aria-busy'))
+    document.querySelectorAll('input[data-submitter-copy]').forEach((input) => input.remove())
     document.querySelectorAll('.ui-submitting').forEach((button) => {
       button.classList.remove('ui-submitting')
       button.disabled = false

@@ -680,13 +680,7 @@ final class CustomerAccountsMultimonedaIntegrationTest extends TestCase
             $inputs[] = new PaymentImputationInput($imputation['charge'], $imputation['amount']);
         }
 
-        return (new RegisterCustomerPayment(
-            new CodeIgniterCustomerPaymentRepository($this->db),
-            new CodeIgniterExchangeRateCatalog($this->db),
-            $this->uow(),
-            $this->clock(),
-            $this->audit(),
-        ))->execute(
+        return (new RegisterCustomerPayment($this->ledger()))->execute(
             $this->actor($companyId ?? self::COMPANY, $permissions),
             new RegisterCustomerPaymentCommand(
                 $customerId,
@@ -705,22 +699,12 @@ final class CustomerAccountsMultimonedaIntegrationTest extends TestCase
 
     private function annulPayment(int $paymentId, string $reason): void
     {
-        (new AnnulCustomerPayment(
-            new CodeIgniterCustomerPaymentRepository($this->db),
-            $this->uow(),
-            $this->clock(),
-            $this->audit(),
-        ))->execute($this->actor(), $paymentId, $reason);
+        (new AnnulCustomerPayment($this->ledger()))->execute($this->actor(), $paymentId, $reason);
     }
 
     private function creditPayment(int $paymentId): void
     {
-        (new CreditCustomerPayment(
-            new CodeIgniterCustomerPaymentRepository($this->db),
-            $this->uow(),
-            $this->clock(),
-            $this->audit(),
-        ))->execute($this->actor(), $paymentId);
+        (new CreditCustomerPayment($this->ledger()))->execute($this->actor(), $paymentId);
     }
 
     /** @return array<string,mixed> */
@@ -739,6 +723,7 @@ final class CustomerAccountsMultimonedaIntegrationTest extends TestCase
             new CodeIgniterCustomerAccountReadModel($this->db),
             new CodeIgniterCustomerPaymentReadModel($this->db),
             new CodeIgniterExchangeRateCatalog($this->db),
+            new \App\Infrastructure\CustomerAccounts\CodeIgniterCustomerReceiptReadModel($this->db),
         ))->execute($this->actor(), $customerId);
     }
 
@@ -828,5 +813,16 @@ final class CustomerAccountsMultimonedaIntegrationTest extends TestCase
     private function actor(?int $companyId = null, ?array $permissions = null): ActorContext
     {
         return new ActorContext(1, $companyId ?? self::COMPANY, false, true, [], $permissions ?? self::ALL_PERMISSIONS, []);
+    }
+
+    private function ledger(): \App\Application\CustomerAccounts\CustomerPaymentLedger
+    {
+        return new \App\Application\CustomerAccounts\CustomerPaymentLedger(
+            new CodeIgniterCustomerPaymentRepository($this->db),
+            new CodeIgniterExchangeRateCatalog($this->db),
+            $this->uow(),
+            $this->clock(),
+            $this->audit(),
+        );
     }
 }

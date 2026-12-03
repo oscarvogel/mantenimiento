@@ -145,6 +145,14 @@ al crear o editar un viaje y no toca la liquidación del chofer.
 
 ## 7. Checklist de integración de #536 (PR #587)
 
+> **Hecho el 02/12/2026** en `feat/536-recibos-multimoneda`, sobre `main` con #588 y #589. El
+> recibo quedó como documento y cada medio como un cobro de `cliente_cc_pagos` por medio de
+> `CustomerPaymentLedger` (núcleo extraído de los casos de uso de #588, sin permisos) y
+> `ReceiptSettlement`. Imputación en la moneda del documento, sin compensar monedas; la tabla
+> del PR quedó como pedido del borrador (`moneda`, `importe_original`). La migración pasó a
+> `2026-12-02-190000` y no toca el libro. Detalle en `docs/RECIBOS_COBRANZAS_CLIENTES.md` y
+> `docs/BITACORA_2026-12-02_RECIBOS_MULTIMONEDA_536.md`.
+
 1. Rebasar `feat/536-recibos-cobranzas` sobre la rama de #588.
 2. Resolver las colisiones de la §4, en ese orden.
 3. Reemplazar la escritura directa en el libro por los casos de uso de #588.

@@ -450,3 +450,22 @@ carga de datos para el padrón existente y su pantalla de catálogo.
 
 **Pendiente.** No se hizo en este corte porque implica una migración con carga de datos sobre
 las unidades reales, y el padrón definitivo de flota todavía no está confirmado (D7).
+
+---
+
+## 7. Recibos y cobranzas de clientes (#536)
+
+Adaptado a #588/#589 el 02/12/2026: el recibo es el documento; cada medio es un cobro de la
+capa de cobranzas de #588. Mismo contexto (Cuenta corriente de clientes).
+
+| Contrato | Archivo | Quién lo usa | Estado |
+|---|---|---|---|
+| `CustomerPaymentLedger` | `app/Application/CustomerAccounts/CustomerPaymentLedger.php` | Cobro suelto (#588) y recibo (#536); a futuro el rechazo de cheques (#537) | **Implementado.** Único camino por el que un cobro entra, se acredita, se imputa o sale del libro. Sin permisos propios: cada caso de uso autoriza con el suyo. |
+| `ReceiptSettlement` | `app/Application/CustomerAccounts/ReceiptSettlement.php` | Casos de uso del recibo | **Implementado.** Confirma (un cobro por medio), verifica/acepta medios pendientes, imputa lo disponible por moneda y anula revirtiendo cada cobro. |
+| `CustomerReceiptRepository` | `app/Application/CustomerAccounts/Port/CustomerReceiptRepository.php` | Cuenta corriente (escritura) | **Implementado.** Documento del recibo: numeración bloqueada, medios, cheques, imputaciones pedidas, adjuntos y vínculo `pago_id`. No escribe en el libro. |
+| `CustomerReceiptReadModel` | `app/Application/CustomerAccounts/Port/CustomerReceiptReadModel.php` | Cuenta corriente (lectura) | **Implementado.** Listado, detalle, formulario y recibos del cliente; importes por moneda derivados de los cobros. |
+| `CustomerReceiptPdfRenderer` | `app/Application/CustomerAccounts/Port/CustomerReceiptPdfRenderer.php` | Plataforma (PDF) | **Implementado** con FPDF. Comprobante interno, no fiscal. |
+| Tabla `cliente_cheques` | `2026-12-02-190000_CreateCustomerReceipts` | Cuenta corriente → Tesorería (#537) | **Preparada.** Identidad y estado del cheque separados del medio. Un rechazo anula el cobro del medio con `CustomerPaymentLedger::annul`. |
+| Columnas `conciliado_at`, `conciliado_por`, `cuenta_destino` | `cliente_recibo_medios` | Cuenta corriente → Tesorería (#538) | **Preparadas.** Una transferencia conciliada bloquea la anulación del recibo. |
+
+La política de acreditación por medio está en `docs/RECIBOS_COBRANZAS_CLIENTES.md` §2.

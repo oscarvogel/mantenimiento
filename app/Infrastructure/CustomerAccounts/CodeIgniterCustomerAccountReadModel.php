@@ -400,18 +400,28 @@ final class CodeIgniterCustomerAccountReadModel implements CustomerAccountReadMo
             return null;
         }
 
-        $movements = $this->database->table('cliente_cc_movimientos m')
+        // El número de recibo llega por el cobro: cada medio de un recibo es un
+        // cobro de #588 (`cliente_cc_pagos.recibo_id`).
+        $hasReceipts = $this->database->tableExists('cliente_recibos');
+        $builder = $this->database->table('cliente_cc_movimientos m')
             ->select('m.id, m.fecha, m.tipo, m.cargo_id, m.debe_ars, m.haber_ars, m.descripcion, m.created_at,'
                 . ' m.moneda, m.debe_original, m.haber_original, m.cotizacion, m.cotizacion_fecha, m.cotizacion_fuente, m.pago_id, m.imputacion_id,'
                 . ' cg.modalidad, cg.documento_tipo, cg.documento_numero, cg.importe_original, cg.moneda AS cargo_moneda, cg.cotizacion AS cargo_cotizacion, cg.cotizacion_fecha AS cargo_cotizacion_fecha, cg.cotizacion_fuente AS cargo_cotizacion_fuente,'
-                . ' cg.estado AS cargo_estado, cg.viaje_id, u.nombre AS usuario')
+                . ' cg.estado AS cargo_estado, cg.viaje_id, u.nombre AS usuario,'
+                . ($hasReceipts
+                    ? ' pg.recibo_id, rc.serie AS recibo_serie, rc.numero AS recibo_numero, rc.estado AS recibo_estado'
+                    : ' NULL AS recibo_id, NULL AS recibo_serie, NULL AS recibo_numero, NULL AS recibo_estado'))
             ->join('cliente_cc_cargos cg', 'cg.empresa_id = m.empresa_id AND cg.id = m.cargo_id', 'left')
             ->join('usuarios u', 'u.id = m.created_by', 'left')
             ->where('m.empresa_id', $companyId)
             ->where('m.cliente_id', $customerId)
             ->orderBy('m.fecha', 'ASC')
-            ->orderBy('m.id', 'ASC')
-            ->get()->getResultArray();
+            ->orderBy('m.id', 'ASC');
+        if ($hasReceipts) {
+            $builder->join('cliente_cc_pagos pg', 'pg.empresa_id = m.empresa_id AND pg.id = m.pago_id', 'left')
+                ->join('cliente_recibos rc', 'rc.empresa_id = pg.empresa_id AND rc.id = pg.recibo_id', 'left');
+        }
+        $movements = $builder->get()->getResultArray();
 
         $balance = 0.0;
         $debit = 0.0;
@@ -440,8 +450,8 @@ final class CodeIgniterCustomerAccountReadModel implements CustomerAccountReadMo
                     'CARGO' => CustomerCharge::LABELS[$row['modalidad']] ?? 'Cargo',
                     'SALDO_INICIAL' => 'Saldo inicial',
                     'ANULACION' => 'Anulación de cargo',
-                    'COBRO' => 'Cobro',
-                    'ANULACION_COBRO' => 'Anulación de cobro',
+                    'COBRO' => $row['recibo_id'] === null ? 'Cobro' : 'Cobro de recibo',
+                    'ANULACION_COBRO' => $row['recibo_id'] === null ? 'Anulación de cobro' : 'Anulación de recibo',
                     'DIFERENCIA_CAMBIO' => 'Diferencia de cambio',
                     'REVERSION_DIFERENCIA_CAMBIO' => 'Reversión de diferencia de cambio',
                     default => (string) $row['tipo'],
@@ -452,6 +462,11 @@ final class CodeIgniterCustomerAccountReadModel implements CustomerAccountReadMo
                 'cargo_anulado' => $row['cargo_estado'] === 'ANULADO',
                 'pago_id' => $row['pago_id'] === null ? null : (int) $row['pago_id'],
                 'imputacion_id' => $row['imputacion_id'] === null ? null : (int) $row['imputacion_id'],
+                'recibo_id' => $row['recibo_id'] === null ? null : (int) $row['recibo_id'],
+                'recibo_numero_visible' => $row['recibo_numero'] === null
+                    ? null
+                    : (string) $row['recibo_serie'] . '-' . str_pad((string) $row['recibo_numero'], 6, '0', STR_PAD_LEFT),
+                'recibo_estado' => $row['recibo_estado'],
                 'viaje_id' => $row['viaje_id'] === null ? null : (int) $row['viaje_id'],
                 'documento_tipo' => $row['documento_tipo'],
                 'documento_numero' => $row['documento_numero'],
