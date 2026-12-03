@@ -134,6 +134,7 @@ final class GetOperationalTripsDashboard
             $liters = (float) ($row['litros_tractor'] ?? $row['litros']);
             $summary['liters'] += $liters;
             $summary['liters_camara_fria'] += (float) ($row['litros_camara_fria'] ?? 0);
+            $summary['liters_urea'] += (float) ($row['litros_urea'] ?? 0);
             if ((float) $row['litros'] > 0.0) {
                 $summary['fuel_trips']++;
             }
@@ -175,6 +176,7 @@ final class GetOperationalTripsDashboard
             'km_coverage' => 0.0,
             'liters' => 0.0,
             'liters_camara_fria' => 0.0,
+            'liters_urea' => 0.0,
             'fuel_trips' => 0,
             'liters_per_100' => null,
             'fuel_cost_ars' => 0.0,

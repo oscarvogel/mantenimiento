@@ -34,14 +34,17 @@ final class CodeIgniterFuelPanelReader implements FuelPanelReader
         $sql = "SELECT v.id, v.numero, v.estado, v.sucursal_id, v.fecha_salida_real, v.fecha_regreso_real, "
             . 'v.km_salida, v.km_regreso, s.nombre AS sucursal, '
             . 'COALESCE(f.litros, 0) AS litros, COALESCE(f.litros_camara_fria, 0) AS litros_camara_fria, '
+            . 'COALESCE(f.litros_urea, 0) AS litros_urea, COALESCE(f.litros_total, 0) AS litros_total, '
             . 'COALESCE(f.cargas, 0) AS cargas, '
             . 'COALESCE(f.importe_ars, 0) AS importe_ars, '
             . 'COALESCE(f.cargas_sin_precio, 0) AS cargas_sin_precio, '
             . 'COALESCE(f.litros_sin_precio, 0) AS litros_sin_precio '
             . "FROM {$viajes} v "
             . "LEFT JOIN (SELECT viaje_id, "
-            . "SUM(CASE WHEN destino = '" . TripFuelDestination::CamaraFria->value . "' THEN 0 ELSE litros END) AS litros, "
+            . "SUM(CASE WHEN destino IN ('" . TripFuelDestination::CamaraFria->value . "','" . TripFuelDestination::Urea->value . "') THEN 0 ELSE litros END) AS litros, "
             . "SUM(CASE WHEN destino = '" . TripFuelDestination::CamaraFria->value . "' THEN litros ELSE 0 END) AS litros_camara_fria, "
+            . "SUM(CASE WHEN destino = '" . TripFuelDestination::Urea->value . "' THEN litros ELSE 0 END) AS litros_urea, "
+            . 'SUM(litros) AS litros_total, '
             . 'COUNT(*) AS cargas, '
             . 'SUM(importe_ars) AS importe_ars, '
             . 'SUM(CASE WHEN importe IS NULL THEN 1 ELSE 0 END) AS cargas_sin_precio, '
@@ -94,6 +97,8 @@ final class CodeIgniterFuelPanelReader implements FuelPanelReader
                 'equipo_id' => $tractors[$id]['equipo_id'] ?? null,
                 'litros' => (float) $row['litros'],
                 'litros_camara_fria' => (float) $row['litros_camara_fria'],
+                'litros_urea' => (float) $row['litros_urea'],
+                'litros_total' => (float) $row['litros_total'],
                 'cargas' => (int) $row['cargas'],
                 'importe_ars' => (float) $row['importe_ars'],
                 'cargas_sin_precio' => (int) $row['cargas_sin_precio'],
@@ -181,7 +186,7 @@ final class CodeIgniterFuelPanelReader implements FuelPanelReader
      * Cargas sin precio de cada viaje: las que el módulo deja completar.
      *
      * @param list<int> $tripIds
-     * @return array<int,list<array{id:int, litros:float, fecha:?string, estacion:?string, comprobante:?string}>>
+     * @return array<int,list<array{id:int, litros:float, destino:string, destino_label:string, fecha:?string, estacion:?string, comprobante:?string}>>
      */
     private function cargasPendientes(int $companyId, array $tripIds): array
     {
@@ -190,7 +195,7 @@ final class CodeIgniterFuelPanelReader implements FuelPanelReader
         }
 
         $rows = $this->db->table('viaje_operativo_combustible')
-            ->select('id, viaje_id, litros, fecha, estacion, comprobante')
+            ->select('id, viaje_id, litros, destino, fecha, estacion, comprobante')
             ->where('empresa_id', $companyId)
             ->where('deleted_at', null)
             ->where('importe', null)
@@ -202,9 +207,12 @@ final class CodeIgniterFuelPanelReader implements FuelPanelReader
         $pendientes = [];
         foreach ($rows as $row) {
             $tripId = (int) $row['viaje_id'];
+            $destino = (string) ($row['destino'] ?? TripFuelDestination::Tractor->value);
             $pendientes[$tripId][] = [
                 'id' => (int) $row['id'],
                 'litros' => (float) $row['litros'],
+                'destino' => $destino,
+                'destino_label' => TripFuelDestination::labelFor($destino),
                 'fecha' => $row['fecha'] === null ? null : (string) $row['fecha'],
                 'estacion' => $row['estacion'] === null ? null : (string) $row['estacion'],
                 'comprobante' => $row['comprobante'] === null ? null : (string) $row['comprobante'],

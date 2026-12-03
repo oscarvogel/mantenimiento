@@ -376,18 +376,22 @@ final class GetOperationalTrip
 
         $fuelLiters = 0.0;
         $fuelLitersCamaraFria = 0.0;
+        $fuelLitersUrea = 0.0;
         $fuelAmount = 0.0;
         $fuelWithoutPrice = 0;
         $fuelLitersWithoutPrice = 0.0;
         $odometers = [];
         foreach ($fuel as $row) {
             $liters = (float) $row['litros'];
-            // El gasoil de la cámara fría suma como costo, no como consumo del
+            // La cámara fría y la urea suman como costo, no como consumo del
             // camión: el L/100 km se calcula sólo con lo que cargó el tractor.
-            $camaraFria = ($row['destino'] ?? TripFuelDestination::Tractor->value)
-                === TripFuelDestination::CamaraFria->value;
-            if ($camaraFria) {
+            $destination = strtoupper(trim((string) ($row['destino'] ?? TripFuelDestination::Tractor->value)));
+            $isCamaraFria = $destination === TripFuelDestination::CamaraFria->value;
+            $isUrea = $destination === TripFuelDestination::Urea->value;
+            if ($isCamaraFria) {
                 $fuelLitersCamaraFria += $liters;
+            } elseif ($isUrea) {
+                $fuelLitersUrea += $liters;
             } else {
                 $fuelLiters += $liters;
             }
@@ -398,7 +402,8 @@ final class GetOperationalTrip
             } else {
                 $fuelAmount += (float) $row['importe_ars'];
             }
-            if ($row['kilometraje'] !== null) {
+            // Solo el odómetro del camión sirve para estimar los km del viaje.
+            if (! $isCamaraFria && ! $isUrea && $row['kilometraje'] !== null) {
                 $odometers[] = (int) $row['kilometraje'];
             }
         }
@@ -439,6 +444,8 @@ final class GetOperationalTrip
         $detail['totals'] = [
             'fuel_liters' => round($fuelLiters, 2),
             'fuel_liters_camara_fria' => round($fuelLitersCamaraFria, 2),
+            'fuel_liters_urea' => round($fuelLitersUrea, 2),
+            'fuel_liters_total' => round($fuelLiters + $fuelLitersCamaraFria + $fuelLitersUrea, 2),
             'fuel_amount_ars' => round($fuelAmount, 2),
             'fuel_without_price' => $fuelWithoutPrice,
             'fuel_liters_without_price' => round($fuelLitersWithoutPrice, 2),

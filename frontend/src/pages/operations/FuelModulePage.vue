@@ -25,8 +25,11 @@ const periodo = computed(() => panel.value.periodo ?? {})
 const consumo = computed(() => totales.value.consumo ?? {})
 const camaraFriaHint = computed(() => {
   const camara = Number(totales.value.litros_camara_fria ?? 0)
-  if (!camara) return ''
-  return `${litros(totales.value.litros)} al camión · ${litros(camara)} a la cámara fría`
+  const urea = Number(totales.value.litros_urea ?? 0)
+  const parts = []
+  if (camara) parts.push(`${litros(totales.value.litros)} al camión · ${litros(camara)} a la cámara fría`)
+  if (urea) parts.push(`${litros(urea)} de urea`)
+  return parts.join(' · ')
 })
 
 const number = new Intl.NumberFormat('es-AR', { maximumFractionDigits: 0 })
@@ -315,6 +318,7 @@ const hayFiltros = computed(() => Boolean(filtros.value.desde || filtros.value.h
               <td class="whitespace-nowrap px-4 py-3 text-right tabular-nums text-ink">
                 {{ litros(viaje.litros) }}
                 <span v-if="Number(viaje.litros_camara_fria ?? 0) > 0" class="mt-1 block text-xs font-normal text-ink-muted">+ {{ litros(viaje.litros_camara_fria) }} cámara fría</span>
+                <span v-if="Number(viaje.litros_urea ?? 0) > 0" class="mt-1 block text-xs font-normal text-ink-muted">+ {{ litros(viaje.litros_urea) }} urea</span>
               </td>
               <td class="whitespace-nowrap px-4 py-3 text-right tabular-nums text-ink">{{ pesos(viaje.importe_ars) }}</td>
               <td class="whitespace-nowrap px-4 py-3 text-right tabular-nums text-ink-muted">{{ vacio(viaje.km) ? SIN_DATOS : entero(viaje.km, ' km') }}</td>
@@ -427,8 +431,9 @@ const hayFiltros = computed(() => Boolean(filtros.value.desde || filtros.value.h
               <select v-model="cargarForm.destino" name="destino" :class="fieldClass">
                 <option value="TRACTOR">Camión</option>
                 <option value="CAMARA_FRIA">Cámara fría (equipo de frío)</option>
+                <option value="UREA">Urea (AdBlue)</option>
               </select>
-              <span class="mt-1.5 block text-xs text-ink-muted">El gasoil de la cámara fría suma al costo y no al consumo del camión.</span>
+              <span class="mt-1.5 block text-xs text-ink-muted">La cámara fría y la urea suman al costo y no al consumo del camión.</span>
             </label>
             <label class="block">
               <span class="mb-1.5 block text-sm font-semibold text-ink">Importe (opcional)</span>
@@ -492,7 +497,7 @@ const hayFiltros = computed(() => Boolean(filtros.value.desde || filtros.value.h
           <ul class="divide-y divide-border-subtle">
             <li v-for="carga in preciosViaje.cargas_pendientes" :key="carga.id" class="grid gap-3 py-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)] lg:items-center">
               <div class="min-w-0">
-                <p class="font-semibold text-ink">{{ decimal.format(Number(carga.litros)) }} L</p>
+                <p class="font-semibold text-ink">{{ decimal.format(Number(carga.litros)) }} L <span class="ml-1 rounded-full bg-surface-muted px-2 py-0.5 text-xs font-semibold text-ink-muted">{{ carga.destino_label || 'Camión' }}</span></p>
                 <p class="text-xs text-ink-muted">{{ fecha(carga.fecha) }}<template v-if="carga.estacion"> · {{ carga.estacion }}</template><template v-if="carga.comprobante"> · {{ carga.comprobante }}</template></p>
               </div>
               <div class="grid grid-cols-2 gap-2 sm:grid-cols-4">

@@ -36,15 +36,14 @@ final readonly class CodeIgniterViajesDeclaradosReader implements ViajesDeclarad
         }
 
         $combustible = $this->db->prefixTable('viaje_operativo_combustible');
-        $camaraFria = TripFuelDestination::CamaraFria->value;
         $builder = $this->db->table('viajes_operativos v')
             ->select('v.id, v.numero, v.estado, v.sucursal_id, v.fecha_salida_real, v.fecha_regreso_real, v.km_salida, v.km_regreso, COALESCE(f.litros, 0) AS litros, COALESCE(f.cargas, 0) AS cargas')
             ->join(
-                // La conciliación es contra el tanque del camión: el gasoil de
-                // la cámara fría no se declara ahí y no debe inflar la diferencia.
+                // La conciliación es contra el tanque del camión: la cámara fría
+                // y la urea no se declaran ahí y no deben inflar la diferencia.
                 "(SELECT viaje_id, "
-                . "SUM(CASE WHEN destino = '{$camaraFria}' THEN 0 ELSE litros END) AS litros, "
-                . "SUM(CASE WHEN destino = '{$camaraFria}' THEN 0 ELSE 1 END) AS cargas "
+                . "SUM(CASE WHEN destino = '" . TripFuelDestination::Tractor->value . "' THEN litros ELSE 0 END) AS litros, "
+                . "SUM(CASE WHEN destino = '" . TripFuelDestination::Tractor->value . "' THEN 1 ELSE 0 END) AS cargas "
                 . "FROM {$combustible} WHERE deleted_at IS NULL AND empresa_id = " . (int) $empresaId . ' GROUP BY viaje_id) f',
                 'f.viaje_id = v.id',
                 'left',

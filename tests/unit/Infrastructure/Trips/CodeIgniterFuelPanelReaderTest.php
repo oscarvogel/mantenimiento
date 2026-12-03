@@ -75,6 +75,8 @@ final class CodeIgniterFuelPanelReaderTest extends TestCase
             ['id' => 4, 'viaje_id' => 2, 'empresa_id' => 4, 'sucursal_id' => 20, 'tramo_id' => null, 'fecha' => '2026-11-11 10:00:00', 'litros' => 300, 'destino' => 'TRACTOR', 'importe' => 600000, 'moneda' => 'ARS', 'cotizacion' => 1, 'importe_ars' => 600000, 'deleted_at' => null],
             // Gasoil de la cámara fría: suma al costo, no al consumo del camión.
             ['id' => 5, 'viaje_id' => 1, 'empresa_id' => 4, 'sucursal_id' => 10, 'tramo_id' => null, 'fecha' => '2026-11-02 11:00:00', 'litros' => 80, 'destino' => 'CAMARA_FRIA', 'importe' => 200000, 'moneda' => 'ARS', 'cotizacion' => 1, 'importe_ars' => 200000, 'deleted_at' => null],
+            // Urea: también suma al costo, no al consumo del camión.
+            ['id' => 6, 'viaje_id' => 1, 'empresa_id' => 4, 'sucursal_id' => 10, 'tramo_id' => null, 'fecha' => '2026-11-02 12:00:00', 'litros' => 20, 'destino' => 'UREA', 'importe' => 30000, 'moneda' => 'ARS', 'cotizacion' => 1, 'importe_ars' => 30000, 'deleted_at' => null],
         ]);
 
         $this->reader = new CodeIgniterFuelPanelReader($this->db);
@@ -89,11 +91,13 @@ final class CodeIgniterFuelPanelReaderTest extends TestCase
         }
 
         self::assertArrayHasKey(21, $porNumero);
-        // `litros` es lo cargado al camión: la cámara fría va aparte.
+        // `litros` es lo cargado al camión: cámara fría y urea van aparte.
         self::assertSame(705.0, $porNumero[21]['litros']);
         self::assertSame(80.0, $porNumero[21]['litros_camara_fria']);
-        self::assertSame(3, $porNumero[21]['cargas']);
-        self::assertSame(1396442.0, $porNumero[21]['importe_ars']);
+        self::assertSame(20.0, $porNumero[21]['litros_urea']);
+        self::assertSame(805.0, $porNumero[21]['litros_total']);
+        self::assertSame(4, $porNumero[21]['cargas']);
+        self::assertSame(1426442.0, $porNumero[21]['importe_ars']);
         self::assertSame(1, $porNumero[21]['cargas_sin_precio']);
         self::assertSame(193.0, $porNumero[21]['litros_sin_precio']);
         self::assertSame('ONN137', $porNumero[21]['patente']);

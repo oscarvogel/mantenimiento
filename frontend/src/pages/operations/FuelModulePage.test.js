@@ -26,6 +26,7 @@ const panel = (overrides = {}) => ({
     cargas: 10,
     litros: 3312,
     litros_camara_fria: 0,
+    litros_urea: 0,
     litros_total: 3312,
     importe_ars: 4010061,
     cargas_sin_precio: 5,
@@ -43,6 +44,7 @@ const panel = (overrides = {}) => ({
       fecha_regreso: '2026-11-17',
       litros: 2812,
       litros_camara_fria: 0,
+      litros_urea: 0,
       cargas: 8,
       importe_ars: 3110061,
       km: 7127,
@@ -65,6 +67,8 @@ const panel = (overrides = {}) => ({
       fecha_salida: '2026-11-20',
       fecha_regreso: null,
       litros: 500,
+      litros_camara_fria: 0,
+      litros_urea: 0,
       cargas: 2,
       importe_ars: 900000,
       km: null,
@@ -87,6 +91,8 @@ const panel = (overrides = {}) => ({
       fecha_salida: '2026-11-21',
       fecha_regreso: null,
       litros: 0,
+      litros_camara_fria: 0,
+      litros_urea: 0,
       cargas: 0,
       importe_ars: 0,
       km: null,
@@ -170,6 +176,7 @@ describe('FuelModulePage', () => {
     expect(form.attributes('action')).toBe('/viajes/combustible/2/carga')
     expect(form.find('input[name="litros"]').exists()).toBe(true)
     expect(form.find('input[name="importe"]').exists()).toBe(true)
+    expect(form.find('select[name="destino"]').text()).toContain('Urea')
     expect(form.find('select[name="destino"]').element.value).toBe('TRACTOR')
     expect(form.find('select[name="destino"]').text()).toContain('Cámara fría')
   })

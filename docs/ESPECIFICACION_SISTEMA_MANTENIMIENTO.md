@@ -655,7 +655,7 @@ Nunca se recalcula un viaje importado ni se le agrega un tramo operativo.
 | `viaje_operativo_asignaciones` | Tractor, acoplado y choferes asignados, con su vigencia. | id, viaje_id, empresa_id, sucursal_id, rol, equipo_id, empleado_id, desde, hasta, motivo, created_at, porcentaje_liquidacion |
 | `viaje_operativo_paradas` | Recorrido ordenado: carga, descarga e hitos. | id, viaje_id, empresa_id, sucursal_id, orden, tipo, cliente_id, domicilio_id, ubicacion, fecha_estimada, fecha_real, descripcion_carga, cantidad, unidad_carga_id, observaciones |
 | `viaje_operativo_tramos` | Tramo comercial, con los dos fletes. | id, viaje_id, empresa_id, sucursal_id, orden, cliente_id, origen, destino, km, moneda, cotizacion, flete_facturacion, flete_facturacion_ars, moneda_liquidacion, cotizacion_liquidacion, flete_liquidacion, flete_liquidacion_ars, fecha_inicio, fecha_fin, observaciones |
-| `viaje_operativo_combustible` | Carga de combustible del viaje, imputable a un tramo. | id, viaje_id, tramo_id, empresa_id, sucursal_id, fecha, litros, importe, moneda, cotizacion, importe_ars, kilometraje, estacion, comprobante, observaciones |
+| `viaje_operativo_combustible` | Carga de combustible del viaje, imputable a un tramo. | id, viaje_id, tramo_id, empresa_id, sucursal_id, fecha, litros, destino, importe, moneda, cotizacion, importe_ars, kilometraje, estacion, comprobante, observaciones |
 | `viaje_operativo_gastos` | Gasto del viaje, imputable a un tramo, con su pagador. | id, viaje_id, tramo_id, empresa_id, sucursal_id, categoria_id, fecha, importe, moneda, cotizacion, importe_ars, medio_pago_id, pagado_de_caja, pagado_por, comprobante, observaciones |
 | `viaje_operativo_caja_movimientos` | Caja del chofer: anticipo, adelanto de sueldo (tipo `RETIRO`) y devolución. | id, viaje_id, empresa_id, sucursal_id, tipo, fecha, importe, moneda, cotizacion, importe_ars, observaciones |
 | `viaje_operativo_otros_haberes` | Otros haberes del viaje, con su empleado. | id, viaje_id, empresa_id, sucursal_id, empleado_id, fecha, concepto, importe, moneda, cotizacion, importe_ars, observaciones |
@@ -677,6 +677,10 @@ liquidar, facturar y medir el margen.
 
 **El combustible y el gasto pueden imputarse a un tramo.** Si se imputan, suman al margen de ese tramo. Si no,
 suman al margen del viaje y se muestran aparte como **costos sin asignar**: no se prorratean solos.
+
+**Cada carga de combustible declara su destino.** `TRACTOR` es el gasoil del camión y es el único que entra al
+consumo L/100 km. `CAMARA_FRIA` es el gasoil del equipo de frío y `UREA` es AdBlue: los dos suman al costo y al
+margen, pero no al consumo de tracción. La conciliación con el sensor del tanque solo compara cargas `TRACTOR`.
 
 **La caja no es costo del viaje.** Los adelantos, retiros y devoluciones son movimientos entre la empresa y el
 chofer: afectan la liquidación, no el margen operativo.

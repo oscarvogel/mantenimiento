@@ -44,12 +44,20 @@ final class TripCostsTest extends TestCase
             null,
             destination: TripFuelDestination::CamaraFria,
         );
+        $urea = new TripFuelLoad(
+            new DateTimeImmutable('2026-11-15 11:00:00'),
+            20.0,
+            null,
+            destination: TripFuelDestination::Urea,
+        );
 
         self::assertSame(TripFuelDestination::Tractor, $truck->destination());
         self::assertTrue($truck->countsForTruckConsumption());
         self::assertSame('Camión', $truck->destination()->label());
         self::assertFalse($chamber->countsForTruckConsumption());
         self::assertSame('Cámara fría', $chamber->destination()->label());
+        self::assertFalse($urea->countsForTruckConsumption());
+        self::assertSame('Urea', $urea->destination()->label());
     }
 
     public function testFuelDestinationReadsTheFormAndRejectsUnknownValues(): void
@@ -57,6 +65,7 @@ final class TripCostsTest extends TestCase
         self::assertSame(TripFuelDestination::Tractor, TripFuelDestination::fromInput(''));
         self::assertSame(TripFuelDestination::Tractor, TripFuelDestination::fromInput(null));
         self::assertSame(TripFuelDestination::CamaraFria, TripFuelDestination::fromInput(' camara_fria '));
+        self::assertSame(TripFuelDestination::Urea, TripFuelDestination::fromInput(' urea '));
 
         $this->expectException(DomainException::class);
         $this->expectExceptionMessage('Camión');

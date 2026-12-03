@@ -6,6 +6,7 @@ namespace App\Infrastructure\Trips;
 
 use App\Application\Trips\Port\PendingFuelPriceRepository;
 use App\Domain\Trips\Trip;
+use App\Domain\Trips\TripFuelDestination;
 use App\Domain\Trips\TripMoney;
 use CodeIgniter\Database\BaseConnection;
 use RuntimeException;
@@ -23,7 +24,7 @@ final class CodeIgniterPendingFuelPriceRepository implements PendingFuelPriceRep
         }
 
         $builder = $this->db->table('viaje_operativo_combustible f')
-            ->select('f.id, f.viaje_id, f.fecha, f.litros, f.kilometraje, f.estacion, f.comprobante, f.observaciones, v.numero, v.estado, s.nombre AS sucursal')
+            ->select('f.id, f.viaje_id, f.fecha, f.litros, f.destino, f.kilometraje, f.estacion, f.comprobante, f.observaciones, v.numero, v.estado, s.nombre AS sucursal')
             ->join('viajes_operativos v', 'v.id = f.viaje_id AND v.empresa_id = f.empresa_id')
             ->join('sucursales s', 's.id = v.sucursal_id', 'left')
             ->where('f.empresa_id', $companyId)
@@ -53,6 +54,8 @@ final class CodeIgniterPendingFuelPriceRepository implements PendingFuelPriceRep
             'sucursal' => $row['sucursal'] === null ? null : (string) $row['sucursal'],
             'fecha' => (string) $row['fecha'],
             'litros' => (float) $row['litros'],
+            'destino' => (string) ($row['destino'] ?? TripFuelDestination::Tractor->value),
+            'destino_label' => TripFuelDestination::labelFor($row['destino'] ?? null),
             'kilometraje' => $row['kilometraje'] === null ? null : (int) $row['kilometraje'],
             'estacion' => $row['estacion'],
             'comprobante' => $row['comprobante'],

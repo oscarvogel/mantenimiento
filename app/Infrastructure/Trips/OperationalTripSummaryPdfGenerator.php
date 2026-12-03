@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Infrastructure\Trips;
 
 use App\Application\Trips\Port\OperationalTripSummaryPdfRenderer;
+use App\Domain\Trips\TripFuelDestination;
 use FPDF;
 
 final class OperationalTripSummaryPdfGenerator implements OperationalTripSummaryPdfRenderer
@@ -92,11 +93,19 @@ final class OperationalTripSummaryPdfGenerator implements OperationalTripSummary
             default => 'Sin km recorridos: faltan el odómetro de regreso o al menos dos cargas de combustible con odómetro.',
         };
         $camaraFria = (float) ($totals['fuel_liters_camara_fria'] ?? 0);
-        $notaCamara = $camaraFria > 0
-            ? ' El gasoil de cámara fría (' . $this->unit($camaraFria, 'L', 2) . ') suma al costo y no al consumo del camión.'
-            : '';
+        $urea = (float) ($totals['fuel_liters_urea'] ?? 0);
+        $fueraDelConsumo = [];
+        if ($camaraFria > 0) {
+            $fueraDelConsumo[] = 'cámara fría ' . $this->unit($camaraFria, 'L', 2);
+        }
+        if ($urea > 0) {
+            $fueraDelConsumo[] = 'urea ' . $this->unit($urea, 'L', 2);
+        }
+        $notaNoConsumo = $fueraDelConsumo === []
+            ? ''
+            : ' No entran al consumo del camión: ' . implode(' y ', $fueraDelConsumo) . '.';
         $pdf->SetFont('Arial', 'I', 7.5);
-        $pdf->MultiCell(0, 4, $this->pdfText($note . ' Consumo = litros cargados al camión / km recorridos.' . $notaCamara), 0, 'L');
+        $pdf->MultiCell(0, 4, $this->pdfText($note . ' Consumo = litros cargados al camión / km recorridos.' . $notaNoConsumo), 0, 'L');
         $pdf->SetFont('Arial', '', 8);
         $pdf->Ln(3);
     }
@@ -216,24 +225,45 @@ final class OperationalTripSummaryPdfGenerator implements OperationalTripSummary
     private function fuel(FPDF $pdf, array $rows): void
     {
         $this->section($pdf, 'Cargas de combustible');
-        $widths = [27, 20, 25, 70, 48];
-        $this->tableHeader($pdf, $widths, ['Fecha', 'Litros', 'Odómetro', 'Estación / comprobante', 'Importe ARS']);
+        $widths = [20, 22, 18, 25, 63, 42];
+        $this->tableHeader($pdf, $widths, ['Fecha', 'Destino', 'Litros', 'Odómetro', 'Estación / comprobante', 'Importe ARS']);
         if ($rows === []) {
             $this->emptyRow($pdf, 'No hay cargas de combustible.');
             return;
         }
+        $litersByDestination = [
+            TripFuelDestination::Tractor->value => 0.0,
+            TripFuelDestination::CamaraFria->value => 0.0,
+            TripFuelDestination::Urea->value => 0.0,
+        ];
         foreach ($rows as $row) {
             $station = trim((string) ($row['estacion'] ?? ''));
             if (trim((string) ($row['comprobante'] ?? '')) !== '') {
                 $station .= ' · ' . $row['comprobante'];
             }
+            $destination = (string) ($row['destino'] ?? TripFuelDestination::Tractor->value);
+            $key = array_key_exists($destination, $litersByDestination)
+                ? $destination
+                : TripFuelDestination::Tractor->value;
+            $litersByDestination[$key] += (float) ($row['litros'] ?? 0);
             $this->tableRow($pdf, $widths, [
-                $this->date($row['fecha'] ?? null), $this->number($row['litros'] ?? 0),
-                $this->numberOrNoData($row['kilometraje'] ?? null), $station ?: 'Sin dato',
+                $this->date($row['fecha'] ?? null),
+                $this->fuelDestinationLabel($destination),
+                $this->number($row['litros'] ?? 0),
+                $this->numberOrNoData($row['kilometraje'] ?? null),
+                $station ?: 'Sin dato',
                 ($row['importe_ars'] ?? null) === null ? 'Sin precio' : $this->money($row['importe_ars']),
-            ], ['L', 'R', 'R', 'L', 'R']);
+            ], ['L', 'L', 'R', 'R', 'L', 'R']);
         }
+        $this->textLine($pdf, 'Litros por destino — Camión: ' . $this->number($litersByDestination[TripFuelDestination::Tractor->value])
+            . ' L · Cámara fría: ' . $this->number($litersByDestination[TripFuelDestination::CamaraFria->value])
+            . ' L · Urea: ' . $this->number($litersByDestination[TripFuelDestination::Urea->value]) . ' L');
         $pdf->Ln(3);
+    }
+
+    private function fuelDestinationLabel(?string $destination): string
+    {
+        return TripFuelDestination::labelFor($destination);
     }
 
     /** @param list<array<string,mixed>> $rows */
