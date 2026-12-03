@@ -6,6 +6,8 @@ import { fieldClass, primaryButton, secondaryButton } from '../../ui/buttons.js'
 import TripsMonthlyChart from './charts/TripsMonthlyChart.vue'
 import TripsCostComposition from './charts/TripsCostComposition.vue'
 import TripsMarginRanking from './charts/TripsMarginRanking.vue'
+import TripsUnitEconomicsChart from './charts/TripsUnitEconomicsChart.vue'
+import TripsRevenueToMargin from './charts/TripsRevenueToMargin.vue'
 
 const props = defineProps({ data: { type: Object, required: true } })
 
@@ -51,10 +53,18 @@ const costComposition = computed(() => {
   return [
     { key: 'fuel', label: 'Combustible', value: s.fuel, color: 'rgb(var(--primary))' },
     { key: 'expenses', label: 'Gastos', value: s.expenses, color: 'rgb(var(--accent))' },
-    { key: 'commission', label: 'Comisión del chofer', value: s.commission, color: 'rgb(var(--success))' },
+    { key: 'commission', label: 'Comisión del chofer', value: s.commission, color: 'rgb(var(--brand-400))' },
     { key: 'other', label: 'Otros haberes', value: s.other_earnings, color: 'rgb(var(--ink-subtle))' },
   ]
 })
+const revenueToMargin = computed(() => ({
+  revenue: summary.value.revenue,
+  fuel: summary.value.fuel,
+  expenses: summary.value.expenses,
+  commission: summary.value.commission,
+  otherEarnings: summary.value.other_earnings,
+  margin: summary.value.margin,
+}))
 const equipmentMargin = computed(() => (props.data.equipment ?? []).map((row) => ({
   key: row.key,
   label: row.label,
@@ -204,8 +214,13 @@ const pageUrl = (page) => {
       </article>
     </section>
 
-    <section v-if="hasTrips" class="mt-6 grid gap-4 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+    <section v-if="hasTrips" class="mt-6 grid gap-4 lg:grid-cols-2">
       <TripsMonthlyChart :rows="monthly" :month-label="monthLabel" />
+      <TripsUnitEconomicsChart :rows="monthly" :month-label="monthLabel" />
+    </section>
+
+    <section v-if="hasTrips" class="mt-4 grid gap-4 lg:grid-cols-2">
+      <TripsRevenueToMargin v-bind="revenueToMargin" />
       <TripsCostComposition :items="costComposition" />
     </section>
 

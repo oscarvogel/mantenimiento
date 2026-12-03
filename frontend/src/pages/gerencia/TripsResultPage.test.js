@@ -42,7 +42,7 @@ const data = (overrides = {}) => ({
     without_result: 1,
     with_warnings: 1,
   },
-  monthly: [{ key: '2026-12', label: '2026-12', trips: 2, trips_with_result: 1, revenue: 1000, operating_cost: 250, margin: 750, margin_pct: 75 }],
+  monthly: [{ key: '2026-12', label: '2026-12', trips: 2, trips_with_result: 1, revenue: 1000, operating_cost: 250, margin: 750, margin_pct: 75, revenue_per_km: 2, cost_per_km: 0.5, margin_per_km: 1.5 }],
   branches: [{ key: '10', label: 'Central', trips: 2, trips_with_result: 1, revenue: 1000, margin: 750, margin_pct: 75 }],
   equipment: [{ key: 'AA111AA', label: 'AA111AA', trips: 2, trips_with_result: 1, revenue: 1000, margin: 750, margin_pct: 75 }],
   drivers: [{ key: 'Juan Pérez', label: 'Juan Pérez', trips: 2, trips_with_result: 1, revenue: 1000, margin: 750, margin_pct: 75 }],
@@ -89,6 +89,8 @@ describe('TripsResultPage', () => {
     expect(wrapper.text()).toContain('#8')
     expect(wrapper.text()).toContain('Evolución mensual')
     expect(wrapper.text()).toContain('Composición del costo')
+    expect(wrapper.text()).toContain('Facturación y costo por km')
+    expect(wrapper.text()).toContain('De la facturación al margen')
     expect(wrapper.text()).toContain('Margen por equipo')
     expect(wrapper.text()).toContain('Margen por chofer')
   })
