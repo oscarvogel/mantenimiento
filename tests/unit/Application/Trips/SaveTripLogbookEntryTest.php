@@ -247,6 +247,7 @@ final class LogbookCostRepositoryFake implements TripCostRepository
     public function logbookEntryIdForEarning(int $tripId, int $companyId, int $movementId): ?int { return null; }
     public function findCashMovement(int $tripId, int $companyId, int $movementId): ?array { return null; }
     public function findFuelLoad(int $tripId, int $companyId, int $movementId): ?array { return null; }
+    public function fuelLoadsForDuplicateCheck(int $tripId, int $companyId): array { return []; }
     public function findExpense(int $tripId, int $companyId, int $movementId): ?array { return null; }
     public function findOtherEarning(int $tripId, int $companyId, int $movementId): ?array { return null; }
     public function suspiciousHistoricalMovements(int $companyId): array { return []; }

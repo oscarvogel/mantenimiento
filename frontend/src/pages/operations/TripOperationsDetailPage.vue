@@ -2,7 +2,7 @@
 import * as uiLabels from '../../ui/labels.js'
 import * as format from '../../ui/format.js'
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
-import { ArrowDownTrayIcon, BanknotesIcon, BeakerIcon, BookOpenIcon, ChartBarIcon, CheckCircleIcon, CurrencyDollarIcon, PencilSquareIcon, ReceiptPercentIcon, XCircleIcon } from '@heroicons/vue/24/outline'
+import { ArrowDownTrayIcon, ArrowUpTrayIcon, BanknotesIcon, BeakerIcon, BookOpenIcon, ChartBarIcon, CheckCircleIcon, CurrencyDollarIcon, PencilSquareIcon, ReceiptPercentIcon, XCircleIcon } from '@heroicons/vue/24/outline'
 import PageHeading from './components/PageHeading.vue'
 import PanelCard from './components/PanelCard.vue'
 import AutocompleteSelect from './components/AutocompleteSelect.vue'
@@ -31,6 +31,26 @@ const trip = computed(() => props.data.trip ?? {})
 const assignments = computed(() => props.data.assignments ?? [])
 const stops = computed(() => props.data.stops ?? [])
 const fuel = computed(() => props.data.fuel ?? [])
+// La vista previa de importación llega en un render posterior al POST del
+// archivo: la pantalla sigue siendo el viaje, con una sección de revisión.
+const fuelImport = computed(() => props.data.fuelImport ?? null)
+const fuelImportRows = computed(() => fuelImport.value?.rows ?? [])
+const fuelImportSummary = computed(() => fuelImport.value?.summary ?? {})
+const fuelImportStatusTone = {
+  IMPORTABLE: 'bg-success-subtle text-success-strong',
+  DUPLICATE: 'bg-warning-subtle text-warning-strong',
+  EXCLUDED: 'bg-surface-muted text-ink-muted',
+  INVALID: 'bg-danger-subtle text-danger-strong',
+}
+const fuelImportStatusLabel = {
+  IMPORTABLE: 'Importar',
+  DUPLICATE: 'Ya cargada',
+  EXCLUDED: 'No entra',
+  INVALID: 'Revisar',
+}
+const fuelImportDialog = ref(null)
+const openFuelImport = () => fuelImportDialog.value?.showModal()
+const tripPlate = computed(() => assignments.value.find((assignment) => assignment.rol === 'TRACTOR')?.patente ?? '')
 const expenses = computed(() => props.data.expenses ?? [])
 const cashMovements = computed(() => props.data.cashMovements ?? [])
 const otherEarnings = computed(() => props.data.otherEarnings ?? [])
@@ -1032,10 +1052,82 @@ const facts = computed(() => {
       </template>
     </PageHeading>
 
-    <section v-if="canRegisterCosts" aria-label="Cargar movimientos del viaje" class="mb-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
+    <section v-if="fuelImport" data-testid="fuel-import-preview" class="mb-5 rounded-card bg-surface-raised p-4 shadow-card sm:p-5">
+      <div class="flex flex-wrap items-start justify-between gap-3">
+        <div class="min-w-0">
+          <h2 class="text-lg font-bold text-ink">Revisar consumos importados</h2>
+          <p class="mt-1 text-sm text-ink-muted">
+            Reporte del camión <strong class="text-ink">{{ fuelImport.plate }}</strong> para el viaje del
+            {{ fuelImport.range?.from_label }} al {{ fuelImport.range?.to_label }}.
+            Se importan sólo las cargas de ese camión y esas fechas, con el total YER. El odómetro del reporte no se usa.
+          </p>
+        </div>
+        <span class="rounded-full bg-primary-subtle px-3 py-1 text-xs font-bold text-primary">Vista previa</span>
+      </div>
+
+      <p class="mt-3 rounded-lg bg-surface-subtle px-3 py-2 text-sm text-ink-muted" data-testid="fuel-import-summary">
+        <strong class="text-ink">{{ fuelImportSummary.importable ?? 0 }}</strong> para importar<template v-if="Number(fuelImportSummary.importable ?? 0) > 0"> ({{ liters(fuelImportSummary.liters) }} · {{ money(fuelImportSummary.amount) }})</template> ·
+        {{ fuelImportSummary.duplicate ?? 0 }} ya cargadas ·
+        {{ fuelImportSummary.excluded ?? 0 }} fuera del viaje ·
+        {{ fuelImportSummary.invalid ?? 0 }} con errores
+      </p>
+
+      <div v-if="fuelImportRows.length" class="mt-4 overflow-x-auto">
+        <table class="ui-table w-full min-w-[58rem] text-left text-sm">
+          <thead class="text-xs font-semibold text-ink-subtle">
+            <tr>
+              <th class="px-3 py-2">Fecha</th>
+              <th class="px-3 py-2">Estación</th>
+              <th class="px-3 py-2">Producto</th>
+              <th class="px-3 py-2">Destino</th>
+              <th class="px-3 py-2 text-right">Litros</th>
+              <th class="px-3 py-2 text-right">Importe YER</th>
+              <th class="px-3 py-2">Comprobante</th>
+              <th class="px-3 py-2">Estado</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-border-subtle">
+            <tr v-for="row in fuelImportRows" :key="row.linea" :class="row.importable ? '' : 'opacity-70'" :data-testid="`fuel-import-row-${row.linea}`">
+              <td class="whitespace-nowrap px-3 py-2 text-ink-muted">{{ row.fecha || '—' }}</td>
+              <td class="px-3 py-2 text-ink-muted">{{ row.estacion || '—' }}</td>
+              <td class="px-3 py-2 text-ink-muted">{{ row.producto || '—' }}</td>
+              <td class="px-3 py-2 text-ink-muted">{{ row.destino_label || '—' }}</td>
+              <td class="px-3 py-2 text-right text-ink">{{ number(row.litros) }}</td>
+              <td class="px-3 py-2 text-right font-semibold text-ink">{{ money(row.importe, row.moneda) }}</td>
+              <td class="px-3 py-2 text-ink-muted">{{ row.comprobante || '—' }}</td>
+              <td class="px-3 py-2">
+                <span class="rounded-full px-2 py-0.5 text-xs font-semibold" :class="fuelImportStatusTone[row.estado] ?? 'bg-surface-muted text-ink-muted'">{{ fuelImportStatusLabel[row.estado] ?? row.estado_label }}</span>
+                <p v-if="!row.importable && row.motivo" class="mt-1 max-w-[18rem] text-xs text-ink-muted">{{ row.motivo }}</p>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="mt-4 flex flex-col-reverse gap-2 border-t border-border-subtle pt-4 sm:flex-row sm:justify-end">
+        <form method="post" :action="data.links?.fuelImportDiscard">
+          <input type="hidden" :name="csrf.name" :value="csrf.hash" />
+          <input type="hidden" name="token" :value="fuelImport.token" />
+          <button type="submit" :class="secondaryButton">Cancelar importación</button>
+        </form>
+        <form method="post" :action="data.links?.fuelImportConfirm">
+          <input type="hidden" :name="csrf.name" :value="csrf.hash" />
+          <input type="hidden" name="token" :value="fuelImport.token" />
+          <button type="submit" :class="[primaryButton, Number(fuelImportSummary.importable ?? 0) === 0 ? 'cursor-not-allowed opacity-50' : '']" :disabled="Number(fuelImportSummary.importable ?? 0) === 0" data-testid="fuel-import-confirm">
+            Importar {{ fuelImportSummary.importable ?? 0 }} {{ Number(fuelImportSummary.importable ?? 0) === 1 ? 'carga' : 'cargas' }}
+          </button>
+        </form>
+      </div>
+    </section>
+
+    <section v-if="canRegisterCosts" aria-label="Cargar movimientos del viaje" class="mb-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
       <button type="button" aria-haspopup="dialog" @click="openEntryModal('fuel')" class="group flex min-h-16 items-center gap-3 rounded-card bg-surface-raised px-4 py-3 text-left shadow-card transition hover:border-primary hover:bg-primary-subtle focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
         <span class="grid size-10 shrink-0 place-items-center rounded-lg bg-primary-subtle text-primary"><BeakerIcon class="size-5" aria-hidden="true" /></span>
         <span><span class="block text-sm font-bold text-ink">Cargar combustible</span><span class="mt-0.5 block text-xs text-ink-muted">Registrar una carga</span></span>
+      </button>
+      <button v-if="data.canImportFuel && data.links?.fuelImport" type="button" aria-haspopup="dialog" data-testid="fuel-import-button" class="group flex min-h-16 items-center gap-3 rounded-card bg-surface-raised px-4 py-3 text-left shadow-card transition hover:border-primary hover:bg-primary-subtle focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary" @click="openFuelImport">
+        <span class="grid size-10 shrink-0 place-items-center rounded-lg bg-primary-subtle text-primary"><ArrowUpTrayIcon class="size-5" aria-hidden="true" /></span>
+        <span><span class="block text-sm font-bold text-ink">Importar consumos</span><span class="mt-0.5 block text-xs text-ink-muted">Reporte de la tarjeta</span></span>
       </button>
       <button type="button" aria-haspopup="dialog" @click="openEntryModal('expense')" class="group flex min-h-16 items-center gap-3 rounded-card bg-surface-raised px-4 py-3 text-left shadow-card transition hover:border-primary hover:bg-primary-subtle focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
         <span class="grid size-10 shrink-0 place-items-center rounded-lg bg-primary-subtle text-primary"><ReceiptPercentIcon class="size-5" aria-hidden="true" /></span>
@@ -1761,6 +1853,32 @@ const facts = computed(() => {
           <div class="mt-5 flex justify-end gap-2 border-t border-border-subtle pt-4"><button type="button" @click="entryDialog?.close()" :class="secondaryButton">Volver</button><button type="submit" :class="primaryButton">{{ editingEntry ? 'Guardar cambios' : 'Guardar movimiento' }}</button></div>
         </form>
       </div>
+    </dialog>
+
+    <dialog v-if="data.canImportFuel" ref="fuelImportDialog" aria-labelledby="fuel-import-title" @click.self="fuelImportDialog?.close()" class="w-[min(92vw,36rem)] rounded-card p-0 backdrop:bg-black/40">
+      <form method="post" :action="data.links?.fuelImport" enctype="multipart/form-data" class="p-5 sm:p-6">
+        <div class="flex items-start justify-between gap-3">
+          <div>
+            <h2 id="fuel-import-title" class="text-lg font-bold text-ink">Importar consumos de gasoil</h2>
+            <p class="mt-1 text-sm text-ink-muted">
+              Subí el <strong>ReporteConsumos</strong> (XLSX) de la tarjeta. Se van a cargar sólo las filas del camión
+              <strong class="text-ink">{{ tripPlate || 'del viaje' }}</strong> dentro de las fechas del viaje, usando el total YER.
+              El odómetro del reporte no se importa.
+            </p>
+          </div>
+          <button type="button" aria-label="Cerrar" @click="fuelImportDialog?.close()" class="grid size-9 shrink-0 place-items-center rounded-full text-ink-muted hover:bg-surface-muted">×</button>
+        </div>
+        <input type="hidden" :name="csrf.name" :value="csrf.hash" />
+        <label class="mt-5 block">
+          <span class="mb-1 block text-xs font-semibold text-ink-muted">Archivo del reporte</span>
+          <input type="file" name="archivo" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" required :class="fieldClass" data-testid="fuel-import-file" />
+        </label>
+        <p class="mt-2 text-xs text-ink-muted">Después de subirlo vas a ver qué cargas entran, cuáles ya estaban y cuáles quedan afuera. No se guarda nada hasta que confirmes.</p>
+        <div class="mt-5 flex justify-end gap-2 border-t border-border-subtle pt-4">
+          <button type="button" @click="fuelImportDialog?.close()" :class="secondaryButton">Volver</button>
+          <button type="submit" :class="primaryButton">Ver qué se va a importar</button>
+        </div>
+      </form>
     </dialog>
 
     <dialog v-if="canCancelTrip || canCancelLegs" ref="cancelDialog" aria-labelledby="cancel-dialog-title" @close="closeCancelDialog" @click.self="cancelDialog?.close()" class="m-auto w-[min(36rem,calc(100vw-2rem))] max-h-[calc(100vh-2rem)] overflow-y-auto rounded-card bg-surface-raised p-0 text-ink shadow-xl backdrop:bg-black/60" data-testid="cancel-dialog">

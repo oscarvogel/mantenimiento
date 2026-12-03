@@ -63,6 +63,9 @@ final class GetOperationalTrip
             'markSettlementPaid' => base_url('viajes/operativos/' . $tripId . '/liquidacion/pagar'),
             'voidSettlementPayment' => base_url('viajes/operativos/' . $tripId . '/liquidacion/revertir'),
             'fuel' => base_url('viajes/operativos/' . $tripId . '/combustible'),
+            'fuelImport' => base_url('viajes/operativos/' . $tripId . '/combustible/importar'),
+            'fuelImportConfirm' => base_url('viajes/operativos/' . $tripId . '/combustible/importar/confirmar'),
+            'fuelImportDiscard' => base_url('viajes/operativos/' . $tripId . '/combustible/importar/descartar'),
             'expense' => base_url('viajes/operativos/' . $tripId . '/gastos'),
             'reattributeExpenses' => base_url('viajes/operativos/' . $tripId . '/gastos/reatribuir-caja'),
             'cash' => base_url('viajes/operativos/' . $tripId . '/caja'),
@@ -83,6 +86,7 @@ final class GetOperationalTrip
         $detail['canCreateExpenseCategories'] = CreateTripExpenseCategory::canCreateCategory($actor);
         $detail['canRegisterCosts'] = $detail['canOperate']
             && in_array($detail['trip']['estado'] ?? null, [Trip::PLANIFICADO, Trip::EN_CURSO], true);
+        $detail['canImportFuel'] = $detail['canRegisterCosts'];
         $detail['canEdit'] = $detail['canRegisterCosts'];
         $detail['canStart'] = $detail['canOperate'] && ($detail['trip']['estado'] ?? null) === Trip::PLANIFICADO;
         $detail['canCancel'] = $detail['canRegisterCosts'];

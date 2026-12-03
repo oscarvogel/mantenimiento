@@ -1632,6 +1632,84 @@ describe('cargas del viaje y mapa de secciones', () => {
   })
 })
 
+describe('importación de consumos de gasoil', () => {
+  const importPreview = (overrides = {}) => ({
+    ...data,
+    canRegisterCosts: true,
+    canImportFuel: true,
+    links: {
+      ...data.links,
+      fuelImport: '/mantenimiento/viajes/operativos/42/combustible/importar',
+      fuelImportConfirm: '/mantenimiento/viajes/operativos/42/combustible/importar/confirmar',
+      fuelImportDiscard: '/mantenimiento/viajes/operativos/42/combustible/importar/descartar',
+    },
+    ...overrides,
+  })
+
+  it('abre el diálogo para subir el reporte desde el panel de combustible', async () => {
+    const wrapper = mount(TripOperationsDetailPage, { props: { data: importPreview() } })
+
+    const button = wrapper.get('[data-testid="fuel-import-button"]')
+    expect(button.text()).toContain('Importar consumos')
+    await button.trigger('click')
+    await nextTick()
+
+    expect(wrapper.get('dialog[open]').text()).toContain('ReporteConsumos')
+    expect(wrapper.get('[data-testid="fuel-import-file"]').attributes('accept')).toContain('.xlsx')
+    wrapper.unmount()
+  })
+
+  it('muestra la vista previa y deja confirmar sólo las filas importables', () => {
+    const wrapper = mount(TripOperationsDetailPage, {
+      props: {
+        data: importPreview({
+          fuelImport: {
+            plate: 'AF117ZK',
+            token: 'a'.repeat(48),
+            range: { from_label: '14/11/2026', to_label: '20/11/2026', from: '2026-11-14', to: '2026-11-20' },
+            summary: { importable: 1, duplicate: 1, excluded: 1, invalid: 0 },
+            rows: [
+              { linea: 2, fecha: '15/11/2026 11:47', litros: 40.64, importe: 96341.18, moneda: 'ARS', estacion: 'PETROVALLE', producto: 'D.DIESEL 500', comprobante: '4777-00141071', destino: 'TRACTOR', destino_label: 'Camión', estado: 'IMPORTABLE', estado_label: 'Lista para importar', motivo: '', importable: true },
+              { linea: 3, fecha: '15/11/2026 11:33', litros: 408.97, importe: 969504.28, moneda: 'ARS', estacion: 'PETROVALLE', producto: 'D.DIESEL 500', comprobante: '4777-00141070', destino: 'TRACTOR', destino_label: 'Camión', estado: 'DUPLICATE', estado_label: 'Ya está cargada', motivo: 'Ya hay una carga con el mismo comprobante.', importable: false },
+              { linea: 4, fecha: '22/11/2026 09:13', litros: 237.51, importe: 563041.21, moneda: 'ARS', estacion: 'HUINCAS', producto: 'D.DIESEL 500', comprobante: '3849-00064359', destino: 'TRACTOR', destino_label: 'Camión', estado: 'EXCLUDED', estado_label: 'No entra al viaje', motivo: 'La fecha está fuera del viaje.', importable: false },
+            ],
+          },
+        }),
+      },
+    })
+
+    const preview = wrapper.get('[data-testid="fuel-import-preview"]')
+    expect(preview.text()).toContain('AF117ZK')
+    expect(preview.text()).toContain('1 para importar')
+    expect(preview.text()).toContain('1 ya cargadas')
+    expect(preview.text()).toContain('1 fuera del viaje')
+    expect(preview.text()).toContain('Ya cargada')
+    expect(wrapper.get('[data-testid="fuel-import-confirm"]').attributes('disabled')).toBeUndefined()
+    expect(wrapper.get('[data-testid="fuel-import-confirm"]').text()).toContain('Importar 1 carga')
+    wrapper.unmount()
+  })
+
+  it('no deja confirmar cuando no hay cargas nuevas', () => {
+    const wrapper = mount(TripOperationsDetailPage, {
+      props: {
+        data: importPreview({
+          fuelImport: {
+            plate: 'AF117ZK',
+            token: 'b'.repeat(48),
+            range: { from_label: '14/11/2026', to_label: '20/11/2026', from: '2026-11-14', to: '2026-11-20' },
+            summary: { importable: 0, duplicate: 1, excluded: 0, invalid: 0 },
+            rows: [{ linea: 2, fecha: '15/11/2026 11:47', litros: 40.64, importe: 96341.18, moneda: 'ARS', estacion: 'PETROVALLE', producto: 'D.DIESEL 500', comprobante: '4777-00141071', destino: 'TRACTOR', destino_label: 'Camión', estado: 'DUPLICATE', estado_label: 'Ya está cargada', motivo: 'Ya hay una carga igual.', importable: false }],
+          },
+        }),
+      },
+    })
+
+    expect(wrapper.get('[data-testid="fuel-import-confirm"]').attributes('disabled')).toBeDefined()
+    expect(wrapper.get('[data-testid="fuel-import-confirm"]').text()).toContain('Importar 0 cargas')
+    wrapper.unmount()
+  })
+})
+
 describe('anulación de un tramo con cargas', () => {
   it('pide pasar las cargas a otro tramo cuando el tramo tiene cargas imputadas', async () => {
     const wrapper = mount(TripOperationsDetailPage, {
