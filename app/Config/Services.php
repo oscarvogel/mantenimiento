@@ -1592,6 +1592,75 @@ public static function getEquipmentTelemetry(bool $getShared = true): \App\Appli
         );
     }
 
+    public static function tripFleetLookup(bool $getShared = true): \App\Application\Trips\Port\TripFleetLookup
+    {
+        if ($getShared) {
+            return static::getSharedInstance('tripFleetLookup');
+        }
+
+        $db = db_connect();
+
+        return new \App\Infrastructure\Trips\CodeIgniterTripFleetLookup(
+            new \App\Infrastructure\Assets\CodeIgniterEquipmentFleetLookup($db),
+            new \App\Infrastructure\Employees\CodeIgniterEmployeeDirectoryLookup($db),
+        );
+    }
+
+    public static function fuelConsumptionReportReader(bool $getShared = true): \App\Application\Trips\Port\FuelConsumptionReportReader
+    {
+        if ($getShared) {
+            return static::getSharedInstance('fuelConsumptionReportReader');
+        }
+
+        return new \App\Infrastructure\Trips\PhpSpreadsheetFuelConsumptionReportReader();
+    }
+
+    public static function fuelConsumptionImportFileStore(bool $getShared = true): \App\Application\Trips\Port\FuelConsumptionImportFileStore
+    {
+        if ($getShared) {
+            return static::getSharedInstance('fuelConsumptionImportFileStore');
+        }
+
+        return new \App\Infrastructure\Trips\PrivateFuelConsumptionImportFileStore();
+    }
+
+    public static function previewTripFuelConsumption(bool $getShared = true): \App\Application\Trips\PreviewTripFuelConsumption
+    {
+        if ($getShared) {
+            return static::getSharedInstance('previewTripFuelConsumption');
+        }
+
+        $db = db_connect();
+
+        return new \App\Application\Trips\PreviewTripFuelConsumption(
+            new \App\Infrastructure\Trips\CodeIgniterOperationalTripRepository($db),
+            static::tripFleetLookup(false),
+            new \App\Infrastructure\Trips\CodeIgniterTripCostRepository($db),
+            static::fuelConsumptionReportReader(false),
+            new \App\Infrastructure\Trips\SystemTripClock(),
+            new \App\Application\Trips\TripFuelConsumptionImportPlanner(),
+        );
+    }
+
+    public static function confirmTripFuelConsumption(bool $getShared = true): \App\Application\Trips\ConfirmTripFuelConsumption
+    {
+        if ($getShared) {
+            return static::getSharedInstance('confirmTripFuelConsumption');
+        }
+
+        $db = db_connect();
+
+        return new \App\Application\Trips\ConfirmTripFuelConsumption(
+            new \App\Infrastructure\Trips\CodeIgniterOperationalTripRepository($db),
+            static::tripFleetLookup(false),
+            new \App\Infrastructure\Trips\CodeIgniterTripCostRepository($db),
+            static::fuelConsumptionReportReader(false),
+            new \App\Infrastructure\Trips\SystemTripClock(),
+            new \App\Application\Trips\TripFuelConsumptionImportPlanner(),
+            new \App\Infrastructure\Trips\CodeIgniterTripsUnitOfWork($db),
+        );
+    }
+
     public static function registerTripExpense(bool $getShared = true): \App\Application\Trips\RegisterTripExpense
     {
         if ($getShared) {

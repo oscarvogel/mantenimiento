@@ -426,9 +426,11 @@ sin que ningún test lo señalara.
 - `app/Application/Employees/Port/EmployeeDirectoryLookup.php` responde por el chofer, con su
   implementación `CodeIgniterEmployeeDirectoryLookup`.
 - `CodeIgniterTripFleetLookup` traduce el resultado al formato que espera el caso de uso de
-  Viajes y no toca ninguna tabla que no sea de Viajes.
+  Viajes y no toca ninguna tabla que no sea de Viajes. Expone también la **patente** del
+  equipo, que la importación del reporte de consumos usa para comparar el camión del viaje.
 
-El cableado está en `app/Config/Services.php`, en `createTrip` y `addTripOtherEarning`.
+El cableado está en `app/Config/Services.php`, en `createTrip`, `addTripOtherEarning`,
+`previewTripFuelConsumption` y `confirmTripFuelConsumption`.
 
 ### 6.2 Abierta: el rol físico de la unidad se deduce de texto libre
 

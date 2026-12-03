@@ -461,6 +461,7 @@ final class CodeIgniterOperationalTripReadModel implements OperationalTripReadMo
                     default => 'Chofer',
                 },
                 'label' => $label,
+                'patente' => $row['patente'] === null ? null : (string) $row['patente'],
                 'equipo_id' => $row['equipo_id'] === null ? null : (int) $row['equipo_id'],
                 'km_actual' => $row['km_actual'] === null ? null : (int) $row['km_actual'],
                 'empleado_id' => $row['empleado_id'] === null ? null : (int) $row['empleado_id'],

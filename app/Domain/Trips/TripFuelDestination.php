@@ -35,6 +35,32 @@ enum TripFuelDestination: string
             ?? throw new DomainException('El destino del combustible debe ser «Camión», «Cámara fría» o «Urea».');
     }
 
+    /**
+     * Interpreta el producto de un reporte de consumos de tarjeta.
+     *
+     * El reporte no trae un destino explícito: el gasoil y el AdBlue se
+     * distinguen por la descripción del producto. Un producto desconocido no
+     * se adivina; quien importa lo tiene que revisar.
+     */
+    public static function fromReportProduct(?string $product): ?self
+    {
+        $raw = strtoupper(trim((string) $product));
+        $raw = strtr($raw, [
+            'Á' => 'A', 'É' => 'E', 'Í' => 'I', 'Ó' => 'O', 'Ú' => 'U', 'Ü' => 'U',
+        ]);
+        if ($raw === '') {
+            return null;
+        }
+        if (str_contains($raw, 'UREA') || str_contains($raw, 'ADBLUE') || str_contains($raw, 'AD BLUE')) {
+            return self::Urea;
+        }
+        if (str_contains($raw, 'DIESEL') || str_contains($raw, 'GASOIL') || str_contains($raw, 'GAS OIL')) {
+            return self::Tractor;
+        }
+
+        return null;
+    }
+
     public function countsForTruckConsumption(): bool
     {
         return $this === self::Tractor;

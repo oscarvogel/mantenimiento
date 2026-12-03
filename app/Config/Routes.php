@@ -60,6 +60,12 @@ $routes->post('viajes/operativos/(:num)/tramos/(:num)/anular', 'OperationalTrips
 $routes->post('viajes/operativos/(:num)', 'OperationalTrips::update/$1', ['filter' => ['auth', 'permission:viajes.operar']]);
 $routes->post('viajes/operativos/(:num)/cancelar', 'OperationalTrips::cancel/$1', ['filter' => ['auth', 'permission:viajes.operar']]);
 $routes->post('viajes/operativos/(:num)/combustible', 'OperationalTrips::addFuel/$1', ['filter' => ['auth', 'permission:viajes.operar']]);
+// Importacion del reporte de consumos de la tarjeta: la vista previa se abre
+// en su propia URL y la confirmacion es un POST separado.
+$routes->post('viajes/operativos/(:num)/combustible/importar', 'OperationalTrips::previewFuelImport/$1', ['filter' => ['auth', 'permission:viajes.operar']]);
+$routes->get('viajes/operativos/(:num)/combustible/importar', 'OperationalTrips::showFuelImport/$1', ['filter' => ['auth', 'permission:viajes.operar']]);
+$routes->post('viajes/operativos/(:num)/combustible/importar/confirmar', 'OperationalTrips::confirmFuelImport/$1', ['filter' => ['auth', 'permission:viajes.operar']]);
+$routes->post('viajes/operativos/(:num)/combustible/importar/descartar', 'OperationalTrips::discardFuelImport/$1', ['filter' => ['auth', 'permission:viajes.operar']]);
 $routes->post('viajes/operativos/(:num)/combustible/(:num)', 'OperationalTrips::updateFuel/$1/$2', ['filter' => ['auth', 'permission:viajes.operar']]);
 $routes->post('viajes/operativos/(:num)/combustible/(:num)/eliminar', 'OperationalTrips::deleteFuel/$1/$2', ['filter' => ['auth', 'permission:viajes.operar']]);
 $routes->post('viajes/operativos/(:num)/gastos', 'OperationalTrips::addExpense/$1', ['filter' => ['auth', 'permission:viajes.operar']]);

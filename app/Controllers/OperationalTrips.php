@@ -259,20 +259,14 @@ final class OperationalTrips extends BaseController
     {
         try {
             $actor = $this->actor();
-            // Con esta pantalla se liquida al chofer: no lleva el resultado de la empresa.
-            $payload = OperationalTripOperatorView::fromDetail(service('getOperationalTrip')->execute($actor, $tripId));
-            $payload['backUrl'] = base_url('viajes/operativos');
-            if (! empty($payload['canEdit'])) {
-                $formOptions = service('tripFormOptions')->execute($actor);
-                $payload['editOptions'] = [
-                    'branches' => $formOptions['branches'] ?? [],
-                    'tractors' => $formOptions['tractors'] ?? [],
-                    'trailers' => $formOptions['trailers'] ?? [],
-                    'drivers' => $formOptions['drivers'] ?? [],
-                ];
-            }
 
-            return $this->renderApp($actor, 'trips-operations', 'trip-operations-detail', 'Detalle del viaje', $payload);
+            return $this->renderApp(
+                $actor,
+                'trips-operations',
+                'trip-operations-detail',
+                'Detalle del viaje',
+                $this->tripDetailPayload($actor, $tripId),
+            );
         } catch (Throwable $exception) {
             return $this->failure($exception, 'No se pudo cargar el viaje.');
         }
@@ -444,6 +438,126 @@ final class OperationalTrips extends BaseController
             return redirect()->to('/viajes/operativos/' . $tripId)->with('success', 'La carga de combustible quedó registrada.');
         } catch (Throwable $exception) {
             return $this->failure($exception, 'No se pudo registrar el combustible.', '/viajes/operativos/' . $tripId);
+        }
+    }
+
+    /**
+     * Recibe el XLSX del reporte de consumos y abre su vista previa.
+     *
+     * El archivo se guarda en un almacenamiento privado y la vista previa se
+     * muestra en una URL propia (GET). Así refrescar el navegador no vuelve a
+     * subir el archivo, y confirmar es un POST explícito.
+     */
+    public function previewFuelImport(int $tripId): RedirectResponse
+    {
+        try {
+            $actor = $this->actor();
+            $companyId = $this->assertCanImportFuel($actor);
+            $file = $this->request->getFile('archivo');
+            if ($file === null || ! $file->isValid() || $file->hasMoved()) {
+                throw new DomainException('Seleccioná el archivo XLSX del reporte de consumos.');
+            }
+            if (strtolower((string) $file->getClientExtension()) !== 'xlsx') {
+                throw new DomainException('El reporte de consumos tiene que ser un archivo XLSX.');
+            }
+            if ($file->getSize() > 5 * 1024 * 1024) {
+                throw new DomainException('El reporte de consumos no puede superar los 5 MB.');
+            }
+            $signature = (string) file_get_contents($file->getTempName(), false, null, 0, 4);
+            if (! str_starts_with($signature, "PK\x03\x04")) {
+                throw new DomainException('El archivo no es un XLSX válido.');
+            }
+
+            $store = service('fuelConsumptionImportFileStore');
+            $store->cleanUp();
+            $token = $store->store($file->getTempName(), $companyId, $actor->userId(), $tripId);
+
+            return redirect()
+                ->to(base_url('viajes/operativos/' . $tripId . '/combustible/importar?token=' . $token))
+                ->with('success', 'Reporte recibido. Revisá las cargas detectadas antes de importar.');
+        } catch (Throwable $exception) {
+            return $this->failure($exception, 'No se pudo leer el reporte de consumos.', '/viajes/operativos/' . $tripId);
+        }
+    }
+
+    public function showFuelImport(int $tripId): string|RedirectResponse
+    {
+        try {
+            $actor = $this->actor();
+            $companyId = $this->assertCanImportFuel($actor);
+            $token = (string) $this->request->getGet('token');
+            $path = service('fuelConsumptionImportFileStore')
+                ->pathFor($companyId, $actor->userId(), $tripId, $token);
+            $preview = service('previewTripFuelConsumption')->execute($actor, $tripId, $path);
+            $preview['token'] = $token;
+
+            $payload = $this->tripDetailPayload($actor, $tripId);
+            $payload['fuelImport'] = $preview;
+
+            return $this->renderApp($actor, 'trips-operations', 'trip-operations-detail', 'Detalle del viaje', $payload);
+        } catch (Throwable $exception) {
+            return $this->failure($exception, 'No se pudo preparar la importación de consumos.', '/viajes/operativos/' . $tripId);
+        }
+    }
+
+    public function confirmFuelImport(int $tripId): RedirectResponse
+    {
+        $token = (string) $this->request->getPost('token');
+        try {
+            $actor = $this->actor();
+            $companyId = $this->assertCanImportFuel($actor);
+            $store = service('fuelConsumptionImportFileStore');
+            $path = $store->pathFor($companyId, $actor->userId(), $tripId, $token);
+            $result = service('confirmTripFuelConsumption')->execute($actor, $tripId, $path);
+            $store->discard($companyId, $actor->userId(), $tripId, $token);
+
+            if ((int) $result['imported'] === 0) {
+                return redirect()->to('/viajes/operativos/' . $tripId)->with(
+                    'warning',
+                    'No se importó ninguna carga nueva: ya estaban cargadas o no corresponden al camión y las fechas del viaje.',
+                );
+            }
+
+            $message = sprintf(
+                'Se importaron %d %s de combustible (%s L por $ %s).',
+                (int) $result['imported'],
+                (int) $result['imported'] === 1 ? 'carga' : 'cargas',
+                number_format((float) $result['liters'], 2, ',', '.'),
+                number_format((float) $result['amount'], 2, ',', '.'),
+            );
+
+            return redirect()->to('/viajes/operativos/' . $tripId)->with('success', $message);
+        } catch (Throwable $exception) {
+            // La vista previa no se reutiliza después de un error: se vuelve a
+            // subir el archivo, que es el paso que el operador ya conoce.
+            try {
+                $actor = $this->actor();
+                $companyId = $this->assertCanImportFuel($actor);
+                service('fuelConsumptionImportFileStore')->discard($companyId, $actor->userId(), $tripId, $token);
+            } catch (Throwable) {
+                // Si tampoco se puede descartar, el archivo vence por antigüedad.
+            }
+
+            return $this->failure($exception, 'No se pudo importar el reporte de consumos.', '/viajes/operativos/' . $tripId);
+        }
+    }
+
+    public function discardFuelImport(int $tripId): RedirectResponse
+    {
+        try {
+            $actor = $this->actor();
+            $companyId = $this->assertCanImportFuel($actor);
+            service('fuelConsumptionImportFileStore')->discard(
+                $companyId,
+                $actor->userId(),
+                $tripId,
+                (string) $this->request->getPost('token'),
+            );
+
+            return redirect()->to('/viajes/operativos/' . $tripId)
+                ->with('success', 'Importación cancelada. No se cargó combustible.');
+        } catch (Throwable $exception) {
+            return $this->failure($exception, 'No se pudo cancelar la importación.', '/viajes/operativos/' . $tripId);
         }
     }
 
@@ -786,6 +900,35 @@ final class OperationalTrips extends BaseController
         }
 
         throw new DomainException($label . ' no es válida.');
+    }
+
+    private function assertCanImportFuel(ActorContext $actor): int
+    {
+        $companyId = $actor->companyId();
+        if ($actor->isSuperAdmin() || $companyId === null || ! $actor->hasPermission('viajes.operar')) {
+            throw new DomainException('No tenés permiso para importar combustible de viajes.');
+        }
+
+        return $companyId;
+    }
+
+    /** @return array<string,mixed> */
+    private function tripDetailPayload(ActorContext $actor, int $tripId): array
+    {
+        // Con esta pantalla se liquida al chofer: no lleva el resultado de la empresa.
+        $payload = OperationalTripOperatorView::fromDetail(service('getOperationalTrip')->execute($actor, $tripId));
+        $payload['backUrl'] = base_url('viajes/operativos');
+        if (! empty($payload['canEdit'])) {
+            $formOptions = service('tripFormOptions')->execute($actor);
+            $payload['editOptions'] = [
+                'branches' => $formOptions['branches'] ?? [],
+                'tractors' => $formOptions['tractors'] ?? [],
+                'trailers' => $formOptions['trailers'] ?? [],
+                'drivers' => $formOptions['drivers'] ?? [],
+            ];
+        }
+
+        return $payload;
     }
 
     private function actor(): ActorContext

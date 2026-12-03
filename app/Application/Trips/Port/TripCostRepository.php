@@ -50,6 +50,13 @@ interface TripCostRepository
     /** @return array<string,mixed>|null */
     public function findFuelLoad(int $tripId, int $companyId, int $movementId): ?array;
 
+    /**
+     * Cargas activas del viaje para detectar duplicados al importar un reporte.
+     *
+     * @return list<array{id:int,fecha:string,litros:float,importe:float|null,comprobante:string|null}>
+     */
+    public function fuelLoadsForDuplicateCheck(int $tripId, int $companyId): array;
+
     /** @return array<string,mixed>|null */
     public function findExpense(int $tripId, int $companyId, int $movementId): ?array;
 

@@ -31,6 +31,7 @@ final class CodeIgniterTripFleetLookup implements TripFleetLookup
             'id' => $item['id'],
             'branchId' => $item['branchId'],
             'label' => $item['label'],
+            'plate' => $item['plate'],
             'trailer' => $item['trailer'],
             'tractor' => $item['tractor'],
         ];

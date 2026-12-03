@@ -1074,6 +1074,7 @@ final class CostRepositoryFake implements TripCostRepository
 
     public function findCashMovement(int $tripId, int $companyId, int $movementId): ?array { return $this->cashMovementRow; }
     public function findFuelLoad(int $tripId, int $companyId, int $movementId): ?array { return $this->fuelRow; }
+    public function fuelLoadsForDuplicateCheck(int $tripId, int $companyId): array { return []; }
     public function findExpense(int $tripId, int $companyId, int $movementId): ?array { return $this->expenseRow; }
     public function findOtherEarning(int $tripId, int $companyId, int $movementId): ?array { return $this->otherEarningRow; }
     public function suspiciousHistoricalMovements(int $companyId): array { return []; }

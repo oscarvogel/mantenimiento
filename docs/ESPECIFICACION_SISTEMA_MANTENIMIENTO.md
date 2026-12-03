@@ -682,6 +682,10 @@ suman al margen del viaje y se muestran aparte como **costos sin asignar**: no s
 consumo L/100 km. `CAMARA_FRIA` es el gasoil del equipo de frío y `UREA` es AdBlue: los dos suman al costo y al
 margen, pero no al consumo de tracción. La conciliación con el sensor del tanque solo compara cargas `TRACTOR`.
 
+**El reporte de consumos de la tarjeta se importa desde la ficha del viaje.** El operador sube el XLSX, revisa
+una vista previa y confirma. Entran sólo las cargas del tractor del viaje dentro de sus fechas; el importe es el
+total YER y el odómetro del reporte no se usa. Los duplicados se omiten y ninguna carga se guarda hasta confirmar.
+
 **La caja no es costo del viaje.** Los adelantos, retiros y devoluciones son movimientos entre la empresa y el
 chofer: afectan la liquidación, no el margen operativo.
 

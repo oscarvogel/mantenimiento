@@ -200,6 +200,26 @@ final class CodeIgniterTripCostRepository implements TripCostRepository
         return $this->activeMovement('viaje_operativo_combustible', $tripId, $companyId, $movementId);
     }
 
+    public function fuelLoadsForDuplicateCheck(int $tripId, int $companyId): array
+    {
+        $rows = $this->database->table('viaje_operativo_combustible')
+            ->select('id, fecha, litros, importe, comprobante')
+            ->where('empresa_id', $companyId)
+            ->where('viaje_id', $tripId)
+            ->where('deleted_at', null)
+            ->orderBy('fecha', 'ASC')
+            ->orderBy('id', 'ASC')
+            ->get()->getResultArray();
+
+        return array_map(static fn (array $row): array => [
+            'id' => (int) $row['id'],
+            'fecha' => (string) $row['fecha'],
+            'litros' => (float) $row['litros'],
+            'importe' => $row['importe'] === null ? null : (float) $row['importe'],
+            'comprobante' => $row['comprobante'] === null ? null : (string) $row['comprobante'],
+        ], $rows);
+    }
+
     public function findExpense(int $tripId, int $companyId, int $movementId): ?array
     {
         return $this->activeMovement('viaje_operativo_gastos', $tripId, $companyId, $movementId);
