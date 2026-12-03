@@ -97,12 +97,48 @@ disponible para el primer uso real.
 2. **Esquema:** el `down()` se niega si ya hay recibos. Con el código anterior
    las tablas nuevas no se leen, así que pueden quedar.
 
-## 7. Pendiente
+## 7. Staging: intento fallido y reapunte a `main` (03/12/2026)
+
+El primer intento de deploy de staging falló a las 11:14:
+
+```text
+fatal: Remote branch staging not found in upstream origin
+Deployment failed: Command execution failed (exit code 128)
+```
+
+La aplicación `mantenimiento-staging` (`bdqictyu4q5xkfuh6aoh7sr8`) había quedado
+con `git_branch=staging`, una rama que no existe en el repo (solo hay
+`staging/...`). El pendiente de la bitácora era justamente reapuntarla a `main`.
+
+Corrección por la API de Coolify, con un PAT temporal creado dentro de
+`coolify-db` y borrado al terminar (el token nunca salió del host):
+
+```text
+PATCH git_branch=main, git_commit_sha=HEAD   -> 200
+deployment_uuid                              -> u05irkx9emzxhwnusiploars
+estado                                       -> finished (11:47:05)
+contenedor                                   -> bdqictyu4q5xkfuh6aoh7sr8-20261203T113217
+salud                                        -> healthy
+```
+
+**Nota operativa:** en `fasa_189` la API de Coolify escucha en el puerto **8000**
+del host (el 8080 del contenedor). El `127.0.0.1:8080` de bitácoras anteriores no
+responde desde el host.
+
+Verificación de staging:
+
+| Chequeo | Resultado |
+|---|---|
+| `/login` | **200** |
+| `/.env` · `/app` · `/vendor` · `/writable` | **403** |
+| `/clientes/recibos` · `/clientes/cuenta-corriente` | **302** al login |
+| Bundle servido `main-B4dnrhlm.js` | contiene «Nuevo recibo», «Confirmar y numerar», «Recibos de cobranza» y `flex flex-wrap items-center gap-2 lg:col-span-6` |
+| `php spark migrate:status` | **0 pendientes** (última `2026-12-02-190000`, batch 73) |
+
+## 8. Pendiente
 
 - **Verificación visual con sesión** (escritorio y móvil): no se inició sesión
-  en producción.
-- **Staging apunta a `feat/536-recibos-multimoneda`**: reapuntarlo a `main`
-  antes de borrar la rama.
+  en producción ni en staging.
 - Observaciones ajenas a #536, para un arreglo aparte: el concepto del
   movimiento del libro se guarda como «Cobro ARS 400000.00» y un documento
   anulado sigue mostrando «Pendiente de cobro» (ver bitácora de #536, §6 ter).
