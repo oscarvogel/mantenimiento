@@ -11,11 +11,13 @@ use App\Application\Trips\GetDriverSettlement;
 use App\Application\Trips\GetTripCompanyResult;
 use App\Application\Trips\GenerateOperationalTripSummaryPdf;
 use App\Application\Trips\ListTripLocalityProvinces;
+use App\Application\Trips\MarkTripSettlementPaid;
 use App\Application\Trips\RegisterTripExpense;
 use App\Application\Trips\RegisterTripFuel;
 use App\Application\Trips\RegisterTripOtherEarning;
 use App\Application\Trips\SaveTripLogbookEntry;
 use App\Application\Trips\DeleteTripLogbookEntry;
+use App\Application\Trips\VoidTripSettlementPayment;
 use CodeIgniter\Test\CIUnitTestCase;
 use CodeIgniter\Test\FeatureTestTrait;
 
@@ -38,6 +40,8 @@ final class OperationalTripsHttpTest extends CIUnitTestCase
         self::assertInstanceOf(GetDriverSettlement::class, service('getDriverSettlement'));
         self::assertInstanceOf(GenerateDriverSettlementPdf::class, service('generateDriverSettlementPdf'));
         self::assertInstanceOf(GetTripCompanyResult::class, service('getTripCompanyResult'));
+        self::assertInstanceOf(MarkTripSettlementPaid::class, service('markTripSettlementPaid'));
+        self::assertInstanceOf(VoidTripSettlementPayment::class, service('voidTripSettlementPayment'));
     }
 
     public function testAnonymousCannotOpenTheCompanyResult(): void
@@ -84,6 +88,40 @@ final class OperationalTripsHttpTest extends CIUnitTestCase
     public function testAnonymousCannotOpenOperationalTripsList(): void
     {
         $this->get('viajes/operativos')->assertRedirect();
+    }
+
+    public function testAnonymousCannotMarkTheSettlementAsPaid(): void
+    {
+        // La mutación exige CSRF antes que la sesión: sin token no se procesa.
+        $this->expectException(\CodeIgniter\Security\Exceptions\SecurityException::class);
+
+        $this->post('viajes/operativos/42/liquidacion/pagar');
+    }
+
+    public function testAnonymousCannotVoidTheSettlementPayment(): void
+    {
+        $this->expectException(\CodeIgniter\Security\Exceptions\SecurityException::class);
+
+        $this->post('viajes/operativos/42/liquidacion/revertir');
+    }
+
+    public function testSettlementPaymentRoutesRequireTheirOwnPermission(): void
+    {
+        $routes = (string) file_get_contents(APPPATH . 'Config/Routes.php');
+        foreach (['liquidacion/pagar', 'liquidacion/revertir'] as $path) {
+            self::assertMatchesRegularExpression(
+                "#'viajes/operativos/\\(:num\\)/" . preg_quote($path, '#') . "',[^\\n]*'auth', 'permission:viajes\\.liquidar'#",
+                $routes,
+                $path,
+            );
+        }
+    }
+
+    public function testMarkingTheSettlementPaidWithoutCsrfIsRejected(): void
+    {
+        $this->expectException(\CodeIgniter\Security\Exceptions\SecurityException::class);
+
+        $this->post('viajes/operativos/42/liquidacion/pagar', ['fecha_pago' => '2026-12-03']);
     }
 
     public function testAnonymousCannotOpenOperationalTripDetail(): void

@@ -99,6 +99,7 @@ final class InitialSeeder extends Seeder
             'viajes.economico.ver' => 'Ver el económico del período en el tablero de viajes',
             'viajes.operar' => 'Crear, iniciar y cancelar viajes operativos',
             'viajes.liquidacion_chofer.ver' => 'Consultar e imprimir la liquidación del chofer de un viaje',
+            'viajes.liquidar' => 'Marcar y revertir el pago de la liquidación del chofer de un viaje',
             'viajes.maestros.ver' => 'Consultar los maestros de Viajes',
             'viajes.maestros.editar' => 'Crear y actualizar los maestros de Viajes',
             'clientes.cc.ver' => 'Consultar la cuenta corriente de clientes y el control de cierre comercial',
@@ -135,7 +136,7 @@ final class InitialSeeder extends Seeder
                 'notificaciones.ver',
                 'proveedores.ver', 'proveedores.editar',
                 'chatbot.usar',
-                'viajes.ver', 'viajes.operar', 'viajes.liquidacion_chofer.ver', 'viajes.maestros.ver', 'viajes.maestros.editar',
+                'viajes.ver', 'viajes.operar', 'viajes.liquidacion_chofer.ver', 'viajes.liquidar', 'viajes.maestros.ver', 'viajes.maestros.editar',
                 'neumaticos.ver', 'neumaticos.operar',
             ],
             'Tecnico u operador' => [

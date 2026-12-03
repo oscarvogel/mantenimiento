@@ -17,6 +17,14 @@ final readonly class OperationalTripFilters
      */
     public const PENDIENTE_CIERRE = 'PENDIENTE_CIERRE';
 
+    /**
+     * Estado derivado del pago de la liquidación del chofer. No es un estado
+     * del viaje: se combina con `FINALIZADO`.
+     */
+    public const LIQUIDACION_PENDIENTE = 'LIQUIDACION_PENDIENTE';
+
+    public const LIQUIDACION_PAGADA = 'LIQUIDACION_PAGADA';
+
     public const ORDER_ASC = 'asc';
 
     public const ORDER_DESC = 'desc';
@@ -32,6 +40,7 @@ final readonly class OperationalTripFilters
         public ?int $equipmentId = null,
         public ?int $customerId = null,
         public ?int $driverId = null,
+        public ?string $settlement = null,
     ) {
     }
 
@@ -55,10 +64,11 @@ final readonly class OperationalTripFilters
             self::positiveInt($query['camion'] ?? null),
             self::positiveInt($query['cliente'] ?? null),
             self::positiveInt($query['chofer'] ?? null),
+            self::settlement($query['liquidacion'] ?? null),
         );
     }
 
-    /** @return array{from:?string,to:?string,branchId:?int,status:?string,search:?string,plate:?string,order:string,equipmentId:?int,customerId:?int,driverId:?int} */
+    /** @return array{from:?string,to:?string,branchId:?int,status:?string,search:?string,plate:?string,order:string,equipmentId:?int,customerId:?int,driverId:?int,settlement:?string} */
     public function toArray(): array
     {
         return [
@@ -72,6 +82,7 @@ final readonly class OperationalTripFilters
             'equipmentId' => $this->equipmentId,
             'customerId' => $this->customerId,
             'driverId' => $this->driverId,
+            'settlement' => $this->settlement,
         ];
     }
 
@@ -89,7 +100,8 @@ final readonly class OperationalTripFilters
             || $this->plate !== null
             || $this->equipmentId !== null
             || $this->customerId !== null
-            || $this->driverId !== null;
+            || $this->driverId !== null
+            || $this->settlement !== null;
     }
 
     /** El listado arranca de más nuevo a más viejo; el operador puede invertirlo. */
@@ -137,6 +149,20 @@ final readonly class OperationalTripFilters
         $allowed = [Trip::PLANIFICADO, Trip::EN_CURSO, Trip::FINALIZADO, Trip::CANCELADO, self::PENDIENTE_CIERRE];
         if (! in_array($raw, $allowed, true)) {
             throw new DomainException('El estado de viaje indicado no es válido.');
+        }
+
+        return $raw;
+    }
+
+    private static function settlement(mixed $value): ?string
+    {
+        $raw = strtoupper(trim((string) ($value ?? '')));
+        if ($raw === '') {
+            return null;
+        }
+        $allowed = [self::LIQUIDACION_PENDIENTE, self::LIQUIDACION_PAGADA];
+        if (! in_array($raw, $allowed, true)) {
+            throw new DomainException('El estado de pago de la liquidación no es válido.');
         }
 
         return $raw;

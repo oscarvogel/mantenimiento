@@ -1903,6 +1903,46 @@ public static function getEquipmentTelemetry(bool $getShared = true): \App\Appli
         return new \App\Application\Trips\GetDriverSettlement(static::getOperationalTrip());
     }
 
+    public static function tripSettlementPayments(bool $getShared = true): \App\Application\Trips\Port\TripSettlementPaymentRepository
+    {
+        if ($getShared) {
+            return static::getSharedInstance('tripSettlementPayments');
+        }
+
+        return new \App\Infrastructure\Trips\CodeIgniterTripSettlementPaymentRepository(db_connect());
+    }
+
+    public static function markTripSettlementPaid(bool $getShared = true): \App\Application\Trips\MarkTripSettlementPaid
+    {
+        if ($getShared) {
+            return static::getSharedInstance('markTripSettlementPaid');
+        }
+
+        $db = db_connect();
+
+        return new \App\Application\Trips\MarkTripSettlementPaid(
+            new \App\Infrastructure\Trips\CodeIgniterOperationalTripRepository($db),
+            static::getOperationalTrip(),
+            new \App\Infrastructure\Trips\CodeIgniterTripSettlementPaymentRepository($db),
+            new \App\Infrastructure\Trips\CodeIgniterTripsUnitOfWork($db),
+        );
+    }
+
+    public static function voidTripSettlementPayment(bool $getShared = true): \App\Application\Trips\VoidTripSettlementPayment
+    {
+        if ($getShared) {
+            return static::getSharedInstance('voidTripSettlementPayment');
+        }
+
+        $db = db_connect();
+
+        return new \App\Application\Trips\VoidTripSettlementPayment(
+            new \App\Infrastructure\Trips\CodeIgniterOperationalTripRepository($db),
+            new \App\Infrastructure\Trips\CodeIgniterTripSettlementPaymentRepository($db),
+            new \App\Infrastructure\Trips\CodeIgniterTripsUnitOfWork($db),
+        );
+    }
+
     public static function tripFormOptions(bool $getShared = true): \App\Application\Trips\GetTripFormOptions
     {
         if ($getShared) {

@@ -12,6 +12,7 @@ use App\Application\Trips\CreateTripExpenseCategoryCommand;
 use App\Application\Trips\DeleteOperationalTripCost;
 use App\Application\Trips\DeleteOperationalTripCostCommand;
 use App\Application\Trips\ListOperationalTrips;
+use App\Application\Trips\MarkTripSettlementPaidCommand;
 use App\Application\Trips\OperationalTripFilters;
 use App\Application\Trips\OperationalTripOperatorView;
 use App\Application\Trips\RegisterTripCashMovementCommand;
@@ -334,6 +335,43 @@ final class OperationalTrips extends BaseController
                 ->setBody($pdf);
         } catch (Throwable $exception) {
             return $this->failure($exception, 'No se pudo generar la liquidación del chofer.', '/viajes/operativos/' . $tripId);
+        }
+    }
+
+    /**
+     * Marca como pagada la liquidación del chofer del viaje. El importe no se
+     * recibe del navegador: sale de la liquidación calculada en el servidor.
+     */
+    public function markSettlementPaid(int $tripId): RedirectResponse
+    {
+        try {
+            $command = new MarkTripSettlementPaidCommand(
+                $tripId,
+                $this->optionalDate($this->request->getPost('fecha_pago'), 'La fecha de pago'),
+                $this->optionalInt('medio_pago_id'),
+                $this->text('comprobante', 80),
+                $this->text('observaciones', 500),
+            );
+            service('markTripSettlementPaid')->execute($this->actor(), $command);
+
+            return redirect()->to('/viajes/operativos/' . $tripId)->with('success', 'La liquidación del chofer quedó marcada como pagada.');
+        } catch (Throwable $exception) {
+            return $this->failure($exception, 'No se pudo marcar el pago de la liquidación.', '/viajes/operativos/' . $tripId);
+        }
+    }
+
+    public function voidSettlementPayment(int $tripId): RedirectResponse
+    {
+        try {
+            service('voidTripSettlementPayment')->execute(
+                $this->actor(),
+                $tripId,
+                trim((string) $this->request->getPost('motivo_anulacion')),
+            );
+
+            return redirect()->to('/viajes/operativos/' . $tripId)->with('success', 'El pago de la liquidación quedó revertido.');
+        } catch (Throwable $exception) {
+            return $this->failure($exception, 'No se pudo revertir el pago de la liquidación.', '/viajes/operativos/' . $tripId);
         }
     }
 

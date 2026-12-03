@@ -23,6 +23,7 @@ const driverExpenses = computed(() => props.data.driverExpenses ?? [])
 const cashMovements = computed(() => props.data.cashMovements ?? [])
 const cashExpenses = computed(() => props.data.cashExpenses ?? [])
 const draft = computed(() => props.data.status !== 'DEFINITIVA')
+const paid = computed(() => Boolean(props.data.paid))
 const available = computed(() => Boolean(props.data.available))
 // Cuenta corriente del chofer: lo adelantado menos lo gastado con esa caja y las
 // devoluciones. Se descuenta de la liquidación; la caja no queda pendiente.
@@ -67,6 +68,10 @@ const identity = computed(() => [
 
     <p data-testid="driver-settlement-status" class="mb-5 rounded-lg border px-4 py-3 text-sm font-semibold" :class="draft ? 'border-warning/40 bg-warning-subtle text-warning-strong' : 'border-success/40 bg-success-subtle text-success-strong'">
       {{ draft ? 'BORRADOR' : 'LIQUIDACIÓN DEFINITIVA' }} · {{ data.status_label }}
+    </p>
+
+    <p v-if="paid" data-testid="driver-settlement-paid" class="mb-5 rounded-lg border border-success/40 bg-success-subtle px-4 py-3 text-sm font-semibold text-success-strong">
+      LIQUIDACIÓN PAGADA · {{ fmtDate(data.payment?.fecha_pago) }} · {{ money(data.payment?.total_ars) }}<template v-if="data.payment?.pagado_por_nombre"> · {{ data.payment.pagado_por_nombre }}</template><template v-if="data.payment?.medio_pago"> · {{ data.payment.medio_pago }}</template>
     </p>
 
     <PanelCard title="Viaje y chofer" class="mb-5">

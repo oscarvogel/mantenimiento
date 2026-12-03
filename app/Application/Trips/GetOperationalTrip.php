@@ -60,6 +60,8 @@ final class GetOperationalTrip
             'driverSettlementPdf' => base_url('viajes/operativos/' . $tripId . '/liquidacion-chofer.pdf'),
             'driverSettlement' => base_url('viajes/operativos/' . $tripId . '/liquidacion-chofer'),
             'companyResult' => base_url('viajes/operativos/' . $tripId . '/resultado-empresa'),
+            'markSettlementPaid' => base_url('viajes/operativos/' . $tripId . '/liquidacion/pagar'),
+            'voidSettlementPayment' => base_url('viajes/operativos/' . $tripId . '/liquidacion/revertir'),
             'fuel' => base_url('viajes/operativos/' . $tripId . '/combustible'),
             'expense' => base_url('viajes/operativos/' . $tripId . '/gastos'),
             'reattributeExpenses' => base_url('viajes/operativos/' . $tripId . '/gastos/reatribuir-caja'),
@@ -95,6 +97,16 @@ final class GetOperationalTrip
             && ($detail['trip']['estado'] ?? null) !== Trip::CANCELADO;
         $detail['canViewCompanyResult'] = GetTripCompanyResult::canView($actor)
             && ($detail['trip']['estado'] ?? null) !== Trip::CANCELADO;
+        // El pago de la liquidación es una acción separada de verla: se exige
+        // `viajes.liquidar` y que el viaje esté finalizado.
+        $settlementPaid = ($detail['settlement_payment'] ?? null) !== null;
+        $detail['settlement_paid'] = $settlementPaid;
+        $detail['canMarkSettlementPaid'] = $actor->hasPermission(MarkTripSettlementPaid::PERMISSION)
+            && ($detail['trip']['estado'] ?? null) === Trip::FINALIZADO
+            && ($detail['settlement'] ?? null) !== null
+            && ! $settlementPaid;
+        $detail['canVoidSettlementPayment'] = $actor->hasPermission(MarkTripSettlementPaid::PERMISSION)
+            && $settlementPaid;
 
         return $detail;
     }

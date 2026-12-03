@@ -9,6 +9,7 @@ import AutocompleteSelect from './components/AutocompleteSelect.vue'
 import LocalityCreateModal from './components/LocalityCreateModal.vue'
 import TripConceptCreateModal from './components/TripConceptCreateModal.vue'
 import TripExpenseCategoryCreateModal from './components/TripExpenseCategoryCreateModal.vue'
+import TripSettlementPaymentModal from './components/TripSettlementPaymentModal.vue'
 import TripLegLiquidationBasisFields from './components/TripLegLiquidationBasisFields.vue'
 import { fieldClass, primaryButton, secondaryButton, dangerButton, nowLocal } from './helpers.js'
 import { useAlerts } from '../../composables/useAlerts.js'
@@ -35,6 +36,12 @@ const cashMovements = computed(() => props.data.cashMovements ?? [])
 const otherEarnings = computed(() => props.data.otherEarnings ?? [])
 const logbook = computed(() => props.data.logbook ?? [])
 const settlement = computed(() => props.data.settlement ?? null)
+const settlementPayment = computed(() => props.data.settlement_payment ?? null)
+const canMarkSettlementPaid = computed(() => Boolean(props.data.canMarkSettlementPaid))
+const canVoidSettlementPayment = computed(() => Boolean(props.data.canVoidSettlementPayment))
+const settlementDialog = ref(null)
+const openSettlementPayment = () => { settlementDialog.value = 'pay' }
+const openSettlementVoid = () => { settlementDialog.value = 'void' }
 const totals = computed(() => props.data.totals ?? {})
 const legs = computed(() => props.data.legs ?? [])
 const consumption = computed(() => props.data.consumption ?? {})
@@ -1226,6 +1233,13 @@ const facts = computed(() => {
       <template #header-actions>
         <span class="rounded-pill bg-surface-muted px-2.5 py-1 text-xs font-bold text-ink-muted">Chofer</span>
       </template>
+      <div v-if="settlementPayment" class="mb-4 rounded-lg border border-success/40 bg-success-subtle px-3 py-3 text-sm text-success-strong" data-testid="settlement-paid-banner">
+        <p class="font-bold">Liquidación pagada</p>
+        <p class="mt-1">
+          Se pagó {{ money(settlementPayment.total_ars) }} el {{ fmtDate(settlementPayment.fecha_pago) }}<template v-if="settlementPayment.pagado_por_nombre"> por {{ settlementPayment.pagado_por_nombre }}</template>.<template v-if="settlementPayment.medio_pago"> Medio: {{ settlementPayment.medio_pago }}.</template><template v-if="settlementPayment.comprobante"> Comprobante: {{ settlementPayment.comprobante }}.</template>
+        </p>
+        <p v-if="settlementPayment.observaciones" class="mt-1">{{ settlementPayment.observaciones }}</p>
+      </div>
       <div v-if="canReattributeCompanyExpenses" class="mb-4 rounded-lg border border-warning/30 bg-warning-subtle px-3 py-3 text-sm text-warning-strong">
         <p><strong>{{ money(companyPaidExpensesAmount) }}</strong> en {{ companyPaidExpenses.length === 1 ? 'un gasto está marcado' : `${companyPaidExpenses.length} gastos están marcados` }} como «Pagado por: Empresa» y no descuentan el adelanto.</p>
         <p class="mt-1">Si el chofer los pagó con la plata del adelanto, pasalos a «Caja del chofer». El total a liquidar se recalcula al instante.</p>
@@ -1249,6 +1263,12 @@ const facts = computed(() => {
           <div class="mt-4 flex items-center justify-between gap-3 rounded-lg bg-primary/10 px-3 py-3">
             <p class="text-sm font-bold text-ink">Total a liquidar</p>
             <p class="text-xl font-extrabold" :class="settlement.total_ars < 0 ? 'text-danger-strong' : 'text-primary'">{{ money(settlement.total_ars) }}</p>
+          </div>
+          <div v-if="canMarkSettlementPaid" class="mt-3">
+            <button type="button" :class="primaryButton" data-testid="mark-settlement-paid" @click="openSettlementPayment">Marcar liquidación como pagada</button>
+          </div>
+          <div v-else-if="canVoidSettlementPayment" class="mt-3">
+            <button type="button" :class="dangerButton" data-testid="void-settlement-payment" @click="openSettlementVoid">Revertir pago</button>
           </div>
           <div v-if="otherEarnings.length" class="mt-3 rounded-2xl bg-surface-subtle p-3">
             <p class="text-xs font-semibold uppercase tracking-wide text-ink-muted">Detalle de haberes</p>
@@ -1793,6 +1813,16 @@ const facts = computed(() => {
       :csrf="csrf"
       @close="closeCategoryModal"
       @created="applyCreatedCategory"
+    />
+
+    <TripSettlementPaymentModal
+      v-if="settlementDialog"
+      :mode="settlementDialog"
+      :data="data"
+      :csrf="csrf"
+      :settlement="settlement"
+      :payment="settlementPayment"
+      @close="settlementDialog = null"
     />
   </div>
 </template>

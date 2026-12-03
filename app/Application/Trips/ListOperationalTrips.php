@@ -103,6 +103,13 @@ final class ListOperationalTrips
                     array_keys(self::STATUS_LABELS + self::DERIVED_STATUS_LABELS),
                     array_values(self::STATUS_LABELS + self::DERIVED_STATUS_LABELS),
                 ),
+                // El pago de la liquidación del chofer es un filtro aparte del
+                // estado del viaje: un viaje finalizado puede estar pagado o no.
+                'settlements' => [
+                    ['value' => '', 'label' => 'Todos'],
+                    ['value' => OperationalTripFilters::LIQUIDACION_PENDIENTE, 'label' => 'Pendiente de pago'],
+                    ['value' => OperationalTripFilters::LIQUIDACION_PAGADA, 'label' => 'Liquidación pagada'],
+                ],
             ],
             'statusLabels' => self::STATUS_LABELS,
             'trips' => $rows,

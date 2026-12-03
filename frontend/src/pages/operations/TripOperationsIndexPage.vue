@@ -11,7 +11,7 @@ import { fieldClass, primaryButton, secondaryButton, tripRouteCounts, tripRouteL
 const props = defineProps({ data: { type: Object, required: true } })
 
 const filters = computed(() => props.data.filters ?? {})
-const options = computed(() => props.data.options ?? { branches: [], statuses: [], equipment: [] })
+const options = computed(() => props.data.options ?? { branches: [], statuses: [], equipment: [], settlements: [] })
 const trips = computed(() => props.data.trips ?? [])
 const pagination = computed(() => ({
   page: 1,
@@ -106,6 +106,13 @@ const detailUrl = (id) => {
           </select>
         </label>
         <label class="block">
+          <span class="mb-1.5 block text-sm font-semibold text-ink">Pago de liquidación</span>
+          <select name="liquidacion" :class="fieldClass">
+            <option v-for="option in options.settlements ?? []" :key="option.value" :value="option.value" :selected="option.value === (filters.settlement ?? '')">{{ option.label }}</option>
+          </select>
+          <span class="mt-1 block text-xs text-ink-muted">Solo aplica a viajes finalizados.</span>
+        </label>
+        <label class="block">
           <span class="mb-1.5 block text-sm font-semibold text-ink">Patente</span>
           <AutocompleteSelect v-model="plate" name="patente" :options="options.equipment ?? []" placeholder="Elegí tractor o acoplado" />
           <span class="mt-1 block text-xs text-ink-muted">Trae todos los viajes del equipo, del más nuevo al más viejo.</span>
@@ -169,6 +176,13 @@ const detailUrl = (id) => {
                 <span v-if="trip.recorrido_cerrado && trip.estado === 'EN_CURSO'" class="mt-1 block">
                   <span class="inline-flex rounded-full bg-warning-subtle px-2.5 py-1 text-xs font-semibold text-warning-strong">Recorrido cerrado</span>
                   <span class="mt-0.5 block text-xs text-ink-muted">Falta cerrar el viaje</span>
+                </span>
+                <span v-if="trip.liquidacion_pagada" class="mt-1 block" data-testid="settlement-paid-badge">
+                  <span class="inline-flex rounded-full bg-success-subtle px-2.5 py-1 text-xs font-semibold text-success-strong">Liquidación pagada</span>
+                  <span class="mt-0.5 block text-xs text-ink-muted">{{ fmtDate(trip.liquidacion_pagada_at) }}</span>
+                </span>
+                <span v-else-if="trip.estado === 'FINALIZADO'" class="mt-1 block" data-testid="settlement-pending-badge">
+                  <span class="inline-flex rounded-full bg-warning-subtle px-2.5 py-1 text-xs font-semibold text-warning-strong">Pago pendiente</span>
                 </span>
               </td>
               <td class="whitespace-nowrap px-4 py-3 text-ink-muted">{{ fmtDate(trip.fecha_salida_real || trip.fecha_salida_planificada) }}</td>

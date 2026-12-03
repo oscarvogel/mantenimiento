@@ -122,6 +122,20 @@ final class CodeIgniterOperationalTripReadModel implements OperationalTripReadMo
                 $builder->where('v.estado', $filters->status);
             }
         }
+        if ($filters->settlement !== null) {
+            // El pago de la liquidación es una dimensión aparte del estado del
+            // viaje: solo tiene sentido sobre viajes finalizados.
+            $paidTripIds = $this->db->table('viaje_operativo_liquidaciones')
+                ->select('viaje_id')
+                ->where('empresa_id', $companyId)
+                ->where('anulado_at', null);
+            if ($filters->settlement === OperationalTripFilters::LIQUIDACION_PAGADA) {
+                $builder->whereIn('v.id', $paidTripIds);
+            } else {
+                $builder->where('v.estado', Trip::FINALIZADO);
+                $builder->whereNotIn('v.id', $paidTripIds);
+            }
+        }
         if ($filters->plate !== null) {
             // La patente puede ser la del tractor o la de un semirremolque.
             $builder->whereIn('v.id', $this->db->table('viaje_operativo_asignaciones a')
@@ -157,6 +171,7 @@ final class CodeIgniterOperationalTripReadModel implements OperationalTripReadMo
         $assignments = $this->assignmentsFor($companyId, $ids);
         $stops = $this->stopsFor($companyId, $ids);
         $legs = $this->legsFor($companyId, $ids);
+        $payments = $this->settlementPaymentsFor($companyId, $ids);
 
         $items = [];
         foreach ($rows as $row) {
@@ -190,6 +205,9 @@ final class CodeIgniterOperationalTripReadModel implements OperationalTripReadMo
                     && $tripLegs['tramos'] > 0
                     && $tripLegs['tramos_cerrados'] === $tripLegs['tramos'],
                 'fecha_fin_ultimo' => $tripLegs['fecha_fin_ultimo'] ?? null,
+                'liquidacion_pagada' => isset($payments[$id]),
+                'liquidacion_pagada_at' => $payments[$id]['fecha_pago'] ?? null,
+                'liquidacion_pagada_total_ars' => isset($payments[$id]) ? $payments[$id]['total_ars'] : null,
             ];
         }
 
@@ -304,8 +322,66 @@ final class CodeIgniterOperationalTripReadModel implements OperationalTripReadMo
             'cashMovements' => $this->cashMovementDetails($companyId, $tripId),
             'otherEarnings' => $this->otherEarningDetails($companyId, $tripId),
             'logbook' => $this->logbookDetails($companyId, $tripId),
+            'settlement_payment' => $this->settlementPayment($companyId, $tripId),
             'options' => $this->costOptions($companyId),
         ];
+    }
+
+    /**
+     * Pago activo de la liquidación del chofer para el detalle del viaje.
+     *
+     * @return array<string,mixed>|null
+     */
+    private function settlementPayment(int $companyId, int $tripId): ?array
+    {
+        $row = $this->db->table('viaje_operativo_liquidaciones l')
+            ->select('l.id, l.empleado_id, l.fecha_pago, l.comision_ars, l.otros_haberes_ars, l.gastos_chofer_ars, l.anticipos_ars, l.caja_ars, l.total_ars, l.medio_pago_id, l.comprobante, l.observaciones, l.pagado_por, l.created_at, u.nombre AS pagado_por_nombre, m.nombre AS medio_pago')
+            ->join('usuarios u', 'u.id = l.pagado_por', 'left')
+            ->join('viajes_medios_pago m', 'm.id = l.medio_pago_id AND m.empresa_id = l.empresa_id', 'left')
+            ->where('l.empresa_id', $companyId)
+            ->where('l.viaje_id', $tripId)
+            ->where('l.anulado_at', null)
+            ->get()->getRowArray();
+
+        if ($row === null) {
+            return null;
+        }
+
+        foreach (['comision_ars', 'otros_haberes_ars', 'gastos_chofer_ars', 'anticipos_ars', 'caja_ars', 'total_ars'] as $field) {
+            $row[$field] = (float) ($row[$field] ?? 0);
+        }
+        foreach (['id', 'empleado_id', 'pagado_por'] as $field) {
+            $row[$field] = (int) $row[$field];
+        }
+        $row['medio_pago_id'] = $row['medio_pago_id'] === null ? null : (int) $row['medio_pago_id'];
+
+        return $row;
+    }
+
+    /**
+     * Pagos activos de la liquidación para la página del listado.
+     *
+     * @param list<int> $ids
+     * @return array<int,array{fecha_pago:string,total_ars:float}>
+     */
+    private function settlementPaymentsFor(int $companyId, array $ids): array
+    {
+        $rows = $this->db->table('viaje_operativo_liquidaciones')
+            ->select('viaje_id, fecha_pago, total_ars')
+            ->where('empresa_id', $companyId)
+            ->where('anulado_at', null)
+            ->whereIn('viaje_id', $ids)
+            ->get()->getResultArray();
+
+        $payments = [];
+        foreach ($rows as $row) {
+            $payments[(int) $row['viaje_id']] = [
+                'fecha_pago' => (string) $row['fecha_pago'],
+                'total_ars' => (float) $row['total_ars'],
+            ];
+        }
+
+        return $payments;
     }
 
     /**

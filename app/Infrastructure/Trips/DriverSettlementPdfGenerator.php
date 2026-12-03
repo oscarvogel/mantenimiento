@@ -42,6 +42,12 @@ final class DriverSettlementPdfGenerator implements DriverSettlementPdfRenderer
             $pdf->SetTextColor(133, 77, 14);
             $pdf->SetFont('Arial', 'B', 10);
             $pdf->Cell(0, 8, $this->pdfText('BORRADOR - ' . (string) ($statement['status_label'] ?? '')), 0, 1, 'L', true);
+        } elseif (($statement['paid'] ?? false) === true) {
+            $payment = $statement['payment'] ?? [];
+            $pdf->SetFillColor(220, 252, 231);
+            $pdf->SetTextColor(22, 101, 52);
+            $pdf->SetFont('Arial', 'B', 10);
+            $pdf->Cell(0, 8, $this->pdfText('PAGADA - ' . $this->date($payment['fecha_pago'] ?? null) . ' - ' . $this->money($payment['total_ars'] ?? 0)), 0, 1, 'L', true);
         }
         $pdf->SetTextColor(0, 0, 0);
         $pdf->SetFont('Arial', '', 10);

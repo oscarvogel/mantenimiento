@@ -41,6 +41,7 @@ final class DriverSettlementStatement
         $definitive = $status === Trip::FINALIZADO;
         $totals = $detail['totals'] ?? [];
         $settlement = $detail['settlement'] ?? null;
+        $payment = $detail['settlement_payment'] ?? null;
 
         $drivers = array_values(array_filter(
             $detail['assignments'] ?? [],
@@ -114,6 +115,22 @@ final class DriverSettlementStatement
             ],
             'available' => $settlement !== null,
             'pending' => $settlement !== null ? null : self::pendingReason($totals, $detail['legs'] ?? []),
+            'paid' => $payment !== null,
+            'payment' => $payment === null ? null : [
+                'fecha_pago' => $payment['fecha_pago'] ?? null,
+                'total_ars' => (float) ($payment['total_ars'] ?? 0),
+                'comision_ars' => (float) ($payment['comision_ars'] ?? 0),
+                'otros_haberes_ars' => (float) ($payment['otros_haberes_ars'] ?? 0),
+                'gastos_chofer_ars' => (float) ($payment['gastos_chofer_ars'] ?? 0),
+                'anticipos_ars' => (float) ($payment['anticipos_ars'] ?? 0),
+                'caja_ars' => (float) ($payment['caja_ars'] ?? 0),
+                'pagado_por_nombre' => $payment['pagado_por_nombre'] ?? null,
+                'medio_pago' => $payment['medio_pago'] ?? null,
+                'comprobante' => $payment['comprobante'] ?? null,
+                'observaciones' => $payment['observaciones'] ?? null,
+            ],
+            'canMarkPaid' => (bool) ($detail['canMarkSettlementPaid'] ?? false),
+            'canVoidPaid' => (bool) ($detail['canVoidSettlementPayment'] ?? false),
         ];
     }
 

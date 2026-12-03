@@ -191,6 +191,7 @@ Los adelantos no cambian el margen del viaje; solo la liquidación final.
 | Tablero de viajes operativos con viajes en curso, KPIs y gráficos | Implementado | `OperationalTripsDashboard`, `GetOperationalTripsDashboard` |
 | Filtro por patente y orden por fecha de salida (ascendente / descendente) en el tablero de viajes operativos | Implementado | `OperationalTripFilters`, `CodeIgniterOperationalTripReadModel` |
 | Estado derivado "recorrido cerrado": viaje En curso cuyos tramos tienen todos `fecha_fin` | Implementado | `CodeIgniterOperationalTripReadModel` (derivado, no persistido) |
+| Pago de la liquidación del chofer por viaje, con snapshot del desglose y reversión | Implementado | `viaje_operativo_liquidaciones`, `MarkTripSettlementPaid`, `VoidTripSettlementPayment` |
 | Sugerencia de cierre (fecha del último tramo cerrado y km actual del tractor) para cerrar un viaje cuyo recorrido ya terminó | Implementado | `GetOperationalTrip::cierre()` |
 | `fecha_regreso_planificada` mantenida por el sistema como fecha del último tramo cerrado | Implementado | `AddTripLeg`, `UpdateTripLeg`, `Trip::syncPlannedReturn` |
 
@@ -201,10 +202,10 @@ queda es lo que la Fase 2 define y lo que depende de una respuesta del cliente:
 
 | Falta | Impacto | Depende de |
 |---|---|---|
-| Aprobación de la liquidación del chofer | El importe a liquidar se calcula y se muestra, pero nadie lo aprueba: no hay estado ni responsable. | Fase 2 de la sección 12.2 |
-| Pago de la liquidación | No hay registro de pagos ni comprobante de pago. | Fase 2 de la sección 12.2 |
-| Permiso `viajes.liquidar` | Sin el permiso no se puede separar la aprobación del resto de los permisos de viajes. | Fase 2 de la sección 12.2 |
-| Definición de la liquidación por viaje o por período | Cambia la pantalla y el modelo de la Fase 2. | Sección 16, pregunta al cliente |
+| Aprobación de la liquidación del chofer | El pago por viaje ya se registra, pero no hay una aprobación previa con responsable y fecha. | Fase 2 de la sección 12.2 |
+| Pago de la liquidación por período | El pago por viaje está implementado. Falta acumular varios viajes por chofer y período en una sola liquidación. | Sección 16, pregunta al cliente |
+| Permiso `viajes.liquidar` | Implementado: separa el pago de la consulta de la liquidación. | Cerrado |
+| Definición de la liquidación por viaje o por período | El cliente confirmó el pago por viaje para esta etapa; queda abierta la acumulación por período. | Sección 16, pregunta al cliente |
 
 ### 4.2.1 Viajes que quedaron En curso con el recorrido terminado
 
@@ -1006,7 +1007,9 @@ Checklist para aprobar la Fase 1:
 Checklist de la Fase 2 (aprobación y pago de liquidaciones), pendiente:
 
 - [ ] Estado de aprobación de la liquidación, con responsable y fecha.
-- [ ] Registro de pagos y comprobante de pago.
-- [ ] Permiso `viajes.liquidar`.
+- [x] Registro de pagos por viaje, con snapshot del desglose y reversión auditada.
+- [x] Permiso `viajes.liquidar`.
 - [x] PDF separado de liquidación para el chofer, sin margen ni rentabilidad interna.
-- [ ] Definición de si la liquidación se paga por viaje o se acumula por chofer y período (pregunta de la sección 16).
+- [x] Sello `PAGADA` en la liquidación cuando el pago está registrado.
+- [ ] Comprobante de pago como documento separado.
+- [ ] Definición de si la liquidación se paga por viaje o se acumula por chofer y período (pregunta de la sección 16). El pago por viaje está implementado; falta la acumulación.

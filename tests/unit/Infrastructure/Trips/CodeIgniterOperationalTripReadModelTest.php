@@ -79,6 +79,14 @@ final class CodeIgniterOperationalTripReadModelTest extends TestCase
             fecha_inicio TEXT NULL, fecha_fin TEXT NULL, observaciones TEXT NULL, anulado_at TEXT NULL, anulado_por INTEGER NULL, motivo_anulacion TEXT NULL
         )');
         $this->database->query('CREATE TABLE usuarios (id INTEGER PRIMARY KEY, nombre TEXT)');
+        $this->database->query('CREATE TABLE viaje_operativo_liquidaciones (
+            id INTEGER PRIMARY KEY, empresa_id INTEGER, sucursal_id INTEGER, viaje_id INTEGER, empleado_id INTEGER,
+            fecha_pago TEXT, comision_ars REAL DEFAULT 0, otros_haberes_ars REAL DEFAULT 0,
+            gastos_chofer_ars REAL DEFAULT 0, anticipos_ars REAL DEFAULT 0, caja_ars REAL DEFAULT 0,
+            total_ars REAL DEFAULT 0, medio_pago_id INTEGER NULL, comprobante TEXT NULL,
+            observaciones TEXT NULL, pagado_por INTEGER, created_at TEXT NULL, updated_at TEXT NULL,
+            anulado_at TEXT NULL, anulado_por INTEGER NULL, motivo_anulacion TEXT NULL
+        )');
         $this->database->query('CREATE TABLE viaje_operativo_caja_movimientos (
             id INTEGER PRIMARY KEY, viaje_id INTEGER, empresa_id INTEGER, sucursal_id INTEGER, tipo TEXT,
             fecha TEXT, importe REAL, moneda TEXT, cotizacion REAL, importe_ars REAL, observaciones TEXT NULL, deleted_at TEXT NULL
@@ -563,5 +571,59 @@ final class CodeIgniterOperationalTripReadModelTest extends TestCase
         self::assertSame(30.0, $detail['legs'][1]['toneladas_liquidacion']);
         self::assertSame(45_000.0, $detail['legs'][1]['precio_unitario_liquidacion']);
         self::assertSame(1_350_000.0, $detail['legs'][1]['flete_liquidacion_ars']);
+    }
+
+    public function testSettlementPaymentIsExposedAndFilteredApartFromTheTripStatus(): void
+    {
+        $this->database->table('usuarios')->insert(['id' => 1, 'nombre' => 'Administración']);
+        $this->database->table('viajes_operativos')->insertBatch([
+            [
+                'id' => 2, 'empresa_id' => 5, 'sucursal_id' => 10, 'numero' => 43, 'estado' => 'FINALIZADO',
+                'fecha_salida_planificada' => '2026-11-01 08:00:00', 'fecha_regreso_planificada' => '2026-11-05 18:00:00',
+                'fecha_salida_real' => '2026-11-01 08:00:00', 'fecha_regreso_real' => '2026-11-05 18:00:00',
+                'km_salida' => 1_000, 'km_regreso' => 2_000, 'observaciones' => null, 'motivo_cancelacion' => null,
+                'created_at' => '2026-11-01 07:00:00',
+            ],
+            [
+                'id' => 3, 'empresa_id' => 5, 'sucursal_id' => 10, 'numero' => 44, 'estado' => 'FINALIZADO',
+                'fecha_salida_planificada' => '2026-11-02 08:00:00', 'fecha_regreso_planificada' => '2026-11-06 18:00:00',
+                'fecha_salida_real' => '2026-11-02 08:00:00', 'fecha_regreso_real' => '2026-11-06 18:00:00',
+                'km_salida' => 3_000, 'km_regreso' => 4_000, 'observaciones' => null, 'motivo_cancelacion' => null,
+                'created_at' => '2026-11-02 07:00:00',
+            ],
+        ]);
+        $this->database->table('viaje_operativo_asignaciones')->insertBatch([
+            ['id' => 10, 'viaje_id' => 2, 'empresa_id' => 5, 'sucursal_id' => 10, 'rol' => 'CHOFER', 'equipo_id' => null, 'empleado_id' => 11, 'desde' => '2026-11-01 08:00:00', 'hasta' => null, 'motivo' => null, 'porcentaje_liquidacion' => 14.0],
+            ['id' => 11, 'viaje_id' => 3, 'empresa_id' => 5, 'sucursal_id' => 10, 'rol' => 'CHOFER', 'equipo_id' => null, 'empleado_id' => 11, 'desde' => '2026-11-02 08:00:00', 'hasta' => null, 'motivo' => null, 'porcentaje_liquidacion' => 14.0],
+        ]);
+        $this->database->table('viaje_operativo_liquidaciones')->insert([
+            'id' => 1, 'empresa_id' => 5, 'sucursal_id' => 10, 'viaje_id' => 2, 'empleado_id' => 11,
+            'fecha_pago' => '2026-12-03 10:00:00', 'comision_ars' => 714_000, 'otros_haberes_ars' => 20_000,
+            'gastos_chofer_ars' => 15_000, 'anticipos_ars' => 10_000, 'caja_ars' => 65_000, 'total_ars' => 674_000,
+            'medio_pago_id' => null, 'comprobante' => 'R-1', 'observaciones' => null, 'pagado_por' => 1,
+            'created_at' => '2026-12-03 10:00:00', 'updated_at' => null, 'anulado_at' => null,
+            'anulado_por' => null, 'motivo_anulacion' => null,
+        ]);
+
+        $readModel = new CodeIgniterOperationalTripReadModel($this->database);
+        $all = $readModel->list(5, [10], new OperationalTripFilters(), 1, 25);
+        $byNumber = [];
+        foreach ($all['items'] as $item) {
+            $byNumber[$item['numero']] = $item;
+        }
+        self::assertTrue($byNumber[43]['liquidacion_pagada']);
+        self::assertSame('2026-12-03 10:00:00', $byNumber[43]['liquidacion_pagada_at']);
+        self::assertSame(674_000.0, $byNumber[43]['liquidacion_pagada_total_ars']);
+        self::assertFalse($byNumber[44]['liquidacion_pagada']);
+
+        $paid = $readModel->list(5, [10], new OperationalTripFilters(settlement: OperationalTripFilters::LIQUIDACION_PAGADA), 1, 25);
+        self::assertSame([43], array_column($paid['items'], 'numero'));
+
+        $pending = $readModel->list(5, [10], new OperationalTripFilters(settlement: OperationalTripFilters::LIQUIDACION_PENDIENTE), 1, 25);
+        self::assertSame([44], array_column($pending['items'], 'numero'));
+
+        $detail = $readModel->find(5, [10], 2);
+        self::assertSame('Administración', $detail['settlement_payment']['pagado_por_nombre']);
+        self::assertSame(674_000.0, $detail['settlement_payment']['total_ars']);
     }
 }
