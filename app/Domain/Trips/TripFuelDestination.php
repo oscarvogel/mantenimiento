@@ -10,13 +10,15 @@ use DomainException;
  * Destino de una carga de combustible del viaje.
  *
  * El tractor es el que se mide en L/100 km. La cámara fría (equipo de frío del
- * acoplado) se carga en el mismo viaje y suma como costo, pero no como consumo
- * del camión: sumarla inflaba el rendimiento y el promedio de la flota.
+ * acoplado) y la urea (AdBlue) se cargan en el mismo viaje y suman como costo,
+ * pero no como consumo del camión: sumarlas inflaba el rendimiento y el
+ * promedio de la flota.
  */
 enum TripFuelDestination: string
 {
     case Tractor = 'TRACTOR';
     case CamaraFria = 'CAMARA_FRIA';
+    case Urea = 'UREA';
 
     /**
      * Interpreta el valor del formulario. Vacío significa tractor: es el
@@ -30,7 +32,7 @@ enum TripFuelDestination: string
         }
 
         return self::tryFrom($raw)
-            ?? throw new DomainException('El destino del combustible debe ser «Camión» o «Cámara fría».');
+            ?? throw new DomainException('El destino del combustible debe ser «Camión», «Cámara fría» o «Urea».');
     }
 
     public function countsForTruckConsumption(): bool
@@ -43,6 +45,15 @@ enum TripFuelDestination: string
         return match ($this) {
             self::Tractor => 'Camión',
             self::CamaraFria => 'Cámara fría',
+            self::Urea => 'Urea',
         };
+    }
+
+    /** Etiqueta tolerante para valores viejos o desconocidos. */
+    public static function labelFor(?string $value): string
+    {
+        $raw = strtoupper(trim((string) $value));
+
+        return self::tryFrom($raw)?->label() ?? 'Camión';
     }
 }

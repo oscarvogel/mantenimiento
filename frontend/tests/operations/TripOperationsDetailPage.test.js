@@ -369,6 +369,7 @@ describe('detalle de viaje operativo', () => {
     const destination = open.get('form[action="/mantenimiento/viajes/operativos/42/combustible"] select[name="destino"]')
     expect(destination.element.value).toBe('TRACTOR')
     expect(destination.text()).toContain('Cámara fría')
+    expect(destination.text()).toContain('Urea')
     open.unmount()
 
     const finished = mount(TripOperationsDetailPage, {

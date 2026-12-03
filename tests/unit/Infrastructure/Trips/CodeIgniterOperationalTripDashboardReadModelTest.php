@@ -144,13 +144,15 @@ final class CodeIgniterOperationalTripDashboardReadModelTest extends TestCase
             ['id' => 4, 'viaje_id' => 1, 'empresa_id' => 5, 'litros' => 40, 'destino' => 'TRACTOR', 'importe_ars' => null, 'deleted_at' => null],
             ['id' => 5, 'viaje_id' => 1, 'empresa_id' => 5, 'litros' => 999, 'destino' => 'TRACTOR', 'importe_ars' => 999999, 'deleted_at' => '2026-10-02 10:00:00'],
             ['id' => 6, 'viaje_id' => 1, 'empresa_id' => 5, 'litros' => 60, 'destino' => 'CAMARA_FRIA', 'importe_ars' => 60000, 'deleted_at' => null],
+            ['id' => 7, 'viaje_id' => 1, 'empresa_id' => 5, 'litros' => 10, 'destino' => 'UREA', 'importe_ars' => 10000, 'deleted_at' => null],
         ]);
         $this->database->table('viaje_operativo_gastos')->insert(['id' => 4, 'viaje_id' => 1, 'empresa_id' => 5, 'importe_ars' => 777777, 'deleted_at' => '2026-10-02 10:00:00']);
         $trip1 = array_column($readModel->trips(5, [10], new OperationalTripFilters()), null, 'id')[1];
-        self::assertSame(200.0, $trip1['litros']);
+        self::assertSame(210.0, $trip1['litros']);
         self::assertSame(140.0, $trip1['litros_tractor']);
         self::assertSame(60.0, $trip1['litros_camara_fria']);
-        self::assertSame(160000.0, $trip1['combustible_ars']);
+        self::assertSame(10.0, $trip1['litros_urea']);
+        self::assertSame(170000.0, $trip1['combustible_ars']);
         self::assertSame(50000.0, $trip1['gastos_ars']);
         self::assertNull($byId[4]['km_regreso']);
 

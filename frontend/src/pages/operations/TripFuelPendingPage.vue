@@ -119,6 +119,7 @@ const statusBadge = {
               <div class="flex flex-wrap items-center gap-2">
                 <a :href="load.url" class="font-semibold text-primary hover:text-primary-hover">Viaje #{{ load.viaje_numero }}</a>
                 <span class="rounded-full px-2 py-0.5 text-xs font-semibold" :class="statusBadge[load.viaje_estado] ?? statusBadge.FINALIZADO">{{ statusLabel[load.viaje_estado] ?? load.viaje_estado }}</span>
+                <span class="rounded-full bg-surface-muted px-2 py-0.5 text-xs font-semibold text-ink-muted">{{ load.destino_label || 'Camión' }}</span>
               </div>
               <p class="mt-1 text-xs text-ink-muted">{{ load.tractor || 'Sin tractor' }}<template v-if="load.sucursal"> · {{ load.sucursal }}</template></p>
             </div>

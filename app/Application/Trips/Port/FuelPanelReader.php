@@ -33,9 +33,9 @@ interface FuelPanelReader
      *     id:int, numero:int, estado:string, sucursal_id:int, sucursal:?string,
      *     fecha_salida_real:?string, fecha_regreso_real:?string,
      *     km_salida:?int, km_regreso:?int, patente:?string, equipo_id:?int,
-     *     litros:float, litros_camara_fria:float, cargas:int, importe_ars:float,
+     *     litros:float, litros_camara_fria:float, litros_urea:float, litros_total:float, cargas:int, importe_ars:float,
      *     cargas_sin_precio:int, litros_sin_precio:float,
-     *     cargas_pendientes:list<array{id:int, litros:float, fecha:?string, estacion:?string, comprobante:?string}>
+     *     cargas_pendientes:list<array{id:int, litros:float, destino:string, destino_label:string, fecha:?string, estacion:?string, comprobante:?string}>
      * }>
      */
     public function viajes(int $companyId, ?array $branchIds, FuelPanelFilters $filters): array;

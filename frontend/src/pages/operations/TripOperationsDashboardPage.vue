@@ -47,9 +47,14 @@ const isFiltered = computed(() => ['from', 'to', 'branchId', 'equipmentId', 'cus
 const hasData = computed(() => Number(summary.value.total) > 0 || Number(summary.value.active_total) > 0)
 const consumptionAvailable = computed(() => summary.value.liters_per_100 !== null && summary.value.liters_per_100 !== undefined)
 const directResult = computed(() => Number(summary.value.billing_ars || 0) - Number(summary.value.fuel_cost_ars || 0) - Number(summary.value.expenses_ars || 0))
-const chamberFuelHint = computed(() => Number(summary.value.liters_camara_fria ?? 0) > 0
-  ? `+ ${fmt1(summary.value.liters_camara_fria)} L de cámara fría, fuera del consumo`
-  : '')
+const chamberFuelHint = computed(() => {
+  const camara = Number(summary.value.liters_camara_fria ?? 0)
+  const urea = Number(summary.value.liters_urea ?? 0)
+  const parts = []
+  if (camara > 0) parts.push(`+ ${fmt1(camara)} L de cámara fría`)
+  if (urea > 0) parts.push(`+ ${fmt1(urea)} L de urea`)
+  return parts.length ? `${parts.join(' · ')}, fuera del consumo` : ''
+})
 
 const maxStatus = computed(() => Math.max(...statusBreakdown.value.map((item) => Number(item.value) || 0), 1))
 const maxMonthlyTrips = computed(() => Math.max(...monthly.value.map((item) => Number(item.trips) || 0), 1))

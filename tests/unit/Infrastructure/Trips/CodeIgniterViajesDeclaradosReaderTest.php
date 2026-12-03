@@ -78,6 +78,8 @@ final class CodeIgniterViajesDeclaradosReaderTest extends TestCase
             ['id' => 4, 'viaje_id' => 7, 'empresa_id' => 5, 'litros' => '500.00', 'destino' => 'TRACTOR', 'deleted_at' => null],
             // Gasoil de la cámara fría: no se declara contra el tanque del tractor.
             ['id' => 5, 'viaje_id' => 1, 'empresa_id' => 4, 'litros' => '50.00', 'destino' => 'CAMARA_FRIA', 'deleted_at' => null],
+            // Urea: tampoco se declara contra el tanque del tractor.
+            ['id' => 6, 'viaje_id' => 1, 'empresa_id' => 4, 'litros' => '30.00', 'destino' => 'UREA', 'deleted_at' => null],
         ]);
 
         $this->reader = new CodeIgniterViajesDeclaradosReader($this->db, $this->zona);

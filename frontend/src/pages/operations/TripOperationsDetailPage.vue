@@ -137,7 +137,15 @@ const closePreview = computed(() => {
     return { km, litersPer100: null, kmPerLiter: null, warning: 'El odómetro de regreso tiene que ser mayor que el de salida. Revisá los dos contra el tablero.' }
   }
   if (liters <= 0) {
-    return { km, litersPer100: null, kmPerLiter: null, warning: 'No hay litros cargados: el consumo del viaje va a quedar sin calcular.' }
+    const otros = Number(totals.value.fuel_liters_camara_fria ?? 0) + Number(totals.value.fuel_liters_urea ?? 0)
+    return {
+      km,
+      litersPer100: null,
+      kmPerLiter: null,
+      warning: otros > 0
+        ? 'Sólo hay cámara fría o urea: no hay litros del camión, el consumo va a quedar sin calcular.'
+        : 'No hay litros cargados: el consumo del viaje va a quedar sin calcular.',
+    }
   }
   const litersPer100 = Math.round((liters / km) * 1000) / 10
   const kmPerLiter = Math.round((km / liters) * 100) / 100
@@ -791,6 +799,7 @@ const financialNote = computed(() => {
   return null
 })
 const liters = (value) => `${Number(value ?? 0).toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} L`
+const fuelDestinationLabel = (value) => ({ TRACTOR: 'Camión', CAMARA_FRIA: 'Cámara fría', UREA: 'Urea' }[value] ?? 'Camión')
 // Lo que ya está cargado en el viaje, en una sola lista y en un solo lugar:
 // el operador lo necesita ver mientras carga, sin recorrer la pantalla.
 const chargeKinds = {
@@ -1102,7 +1111,7 @@ const facts = computed(() => {
         <article class="rounded-card bg-surface-raised p-4 shadow-card">
           <p class="text-xs font-semibold text-ink-muted">Combustible</p>
           <p class="mt-2 text-xl font-bold text-ink">{{ money(totals.fuel_amount_ars) }}</p>
-          <p class="mt-1 text-xs text-ink-muted">{{ liters(totals.fuel_liters) }}<span v-if="Number(totals.fuel_liters_camara_fria ?? 0) > 0"> · + {{ liters(totals.fuel_liters_camara_fria) }} cámara fría</span></p>
+          <p class="mt-1 text-xs text-ink-muted">{{ liters(totals.fuel_liters) }}<span v-if="Number(totals.fuel_liters_camara_fria ?? 0) > 0"> · + {{ liters(totals.fuel_liters_camara_fria) }} cámara fría</span><span v-if="Number(totals.fuel_liters_urea ?? 0) > 0"> · + {{ liters(totals.fuel_liters_urea) }} urea</span></p>
         </article>
         <article class="rounded-card bg-surface-raised p-4 shadow-card" data-testid="summary-consumption">
           <p class="text-xs font-semibold text-ink-muted">Consumo</p>
@@ -1200,7 +1209,7 @@ const facts = computed(() => {
       <article class="rounded-card bg-surface-raised p-4 shadow-card">
         <p class="text-xs font-semibold text-ink-muted">Combustible</p>
         <p class="mt-2 text-xl font-bold text-ink">{{ liters(totals.fuel_liters) }}</p>
-        <p class="mt-1 text-xs text-ink-muted">{{ money(totals.fuel_amount_ars) }}<span v-if="Number(totals.fuel_liters_camara_fria ?? 0) > 0"> · + {{ liters(totals.fuel_liters_camara_fria) }} cámara fría</span></p>
+        <p class="mt-1 text-xs text-ink-muted">{{ money(totals.fuel_amount_ars) }}<span v-if="Number(totals.fuel_liters_camara_fria ?? 0) > 0"> · + {{ liters(totals.fuel_liters_camara_fria) }} cámara fría</span><span v-if="Number(totals.fuel_liters_urea ?? 0) > 0"> · + {{ liters(totals.fuel_liters_urea) }} urea</span></p>
       </article>
       <article class="rounded-card bg-surface-raised p-4 shadow-card">
         <p class="text-xs font-semibold text-ink-muted">Gastos</p>
@@ -1382,7 +1391,7 @@ const facts = computed(() => {
           <div class="mt-3 grid gap-2 rounded-2xl bg-surface-subtle px-3 py-2 text-sm sm:grid-cols-4" data-testid="close-preview">
             <div><p class="text-xs text-ink-muted">Odómetro de salida</p><p class="font-semibold text-ink">{{ trip.km_salida === null || trip.km_salida === undefined ? '—' : `${number(trip.km_salida)} km` }}</p><button v-if="canEdit" type="button" class="text-xs font-semibold text-primary hover:underline" @click="openTripEdit">Corregir</button></div>
             <div><p class="text-xs text-ink-muted">Km recorridos</p><p class="font-semibold text-ink" data-testid="close-km-recorridos">{{ closePreview.km === null || closePreview.km <= 0 ? '—' : `${number(closePreview.km)} km` }}</p></div>
-            <div><p class="text-xs text-ink-muted">Litros del camión</p><p class="font-semibold text-ink">{{ liters(totals.fuel_liters) }}</p><p v-if="Number(totals.fuel_liters_camara_fria ?? 0) > 0" class="text-xs text-ink-muted">+ {{ liters(totals.fuel_liters_camara_fria) }} cámara fría</p></div>
+            <div><p class="text-xs text-ink-muted">Litros del camión</p><p class="font-semibold text-ink">{{ liters(totals.fuel_liters) }}</p><p v-if="Number(totals.fuel_liters_camara_fria ?? 0) > 0" class="text-xs text-ink-muted">+ {{ liters(totals.fuel_liters_camara_fria) }} cámara fría</p><p v-if="Number(totals.fuel_liters_urea ?? 0) > 0" class="text-xs text-ink-muted">+ {{ liters(totals.fuel_liters_urea) }} urea</p></div>
             <div><p class="text-xs text-ink-muted">Consumo</p><p class="font-semibold text-ink" data-testid="close-consumption">{{ closePreview.litersPer100 === null ? '—' : `${closePreview.litersPer100.toLocaleString('es-AR')} L/100 km` }}</p><p v-if="closePreview.kmPerLiter !== null" class="text-xs text-ink-muted">{{ closePreview.kmPerLiter.toLocaleString('es-AR') }} km/L</p></div>
           </div>
           <p v-if="closePreview.warning" class="mt-3 rounded-lg border border-danger/30 bg-danger-subtle px-3 py-2 text-xs font-semibold text-danger-strong" data-testid="close-consumption-warning">{{ closePreview.warning }}</p>
@@ -1412,7 +1421,7 @@ const facts = computed(() => {
           <table class="ui-table w-full min-w-[52rem] text-left text-sm">
             <thead class="text-xs font-semibold text-ink-subtle"><tr><th class="px-3 py-2">Fecha</th><th class="px-3 py-2 text-right">Litros</th><th class="px-3 py-2">Destino</th><th class="px-3 py-2 text-right">Importe</th><th class="px-3 py-2 text-right">ARS</th><th class="px-3 py-2 text-right">Odómetro</th><th class="px-3 py-2">Tramo</th><th class="px-3 py-2">Estación</th><th class="px-3 py-2">Comprobante</th><th class="px-3 py-2">Observaciones</th><th v-if="canRegisterCosts" class="px-3 py-2">Acciones</th></tr></thead>
             <tbody class="divide-y divide-border-subtle">
-              <tr v-for="load in fuel" :key="load.id"><td class="whitespace-nowrap px-3 py-2 text-ink-muted">{{ fmtDateTime(load.fecha) }}</td><td class="px-3 py-2 text-right text-ink">{{ number(load.litros) }}</td><td class="px-3 py-2 text-ink-muted">{{ load.destino === 'CAMARA_FRIA' ? 'Cámara fría' : 'Camión' }}</td><template v-if="load.importe === null || load.importe === undefined"><td colspan="2" class="px-3 py-2 text-right" data-fuel-without-price><span class="rounded-full bg-warning-subtle px-2 py-0.5 text-xs font-semibold text-warning-strong">Sin precio</span></td></template><template v-else><td class="px-3 py-2 text-right text-ink-muted">{{ money(load.importe, load.moneda) }}</td><td class="px-3 py-2 text-right font-semibold text-ink">{{ money(load.importe_ars) }}</td></template><td class="px-3 py-2 text-right text-ink-muted">{{ load.kilometraje === null ? '—' : number(load.kilometraje) }}</td><td class="px-3 py-2 text-ink-muted">{{ legLabel(load.tramo_id) }}</td><td class="px-3 py-2 text-ink-muted">{{ load.estacion || '—' }}</td><td class="px-3 py-2 text-ink-muted">{{ load.comprobante || '—' }}</td><td class="px-3 py-2 text-ink-muted">{{ load.observaciones || '—' }}</td><td v-if="canRegisterCosts" class="whitespace-nowrap px-3 py-2"><div class="flex gap-2"><button type="button" :class="secondaryButton" @click="openEditModal('fuel', load)">Editar</button><form method="post" :action="movementUrl('fuel', load.id, true)" @submit="confirmDelete($event, 'esta carga de combustible')"><input type="hidden" :name="csrf.name" :value="csrf.hash" /><button type="submit" :class="dangerButton">Quitar</button></form></div></td></tr>
+              <tr v-for="load in fuel" :key="load.id"><td class="whitespace-nowrap px-3 py-2 text-ink-muted">{{ fmtDateTime(load.fecha) }}</td><td class="px-3 py-2 text-right text-ink">{{ number(load.litros) }}</td><td class="px-3 py-2 text-ink-muted">{{ load.destino_label || fuelDestinationLabel(load.destino) }}</td><template v-if="load.importe === null || load.importe === undefined"><td colspan="2" class="px-3 py-2 text-right" data-fuel-without-price><span class="rounded-full bg-warning-subtle px-2 py-0.5 text-xs font-semibold text-warning-strong">Sin precio</span></td></template><template v-else><td class="px-3 py-2 text-right text-ink-muted">{{ money(load.importe, load.moneda) }}</td><td class="px-3 py-2 text-right font-semibold text-ink">{{ money(load.importe_ars) }}</td></template><td class="px-3 py-2 text-right text-ink-muted">{{ load.kilometraje === null ? '—' : number(load.kilometraje) }}</td><td class="px-3 py-2 text-ink-muted">{{ legLabel(load.tramo_id) }}</td><td class="px-3 py-2 text-ink-muted">{{ load.estacion || '—' }}</td><td class="px-3 py-2 text-ink-muted">{{ load.comprobante || '—' }}</td><td class="px-3 py-2 text-ink-muted">{{ load.observaciones || '—' }}</td><td v-if="canRegisterCosts" class="whitespace-nowrap px-3 py-2"><div class="flex gap-2"><button type="button" :class="secondaryButton" @click="openEditModal('fuel', load)">Editar</button><form method="post" :action="movementUrl('fuel', load.id, true)" @submit="confirmDelete($event, 'esta carga de combustible')"><input type="hidden" :name="csrf.name" :value="csrf.hash" /><button type="submit" :class="dangerButton">Quitar</button></form></div></td></tr>
             </tbody>
           </table>
         </div>
@@ -1627,7 +1636,7 @@ const facts = computed(() => {
           <div class="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
             <label class="block"><span class="mb-1 block text-xs font-semibold text-ink-muted">Fecha y hora</span><input type="datetime-local" name="fecha" v-model="entryDraft.fechaHora" required :class="fieldClass" /></label>
             <label class="block"><span class="mb-1 block text-xs font-semibold text-ink-muted">Litros</span><input type="number" name="litros" min="0.01" step="0.01" v-model="entryDraft.litros" required :class="fieldClass" /></label>
-            <label class="block"><span class="mb-1 block text-xs font-semibold text-ink-muted">Destino</span><select name="destino" v-model="entryDraft.destino" :class="fieldClass"><option value="TRACTOR">Camión</option><option value="CAMARA_FRIA">Cámara fría (equipo de frío)</option></select><span class="mt-1 block text-xs text-ink-muted">El gasoil de la cámara fría no entra en el consumo del camión.</span></label>
+            <label class="block"><span class="mb-1 block text-xs font-semibold text-ink-muted">Destino</span><select name="destino" v-model="entryDraft.destino" :class="fieldClass"><option value="TRACTOR">Camión</option><option value="CAMARA_FRIA">Cámara fría (equipo de frío)</option><option value="UREA">Urea (AdBlue)</option></select><span class="mt-1 block text-xs text-ink-muted">La cámara fría y la urea suman al costo, no al consumo del camión.</span></label>
             <label class="block"><span class="mb-1 block text-xs font-semibold text-ink-muted">Importe (opcional)</span><input type="number" name="importe" min="0.01" step="0.01" :value="entryMoney.amount" placeholder="Sin precio todavía" :class="fieldClass" data-fuel-amount @input="onEntryAmountInput" /></label>
             <label class="block"><span class="mb-1 block text-xs font-semibold text-ink-muted">Moneda</span><select name="moneda" :value="entryMoney.currency" :class="fieldClass" @change="onEntryCurrencyChange"><option v-for="currency in currencies" :key="currency.code" :value="currency.code">{{ currency.code }} · {{ currency.label }}</option></select></label>
             <label class="block"><span class="mb-1 block text-xs font-semibold text-ink-muted">Cotización a ARS</span><input type="number" name="cotizacion" min="0.000001" step="0.000001" :value="entryMoney.rate" :disabled="entryRateDisabled" :required="entryMoney.currency !== 'ARS'" :class="fieldClass" @input="onEntryRateInput" /><span v-if="entryMoney.currency !== 'ARS' && !currencyRate(entryMoney.currency)" class="mt-1 block text-xs text-warning-strong">No hay cotización configurada para esta empresa. Ingresala manualmente.</span></label>

@@ -32,8 +32,11 @@ final class OperationalTripSummaryPdfGeneratorTest extends TestCase
                 'flete_facturacion_ars' => 3_850_000, 'flete_liquidacion_ars' => 2_500_000,
             ]],
             'fuel' => [[
-                'fecha' => '2026-08-31 00:00:00', 'litros' => 92, 'importe_ars' => 202_164,
+                'fecha' => '2026-08-31 00:00:00', 'litros' => 92, 'destino' => 'TRACTOR', 'importe_ars' => 202_164,
                 'kilometraje' => 479900, 'estacion' => 'YPF Ruta Zarate', 'comprobante' => null,
+            ], [
+                'fecha' => '2026-08-31 01:00:00', 'litros' => 10, 'destino' => 'UREA', 'importe_ars' => 30_000,
+                'kilometraje' => null, 'estacion' => 'YPF Ruta Zarate', 'comprobante' => null,
             ]],
             'expenses' => [[
                 'fecha' => '2026-09-21 00:00:00', 'categoria' => 'Peaje', 'observaciones' => null,
@@ -48,9 +51,10 @@ final class OperationalTripSummaryPdfGeneratorTest extends TestCase
                 'importe_ars' => 40_000,
             ]],
             'totals' => [
-                'invoice_ars' => 3_850_000, 'fuel_liters' => 92, 'fuel_amount_ars' => 202_164,
-                'expense_amount_ars' => 47_500, 'margin_ars' => 3_060_336,
-                'margin_pct' => 79.49, 'km' => 6_139,
+                'invoice_ars' => 3_850_000, 'fuel_liters' => 92, 'fuel_liters_urea' => 10,
+                'fuel_amount_ars' => 232_164,
+                'expense_amount_ars' => 47_500, 'margin_ars' => 3_030_336,
+                'margin_pct' => 78.71, 'km' => 6_139,
             ],
             'consumption' => ['km' => 6_139, 'liters_per_100' => 35.27],
             'summary' => [
@@ -70,6 +74,7 @@ final class OperationalTripSummaryPdfGeneratorTest extends TestCase
         self::assertStringContainsString('Resumen del viaje', $pdf);
         self::assertStringContainsString(iconv('UTF-8', 'windows-1252//TRANSLIT//IGNORE', 'Liquidación del chofer'), $pdf);
         self::assertStringContainsString('Combustible', $pdf);
+        self::assertStringContainsString('Urea', $pdf);
         self::assertStringContainsString('Margen operativo', $pdf);
         self::assertStringContainsString('Sin dato', $pdf);
         self::assertStringContainsString('Indicadores del viaje', $pdf);
