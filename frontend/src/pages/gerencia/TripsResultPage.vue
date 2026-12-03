@@ -1,5 +1,5 @@
 <script setup>
-import { computed } from 'vue'
+import { computed, nextTick, ref } from 'vue'
 import { ArrowPathIcon, ChartBarIcon, ExclamationTriangleIcon, HomeIcon } from '@heroicons/vue/24/outline'
 import * as format from '../../ui/format.js'
 import { fieldClass, primaryButton, secondaryButton } from '../../ui/buttons.js'
@@ -47,6 +47,19 @@ const branchLabel = computed(() => {
 })
 const periodLabel = computed(() => `${date(filters.value.from)} al ${date(filters.value.to)} · ${branchLabel.value}`)
 const hasTrips = computed(() => pagination.value.total > 0)
+// El período es el dato que explica un reporte vacío: si no hay viajes, los
+// filtros se muestran abiertos. El botón del estado vacío permite reabrirlos
+// si el operador los cerró a mano.
+const filtersPanel = ref(null)
+const fromInput = ref(null)
+const openFilters = async () => {
+  if (filtersPanel.value) {
+    filtersPanel.value.open = true
+    filtersPanel.value.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  }
+  await nextTick()
+  fromInput.value?.focus()
+}
 
 const costComposition = computed(() => {
   const s = summary.value
@@ -145,10 +158,10 @@ const pageUrl = (page) => {
       </a>
     </header>
 
-    <details class="group mt-6 rounded-card bg-surface-raised shadow-card">
+    <details ref="filtersPanel" class="group mt-6 rounded-card bg-surface-raised shadow-card" :open="!hasTrips">
       <summary class="flex min-h-14 cursor-pointer list-none items-center justify-between gap-3 px-4 py-3 marker:hidden sm:px-5">
         <span class="min-w-0">
-          <span class="block text-sm font-semibold text-ink">Período y filtros</span>
+          <span class="block text-sm font-semibold text-ink">Período</span>
           <span class="block truncate text-xs text-ink-muted">{{ periodLabel }}</span>
         </span>
         <span class="text-sm font-semibold text-primary group-open:hidden">Editar</span>
@@ -157,7 +170,7 @@ const pageUrl = (page) => {
       <form :action="links.index" method="get" class="grid gap-3 border-t border-border-subtle p-4 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-7 xl:items-end">
         <label class="block">
           <span class="mb-1.5 block text-sm font-semibold text-ink">Desde</span>
-          <input type="date" name="desde" :value="filters.from ?? ''" :class="fieldClass" />
+          <input ref="fromInput" type="date" name="desde" :value="filters.from ?? ''" :class="fieldClass" />
         </label>
         <label class="block">
           <span class="mb-1.5 block text-sm font-semibold text-ink">Hasta</span>
@@ -417,10 +430,15 @@ const pageUrl = (page) => {
 
     <section v-if="!hasTrips" class="mt-6 rounded-card bg-surface-raised p-8 text-center shadow-card">
       <p class="text-lg font-bold text-ink">No hay viajes cerrados en el período</p>
+      <p class="mx-auto mt-1 max-w-2xl text-sm text-ink-muted">Período consultado: {{ periodLabel }}</p>
       <p class="mx-auto mt-2 max-w-2xl text-sm leading-6 text-ink-muted">
         Probá ampliar las fechas o quitar filtros. Solo entran los viajes operativos finalizados cuya fecha de cierre
         cae dentro del rango.
       </p>
+      <div class="mt-4 flex flex-wrap items-center justify-center gap-2">
+        <button type="button" :class="primaryButton" data-testid="change-period" @click="openFilters">Cambiar período</button>
+        <a :href="links.index" :class="secondaryButton">Limpiar filtros</a>
+      </div>
     </section>
   </div>
 </template>
