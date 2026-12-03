@@ -44,8 +44,8 @@ const data = (overrides = {}) => ({
   },
   monthly: [{ key: '2026-12', label: '2026-12', trips: 2, trips_with_result: 1, revenue: 1000, operating_cost: 250, margin: 750, margin_pct: 75 }],
   branches: [{ key: '10', label: 'Central', trips: 2, trips_with_result: 1, revenue: 1000, margin: 750, margin_pct: 75 }],
-  equipment: [],
-  drivers: [],
+  equipment: [{ key: 'AA111AA', label: 'AA111AA', trips: 2, trips_with_result: 1, revenue: 1000, margin: 750, margin_pct: 75 }],
+  drivers: [{ key: 'Juan Pérez', label: 'Juan Pérez', trips: 2, trips_with_result: 1, revenue: 1000, margin: 750, margin_pct: 75 }],
   customers: [],
   trips: [
     {
@@ -87,6 +87,10 @@ describe('TripsResultPage', () => {
     expect(wrapper.text()).toContain('Viajes cerrados')
     expect(wrapper.text()).toContain('#7')
     expect(wrapper.text()).toContain('#8')
+    expect(wrapper.text()).toContain('Evolución mensual')
+    expect(wrapper.text()).toContain('Composición del costo')
+    expect(wrapper.text()).toContain('Margen por equipo')
+    expect(wrapper.text()).toContain('Margen por chofer')
   })
 
   it('no inventa margen cuando el viaje no tiene resultado', () => {
