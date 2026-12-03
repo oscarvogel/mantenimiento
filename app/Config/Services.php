@@ -1064,6 +1064,20 @@ public static function getEquipmentTelemetry(bool $getShared = true): \App\Appli
         );
     }
 
+    /**
+     * Resultado de los viajes operativos cerrados en un período, para Gerencial.
+     */
+    public static function getClosedTripResults(bool $getShared = true): \App\Application\Trips\GetClosedTripResults
+    {
+        if ($getShared) {
+            return static::getSharedInstance('getClosedTripResults');
+        }
+
+        return new \App\Application\Trips\GetClosedTripResults(
+            new \App\Infrastructure\Trips\CodeIgniterClosedTripResultReadModel(db_connect()),
+        );
+    }
+
     public static function reporteConsumoFlota(bool $getShared = true): \App\Application\Telematic\GetReporteConsumoFlota
     {
         if ($getShared) {

@@ -63,7 +63,7 @@ final readonly class AppShellPayload
                     ? $this->item('trip-masters', 'Maestros', 'viajes/maestros', 'clipboard-list', $active)
                     : null,
             ])),
-            'theoretical-cost-km', 'fleet-board' => $this->managementNavigation($actor, $active),
+            'theoretical-cost-km', 'fleet-board', 'trips-result' => $this->managementNavigation($actor, $active),
             'fuel-module' => $this->fuelNavigation($actor, $active),
             'tire-registry', 'tire-detail', 'tire-deposit', 'tire-masters' => $this->tiresNavigation($actor, $active),
             // Reportes y Automatizaciones son módulos del portal: no muestran el menú de Mantenimiento.
@@ -74,7 +74,7 @@ final readonly class AppShellPayload
         $payload['moduleNavigation'] = $active === 'command-center'
             ? []
             : $this->platformNavigation($actor, $availableModules, match ($active) {
-                'theoretical-cost-km', 'fleet-board' => 'management',
+                'theoretical-cost-km', 'fleet-board', 'trips-result' => 'management',
                 'fuel-module' => 'fuel',
                 'tire-registry', 'tire-detail', 'tire-deposit', 'tire-masters' => 'tires',
                 'automations' => 'automations',
@@ -83,7 +83,7 @@ final readonly class AppShellPayload
                 default => 'maintenance',
             });
         $isTripPage = in_array($active, ['trip-masters', 'trips-dashboard', 'trips-operations-dashboard', 'trips-operations', 'trip-operations-create', 'trip-operations-detail', 'trips-fuel-pending', 'trips-profitability', 'trips-commercial-closing', 'customer-accounts', 'customer-account-detail', 'customer-receipts', 'customer-receipt-form', 'customer-receipt-detail'], true);
-        $isModulePage = in_array($active, ['theoretical-cost-km', 'fleet-board', 'fuel-module', 'tire-registry', 'tire-detail', 'tire-deposit', 'tire-masters', 'reports', 'automations'], true);
+        $isModulePage = in_array($active, ['theoretical-cost-km', 'fleet-board', 'trips-result', 'fuel-module', 'tire-registry', 'tire-detail', 'tire-deposit', 'tire-masters', 'reports', 'automations'], true);
         if ($active !== 'command-center' && ! $isModulePage && ! $isTripPage && $actor->isSuperAdmin()) {
             $navigation[] = $this->item('superadmin', 'Administración global', 'superadmin', 'building', $active);
             $navigation[] = $this->item('whatsapp-digest-preview', 'Previsualizar resumen WhatsApp', 'superadmin/whatsapp/resumen-diario', 'notifications', $active);
@@ -183,10 +183,14 @@ final readonly class AppShellPayload
         $current = match ($active) {
             'theoretical-cost-km' => 'managerial-cost-km',
             'fleet-board' => 'managerial-fleet-board',
+            'trips-result' => 'managerial-trips-result',
             default => $active,
         };
 
         return array_values(array_filter([
+            $actor->hasPermission('viajes.ver') && $actor->hasPermission('viajes.economico.ver')
+                ? $this->item('managerial-trips-result', 'Resultado de viajes', 'gerencial/viajes', 'chart', $current)
+                : null,
             $actor->hasPermission('gerencial.costo_km.ver')
                 ? $this->item('managerial-cost-km', 'Costo teórico por km', 'gerencial/costo-teorico-km', 'chart', $current)
                 : null,
