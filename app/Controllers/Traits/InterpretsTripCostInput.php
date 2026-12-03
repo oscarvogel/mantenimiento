@@ -85,17 +85,13 @@ trait InterpretsTripCostInput
         return $currency;
     }
 
-    protected function rate(): float
+    /**
+     * Cotización del movimiento. En pesos vale 1; en moneda extranjera es un
+     * dato obligatorio y no puede quedar en el 1 por defecto del formulario.
+     */
+    protected function rate(string $currency): float
     {
-        $raw = str_replace(',', '.', trim((string) $this->request->getPost('cotizacion')));
-        if ($raw === '') {
-            return 1.0;
-        }
-        if (! is_numeric($raw) || (float) $raw <= 0) {
-            throw new DomainException('La cotización debe ser mayor que cero.');
-        }
-
-        return (float) $raw;
+        return TripCostExchangeRate::fromInput($this->request->getPost('cotizacion'), $currency);
     }
 
     protected function text(string $key, int $max): ?string
