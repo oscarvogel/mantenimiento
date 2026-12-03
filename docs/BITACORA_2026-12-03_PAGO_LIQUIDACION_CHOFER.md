@@ -68,19 +68,48 @@ anulación.
 - Read model: badge, filtro pagado/pendiente y detalle.
 - HTTP: rutas, permiso y CSRF.
 - Frontend: modal de pago y de reversión.
-- Suite completa: **2.445 pruebas PHP, 0 fallos** (`phpunit.dist.xml`).
-  Frontend: **624 pruebas, 0 fallos**; build de `assets/dashboard` regenerado.
+- Suite completa: **2.779 pruebas PHP, 0 fallos** (`phpunit.dist.xml`).
+  Frontend: **880 pruebas, 0 fallos**; build de `assets/dashboard` regenerado.
 
 > Nota local: `phpunit.xml` de este checkout está corrupto con contenido XML
 > ajeno al proyecto. Las pruebas se ejecutaron con `phpunit.dist.xml`. No se
 > modificó el archivo del usuario.
 
+## Staging `fasa_189`
+
+- Rama desplegada: `feat/viajes-liquidacion-pagada-main`, commit
+  `572aafb7892bb82eace7e7881eaf43114841e43a`, rebasada sobre `origin/main`
+  para no pisar el release vigente.
+- Contenedor: `bdqictyu4q5xkfuh6aoh7sr8-20261203T183026`, imagen
+  `bdqictyu4q5xkfuh6aoh7sr8:572aafb7892bb82eace7e7881eaf43114841e43a`,
+  `healthy`. Deploy finalizado el 03/12/2026 18:43 UTC.
+- Migración `2026-12-03-100000 CreateTripSettlementPayments` aplicada
+  (`migrate:status` en 74). Tabla `viaje_operativo_liquidaciones` creada y
+  permiso `viajes.liquidar` otorgado a Administrador y Responsable de
+  mantenimiento; Gerencial no lo recibió.
+- Gates HTTP: `/login` 200; `/.env`, `/app`, `/vendor` y `/writable` 403.
+  El bundle servido contiene `Liquidación pagada`, `Pago pendiente` y
+  `Marcar liquidación como pagada`.
+- Prueba funcional con el usuario demo en el viaje #1:
+  - el listado mostró el filtro **Pago de liquidación** y el badge
+    **Pago pendiente** en los tres viajes finalizados;
+  - el detalle mostró **Total a liquidar ARS 112.000,00** y el botón
+    **Marcar liquidación como pagada**;
+  - al confirmar, el banner mostró **Liquidación pagada** con fecha,
+    importe, autor y comprobante, y el botón cambió a **Revertir pago**;
+  - al revertir con motivo, el pago dejó de contar y el botón volvió a
+    **Marcar liquidación como pagada**.
+- La fila de prueba quedó anulada (no borrada): `anulado_at` con el motivo
+  `Prueba de reversión en staging`; pagos activos = 0.
+- El PAT temporal de Coolify se borró (`PAT_ROWS_DELETED=1`, restantes 0) y
+  se limpiaron `/tmp/pat.txt`, `/tmp/pat-host.txt` y los scripts auxiliares.
+
 ## Pendiente
 
+- PR / merge a `main` de la rama rebasada.
 - Aprobación previa de la liquidación y liquidación acumulada por chofer y
   período (Fase 2 de la spec).
 - Comprobante de pago como documento separado; hoy el PDF de liquidación se
   sella como `PAGADA`.
 - KPI de liquidaciones pendientes en el tablero.
-- Validación visual en escritorio y móvil contra el entorno de staging
-  `fasa_189` antes de desplegar.
+- Validación visual de Carlos en escritorio y móvil sobre `fasa_189`.

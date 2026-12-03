@@ -343,6 +343,19 @@ final class GetDriverSettlementTest extends TestCase
         self::assertStringNotContainsString('999,00', $text);
     }
 
+    public function testPaidPdfIsStampedWithThePaymentDateAndAmount(): void
+    {
+        $statement = $this->statement(['status' => 'FINALIZADO']);
+        $statement['paid'] = true;
+        $statement['payment'] = ['fecha_pago' => '2026-12-03 10:00:00', 'total_ars' => 684_000.0];
+
+        $text = $this->pdfText((new DriverSettlementPdfGenerator())->render($statement));
+
+        self::assertStringContainsString('PAGADA', $text);
+        self::assertStringContainsString('03/12/2026', $text);
+        self::assertStringContainsString('684.000,00', $text);
+    }
+
     private function actor(): ActorContext
     {
         return new ActorContext(1, 5, false, false, [], self::PERMISSIONS, [10]);
