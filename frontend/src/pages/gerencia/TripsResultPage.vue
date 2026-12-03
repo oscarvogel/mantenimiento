@@ -3,6 +3,9 @@ import { computed } from 'vue'
 import { ArrowPathIcon, ChartBarIcon, ExclamationTriangleIcon, HomeIcon } from '@heroicons/vue/24/outline'
 import * as format from '../../ui/format.js'
 import { fieldClass, primaryButton, secondaryButton } from '../../ui/buttons.js'
+import TripsMonthlyChart from './charts/TripsMonthlyChart.vue'
+import TripsCostComposition from './charts/TripsCostComposition.vue'
+import TripsMarginRanking from './charts/TripsMarginRanking.vue'
 
 const props = defineProps({ data: { type: Object, required: true } })
 
@@ -42,6 +45,26 @@ const branchLabel = computed(() => {
 })
 const periodLabel = computed(() => `${date(filters.value.from)} al ${date(filters.value.to)} · ${branchLabel.value}`)
 const hasTrips = computed(() => pagination.value.total > 0)
+
+const costComposition = computed(() => {
+  const s = summary.value
+  return [
+    { key: 'fuel', label: 'Combustible', value: s.fuel, color: 'rgb(var(--primary))' },
+    { key: 'expenses', label: 'Gastos', value: s.expenses, color: 'rgb(var(--accent))' },
+    { key: 'commission', label: 'Comisión del chofer', value: s.commission, color: 'rgb(var(--success))' },
+    { key: 'other', label: 'Otros haberes', value: s.other_earnings, color: 'rgb(var(--ink-subtle))' },
+  ]
+})
+const equipmentMargin = computed(() => (props.data.equipment ?? []).map((row) => ({
+  key: row.key,
+  label: row.label,
+  value: row.margin,
+})))
+const driverMargin = computed(() => (props.data.drivers ?? []).map((row) => ({
+  key: row.key,
+  label: row.label,
+  value: row.margin,
+})))
 
 const cards = computed(() => {
   const s = summary.value
@@ -179,6 +202,30 @@ const pageUrl = (page) => {
         <p class="mt-2 text-2xl font-bold tabular-nums" :class="card.tone ?? 'text-ink'">{{ card.value }}</p>
         <p class="mt-1 text-xs leading-5 text-ink-muted">{{ card.hint }}</p>
       </article>
+    </section>
+
+    <section v-if="hasTrips" class="mt-6 grid gap-4 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+      <TripsMonthlyChart :rows="monthly" :month-label="monthLabel" />
+      <TripsCostComposition :items="costComposition" />
+    </section>
+
+    <section v-if="hasTrips && (equipmentMargin.length || driverMargin.length)" class="mt-4 grid gap-4 lg:grid-cols-2">
+      <TripsMarginRanking
+        v-if="equipmentMargin.length"
+        title="Margen por equipo"
+        description="Los equipos con mejor margen del período. Las barras a la izquierda son pérdidas."
+        :items="equipmentMargin"
+        :formatter="money"
+        empty-text="No hay equipos con margen calculable."
+      />
+      <TripsMarginRanking
+        v-if="driverMargin.length"
+        title="Margen por chofer"
+        description="Los choferes con mejor margen del período. Las barras a la izquierda son pérdidas."
+        :items="driverMargin"
+        :formatter="money"
+        empty-text="No hay choferes con margen calculable."
+      />
     </section>
 
     <section v-if="quality.without_result > 0 || quality.with_warnings > 0" class="mt-5 rounded-xl border border-warning/30 bg-warning-subtle p-4 sm:p-5" aria-labelledby="trips-quality">
