@@ -28,7 +28,7 @@ final class CodeIgniterPendingFuelPriceRepositoryTest extends TestCase
         $db->query('CREATE TABLE viaje_operativo_asignaciones (id INTEGER PRIMARY KEY, viaje_id INTEGER, empresa_id INTEGER, rol VARCHAR(20), equipo_id INTEGER NULL, empleado_id INTEGER NULL)');
         $db->query('CREATE TABLE viaje_operativo_combustible (
             id INTEGER PRIMARY KEY, viaje_id INTEGER, empresa_id INTEGER, sucursal_id INTEGER, tramo_id INTEGER NULL,
-            fecha DATETIME, litros DECIMAL(14,2), importe DECIMAL(18,4) NULL, moneda CHAR(3) DEFAULT \'ARS\',
+            fecha DATETIME, litros DECIMAL(14,2), destino VARCHAR(20) NOT NULL DEFAULT \'TRACTOR\', importe DECIMAL(18,4) NULL, moneda CHAR(3) DEFAULT \'ARS\',
             cotizacion DECIMAL(18,6) DEFAULT 1, importe_ars DECIMAL(18,4) NULL, kilometraje INTEGER NULL,
             estacion VARCHAR(120) NULL, comprobante VARCHAR(80) NULL, observaciones VARCHAR(500) NULL,
             created_at DATETIME NULL, created_by INTEGER NULL, updated_at DATETIME NULL, updated_by INTEGER NULL,
@@ -90,6 +90,8 @@ final class CodeIgniterPendingFuelPriceRepositoryTest extends TestCase
         self::assertSame(11, $rows[1]['viaje_numero']);
         self::assertSame('FINALIZADO', $rows[1]['viaje_estado']);
         self::assertSame(300.0, $rows[1]['litros']);
+        self::assertSame('TRACTOR', $rows[1]['destino']);
+        self::assertSame('Camión', $rows[1]['destino_label']);
         self::assertNull($rows[0]['tractor']);
 
         self::assertSame([1], array_column($repository->pending(5, [10]), 'id'));

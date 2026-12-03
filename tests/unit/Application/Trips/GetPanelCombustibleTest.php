@@ -87,8 +87,8 @@ final class GetPanelCombustibleTest extends TestCase
     public function testChamberFuelDoesNotEnterTheTruckConsumption(): void
     {
         $reader = new FuelPanelReaderFake([
-            // 300 L al camión y 100 L a la cámara fría en 1.000 km.
-            $this->row(1, 21, 'FINALIZADO', '2026-10-30', '2026-11-17', 1000, 2000, 300.0, 3, 250000.0, 0, 0.0, [], 100.0),
+            // 300 L al camión, 100 L a la cámara fría y 20 L de urea en 1.000 km.
+            $this->row(1, 21, 'FINALIZADO', '2026-10-30', '2026-11-17', 1000, 2000, 300.0, 3, 250000.0, 0, 0.0, [], 100.0, 20.0),
         ]);
 
         $payload = (new GetPanelCombustible($reader, new FuelPanelClockFake()))->execute(
@@ -98,13 +98,15 @@ final class GetPanelCombustibleTest extends TestCase
         $viaje = $payload['viajes'][0];
         self::assertSame(300.0, $viaje['litros']);
         self::assertSame(100.0, $viaje['litros_camara_fria']);
+        self::assertSame(20.0, $viaje['litros_urea']);
         self::assertSame(30.0, $viaje['consumo_l100']);
-        self::assertSame(400.0, $payload['totales']['litros_total']);
+        self::assertSame(420.0, $payload['totales']['litros_total']);
         self::assertSame(100.0, $payload['totales']['litros_camara_fria']);
+        self::assertSame(20.0, $payload['totales']['litros_urea']);
         self::assertSame(30.0, $payload['totales']['consumo']['litros_por_100km']);
     }
 
-    public function testATripWithOnlyChamberFuelSaysWhyThereIsNoConsumption(): void
+    public function testATripWithOnlyChamberOrUreaFuelSaysWhyThereIsNoConsumption(): void
     {
         $reader = new FuelPanelReaderFake([
             $this->row(1, 21, 'FINALIZADO', '2026-10-30', '2026-11-17', 1000, 2000, 0.0, 1, 60000.0, 0, 0.0, [], 80.0),
@@ -115,7 +117,7 @@ final class GetPanelCombustibleTest extends TestCase
         );
 
         self::assertSame(
-            'Sólo hay gasoil de cámara fría: no hay litros del camión para calcular el consumo.',
+            'Sólo hay gasoil de cámara fría o urea: no hay litros del camión para calcular el consumo.',
             $payload['viajes'][0]['motivo'],
         );
         self::assertNull($payload['viajes'][0]['consumo_l100']);
@@ -264,6 +266,7 @@ final class GetPanelCombustibleTest extends TestCase
         float $litrosSinPrecio,
         array $pendientes = [],
         float $litrosCamaraFria = 0.0,
+        float $litrosUrea = 0.0,
     ): array {
         return [
             'id' => $id,
@@ -279,6 +282,7 @@ final class GetPanelCombustibleTest extends TestCase
             'equipo_id' => 7,
             'litros' => $litros,
             'litros_camara_fria' => $litrosCamaraFria,
+            'litros_urea' => $litrosUrea,
             'cargas' => $cargas,
             'importe_ars' => $importe,
             'cargas_sin_precio' => $cargasSinPrecio,

@@ -581,6 +581,7 @@ final class CodeIgniterOperationalTripReadModel implements OperationalTripReadMo
             'fecha' => $row['fecha'],
             'litros' => (float) $row['litros'],
             'destino' => (string) ($row['destino'] ?? TripFuelDestination::Tractor->value),
+            'destino_label' => TripFuelDestination::labelFor($row['destino'] ?? null),
             'importe' => $row['importe'] === null ? null : (float) $row['importe'],
             'moneda' => (string) $row['moneda'],
             'cotizacion' => (float) $row['cotizacion'],

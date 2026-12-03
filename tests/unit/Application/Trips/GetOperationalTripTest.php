@@ -108,13 +108,16 @@ final class GetOperationalTripTest extends TestCase
             'fuel' => [
                 ['importe_ars' => 200_000.0, 'tramo_id' => null, 'litros' => 300.0, 'kilometraje' => null, 'destino' => 'TRACTOR'],
                 ['importe_ars' => 50_000.0, 'tramo_id' => null, 'litros' => 100.0, 'kilometraje' => null, 'destino' => 'CAMARA_FRIA'],
+                ['importe_ars' => 10_000.0, 'tramo_id' => null, 'litros' => 20.0, 'kilometraje' => null, 'destino' => 'UREA'],
             ],
         ]);
 
-        // El gasoil de la cámara fría suma al costo, no al L/100 km del camión.
+        // La cámara fría y la urea suman al costo, no al L/100 km del camión.
         self::assertSame(300.0, $detail['totals']['fuel_liters']);
         self::assertSame(100.0, $detail['totals']['fuel_liters_camara_fria']);
-        self::assertSame(250_000.0, $detail['totals']['fuel_amount_ars']);
+        self::assertSame(20.0, $detail['totals']['fuel_liters_urea']);
+        self::assertSame(420.0, $detail['totals']['fuel_liters_total']);
+        self::assertSame(260_000.0, $detail['totals']['fuel_amount_ars']);
         self::assertSame(30.0, $detail['consumption']['liters_per_100']);
     }
 
