@@ -104,6 +104,23 @@ anulación.
 - El PAT temporal de Coolify se borró (`PAT_ROWS_DELETED=1`, restantes 0) y
   se limpiaron `/tmp/pat.txt`, `/tmp/pat-host.txt` y los scripts auxiliares.
 
+## Incidente de deploy (03/12/2026)
+
+- El primer deploy aplicó la migración **antes** de subir el archivo de
+  migración. El runner no tenía nada nuevo que aplicar y la tabla no se creó.
+- Al entrar al listado, la consulta a `viaje_operativo_liquidaciones` falló y
+  el controlador redirigió a la misma URL, produciendo
+  `ERR_TOO_MANY_REDIRECTS` en el navegador.
+- Corrección: se subió el archivo de migración (ya formaba parte del upload de
+  `app/`), se ejecutó el portón, se verificó `TABLE_OK` y se confirmó que
+  `migrate.php` quedó en 404. El log no registró errores nuevos después de la
+  corrección.
+- **Orden correcto para próximos deploys:** subir primero
+  `app/Database/Migrations/<nueva>.php`, ejecutar la migración y recién
+  después subir el resto del código y los assets. El orquestador
+  `scripts/deploy-ferozo.py` ya hace el upload antes de migrar; si se hace un
+  deploy manual, respetar ese orden o subir solo la migración primero.
+
 ## Pendiente
 
 - PR / merge a `main` de la rama rebasada.
