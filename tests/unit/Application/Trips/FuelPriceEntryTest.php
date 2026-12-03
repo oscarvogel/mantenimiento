@@ -25,11 +25,37 @@ final class FuelPriceEntryTest extends TestCase
         self::assertSame(90, $entries[0]->fuelId);
         self::assertSame(150000.0, $entries[0]->amount);
         self::assertSame('ARS', $entries[0]->currency);
-        self::assertSame(1.0, $entries[0]->exchangeRate);
+        self::assertNull($entries[0]->exchangeRate);
+        self::assertFalse($entries[0]->confirmForeignRateOne);
         self::assertSame(91, $entries[1]->fuelId);
         self::assertSame(98000.5, $entries[1]->amount);
         self::assertSame('BRL', $entries[1]->currency);
         self::assertSame(290.0, $entries[1]->exchangeRate);
+    }
+
+    public function testDoesNotInventARateOfOneForForeignCurrency(): void
+    {
+        $entries = FuelPriceEntry::fromPost([
+            'importe' => [90 => '1000'],
+            'moneda' => [90 => 'USD'],
+            'cotizacion' => [90 => ''],
+        ]);
+
+        self::assertCount(1, $entries);
+        self::assertNull($entries[0]->exchangeRate);
+    }
+
+    public function testReadsTheConfirmationOfAForeignRateOne(): void
+    {
+        $entries = FuelPriceEntry::fromPost([
+            'importe' => [90 => '1000', 91 => '2000'],
+            'moneda' => [90 => 'USD', 91 => 'USD'],
+            'cotizacion' => [90 => '1', 91 => '1'],
+            'confirma_cotizacion_uno' => [90 => '1', 91 => '0'],
+        ]);
+
+        self::assertTrue($entries[0]->confirmForeignRateOne);
+        self::assertFalse($entries[1]->confirmForeignRateOne);
     }
 
     public function testLeavesOutTheRowsWithoutAmount(): void
