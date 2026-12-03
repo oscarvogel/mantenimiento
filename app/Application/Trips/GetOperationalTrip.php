@@ -10,6 +10,7 @@ use App\Application\Trips\Port\TripOdometerTelemetry;
 use App\Domain\Trips\DriverLiquidationPercentage;
 use App\Domain\Trips\Trip;
 use App\Domain\Trips\TripCashMovement;
+use App\Domain\Trips\TripCompanyResult;
 use App\Domain\Trips\TripConsumption;
 use App\Domain\Trips\TripFuelDestination;
 use App\Domain\Trips\TripReturnOdometer;
@@ -299,11 +300,21 @@ final class GetOperationalTrip
 
         $totalCommission = $percentage === null || ! $liquidationComplete ? null : round(array_sum($commissions), 2);
         $unassigned = round($totalFuel + $totalExpenses - $totalAssigned, 2);
-        $operatingCost = $totalCommission === null ? null : round($totalFuel + $totalExpenses + $totalCommission + $otherEarningsAmount, 2);
-        $invoiceTotal = $invoiceComplete ? round($totalInvoice, 2) : null;
         $liquidationTotal = $liquidationComplete ? round($totalLiquidation, 2) : null;
-        $margin = $operatingCost === null || ! $invoiceComplete || $legs === [] ? null : round($totalInvoice - $operatingCost, 2);
-        $marginPct = $margin === null || $invoiceTotal === null || $invoiceTotal <= 0 ? null : round($margin / $invoiceTotal * 100, 1);
+        $companyResult = TripCompanyResult::fromTotals(
+            $invoiceComplete ? $totalInvoice : null,
+            $totalFuel,
+            $totalExpenses,
+            $totalCommission,
+            $otherEarningsAmount,
+            $legs !== [],
+            ($detail['consumption']['km'] ?? null) === null ? null : (int) $detail['consumption']['km'],
+            (float) ($detail['totals']['fuel_liters'] ?? 0.0),
+        );
+        $operatingCost = $companyResult->cost();
+        $invoiceTotal = $companyResult->revenue();
+        $margin = $companyResult->margin();
+        $marginPct = $companyResult->marginPct();
 
         $settlement = null;
         if ($totalCommission !== null) {

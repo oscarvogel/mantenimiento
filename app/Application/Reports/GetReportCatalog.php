@@ -53,6 +53,15 @@ final class GetReportCatalog
         ];
 
         if ($actor->hasPermission('viajes.ver')) {
+            if ($actor->hasPermission('viajes.economico.ver')) {
+                $entries[] = [
+                    'key' => 'trips-result',
+                    'label' => 'Resultado de viajes cerrados',
+                    'description' => 'Facturación, costo operativo y margen de los viajes operativos cerrados en un período, con la misma regla de la ficha del viaje.',
+                    'url' => base_url('gerencial/viajes'),
+                    'state' => 'available',
+                ];
+            }
             $entries[] = [
                 'key' => 'trips-profitability',
                 'label' => 'Rentabilidad de viajes',
