@@ -127,11 +127,9 @@ final class ListMaintenanceObservations
             'equipment_id' => $cost->equipmentId,
             'finished_at' => $cost->completedAt,
             'origin' => $cost->origin,
-            'origin_label' => match ($cost->origin) {
-                'PREVENTIVO' => 'Preventivo',
-                'CORRECTIVO' => 'Correctivo',
-                default => $cost->origin !== '' ? $cost->origin : 'Sin origen',
-            },
+            'origin_label' => str_contains($cost->origin, 'PREVENTIVO')
+                ? 'Preventivo'
+                : (str_contains($cost->origin, 'CORRECTIVO') ? 'Correctivo' : ($cost->origin !== '' ? $cost->origin : 'Sin origen')),
             'reason' => $reason,
             'reason_label' => $label,
             'amount_ars' => $cost->amountArs,

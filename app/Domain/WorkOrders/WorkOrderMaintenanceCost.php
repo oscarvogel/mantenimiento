@@ -134,7 +134,7 @@ final readonly class WorkOrderMaintenanceCost
 
     public function isPreventive(): bool
     {
-        return $this->origin === 'PREVENTIVO';
+        return str_contains($this->origin, 'PREVENTIVO');
     }
 
     private static function money(mixed $value): float
