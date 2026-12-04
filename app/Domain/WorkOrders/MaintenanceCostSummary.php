@@ -31,6 +31,9 @@ final class MaintenanceCostSummary
         $fullCost = 0.0;
         $selectedCost = 0.0;
         $partsIdentified = 0.0;
+        $preventiveCost = 0.0;
+        $correctiveCost = 0.0;
+        $otherOriginCost = 0.0;
 
         foreach ($costs as $cost) {
             if (! $cost->hasAmount()) {
@@ -48,21 +51,26 @@ final class MaintenanceCostSummary
                 $partsIdentified += (float) $cost->partsArs;
             }
 
-            if ($includeParts) {
-                $selectedCost += $cost->amountArs;
-                continue;
+            $selectedForCost = $cost->amountArs;
+            if (! $includeParts) {
+                if ($cost->canExcludeParts()) {
+                    $selectedForCost = (float) $cost->amountWithoutPartsArs;
+                } else {
+                    // No se puede separar el repuesto con una regla verificable.
+                    // No se estima: se mantiene el total documentado y el
+                    // resultado se marca parcial.
+                    $withoutPartsBreakdown++;
+                }
             }
 
-            if ($cost->canExcludeParts()) {
-                $selectedCost += (float) $cost->amountWithoutPartsArs;
-                continue;
+            $selectedCost += $selectedForCost;
+            if ($cost->isPreventive()) {
+                $preventiveCost += $selectedForCost;
+            } elseif (str_contains($cost->origin, 'CORRECTIVO')) {
+                $correctiveCost += $selectedForCost;
+            } else {
+                $otherOriginCost += $selectedForCost;
             }
-
-            // No se puede separar el repuesto con una regla verificable. No se
-            // estima: se mantiene el total documentado y el resultado se marca
-            // parcial.
-            $withoutPartsBreakdown++;
-            $selectedCost += $cost->amountArs;
         }
 
         $hasValuedCost = $withAmount > 0;
@@ -105,6 +113,9 @@ final class MaintenanceCostSummary
             'cost' => $cost,
             'cost_including_parts' => $costIncludingParts,
             'parts_identified' => $orders === 0 ? 0.0 : round($partsIdentified, 2),
+            'preventive_cost' => $orders === 0 ? 0.0 : ($hasValuedCost ? round($preventiveCost, 2) : null),
+            'corrective_cost' => $orders === 0 ? 0.0 : ($hasValuedCost ? round($correctiveCost, 2) : null),
+            'other_origin_cost' => $orders === 0 ? 0.0 : ($hasValuedCost ? round($otherOriginCost, 2) : null),
             'has_valued_cost' => $hasValuedCost,
             'all_without_amount' => $orders > 0 && ! $hasValuedCost,
             'is_partial' => $withoutAmount > 0 || $withoutConversion > 0 || (! $includeParts && $withoutPartsBreakdown > 0),
