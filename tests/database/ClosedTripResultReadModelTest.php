@@ -56,6 +56,7 @@ final class ClosedTripResultReadModelTest extends TestCase
         $first = $byId[1];
         self::assertSame('Central', $first['sucursal']);
         self::assertSame('AA111AA', $first['tractor']);
+        self::assertSame(20, $first['tractor_id'], 'El cruce con mantenimiento usa el ID del equipo, no la patente.');
         self::assertCount(1, $first['drivers']);
         self::assertSame(3, $first['drivers'][0]['empleado_id']);
         self::assertSame(10.0, $first['drivers'][0]['master_percentage']);

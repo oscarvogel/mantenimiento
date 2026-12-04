@@ -67,6 +67,7 @@ seguir.
 | Cancelación de mensajes al chofer desvinculado (#593) | `PendingDriverNotifications` | `app/Application/Employees/Port/PendingDriverNotifications.php` | Notifications (escritura de cancelación) | **Implementado.** Empleados cierra la asignación y Notifications marca `OMITIDA` las entregas `PENDIENTE`/`REINTENTO` del chofer para esa unidad. No toca entregas ya aceptadas ni notificaciones internas. |
 | Elegibilidad de destinatarios chofer (#594) | `DriverNotificationEligibilityReader` | `app/Application/Notifications/Port/DriverNotificationEligibilityReader.php` | Employees + Assets + Organization (lectura) | **Implementado.** Notifications lo usa al generar y al despachar cualquier mensaje al chofer. El criterio único vive en `DriverNotificationEligibilityPolicy`; ningún adaptador replica el predicado. |
 | Destinatario del resumen diario por usuario | `UserNotificationEmailPolicy` + `NotificationDeliveryQueue::schedule(..., ?string $deliveryEmail = null)` | `app/Application/Notifications/UserNotificationEmailPolicy.php` y `app/Application/Notifications/Port/NotificationDeliveryQueue.php` | Notifications → Organization (lectura directa preexistente de `usuarios.email_notificaciones` bajo `NotificationRecipientResolver`, sin nuevo puerto de Organization) y Presentation (ABM tenant) | **Implementado.** La política resuelve la precedencia `email_notificaciones → email`; el resolver de infraestructura lee esos campos directamente bajo el contrato `NotificationRecipientResolver` (sin nuevo puerto de Organization). La cola guarda el efectivo en `notificacion_entregas.destinatario`. `usuarios.email` sigue siendo exclusivamente la credencial de ingreso. |
+| Resultado de viajes con mantenimiento (#630) | `MaintenanceCostReadModel` | `app/Application/Gerencial/Port/MaintenanceCostReadModel.php` | WorkOrders (lectura) | **Implementado.** Gerencial lee las OT finalizadas por fecha y equipo con sus costos y snapshot histórico; no calcula márgenes ni repuestos. El dominio de WorkOrders clasifica monto, moneda y desglose. No escribe en Viajes ni en OT. |
 
 ---
 
@@ -397,6 +398,49 @@ registra `notificacion.whatsapp_cancelada` en `auditoria`.
 
 `findCurrentDriver()` devuelve el empleado de la asignación **más reciente ya iniciada** que pasa el
 predicado, o `null`. No retrocede a una asignación anterior si la más reciente está bloqueada.
+
+### 4.17 `MaintenanceCostReadModel` — responde WorkOrders, lo consume Gerencial (#630)
+
+```php
+/**
+ * @param list<int>|null $branchIds null = todas las autorizadas; [] = ninguna
+ * @param list<int>|null $equipmentIds null = todos los equipos con OT; [] = ninguno
+ * @return list<array<string,mixed>>
+ */
+public function orders(
+    int $companyId,
+    ?array $branchIds,
+    string $from,
+    string $to,
+    ?array $equipmentIds = null,
+    ?int $branchId = null,
+    ?int $equipmentId = null,
+): array;
+```
+
+Puerto del consumidor en `Application/Gerencial/Port`; adaptador
+`App\Infrastructure\Gerencial\CodeIgniterMaintenanceCostReadModel`. Devuelve las OT
+`FINALIZADA` por `fecha_finalizacion` con sus costos crudos (`costo_mano_obra`,
+`costo_repuestos`, `otros_costos`, `costo_total`) y el snapshot histórico de moneda
+(`moneda_original`, `importe_original`, `tipo_cambio_ars`, `importe_ars`). El read model
+no decide qué es un monto verificable ni resta repuestos: esa regla vive en
+`App\Domain\WorkOrders\WorkOrderMaintenanceCost` y `MaintenanceCostSummary`.
+
+Reglas del contrato:
+
+- Filtra siempre por `empresa_id`, estado `FINALIZADA`, rango de finalización y scope de
+  sucursales. `$equipmentIds` y `$equipmentId` permiten acotar por ID de equipo, nunca por
+  patente.
+- Excluye `origen = 'GOMERIA'`: neumáticos es un rubro separado y no se suma a este
+  resultado.
+- No calcula ni estima conversiones: si falta `importe_ars` en moneda extranjera, el
+  consumidor informa `SIN_CONVERSION` y no suma el importe original como ARS.
+- Las OT anuladas y abiertas no entran. Un cero persistido se conserva como cero para que
+  el dominio lo clasifique como `SIN_MONTO`; no se convierte en costo confirmado.
+
+El caso de uso `GetTripsResultWithMaintenance` conserva el margen de viajes existente y
+agrega `margin_after_maintenance`. En una vista filtrada por cliente o chofer no resta el
+mantenimiento del camión al margen filtrado: lo publica como dato informativo.
 
 ## 5. Lo que falta implementar
 

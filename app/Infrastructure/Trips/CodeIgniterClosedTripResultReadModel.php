@@ -89,9 +89,11 @@ final class CodeIgniterClosedTripResultReadModel implements ClosedTripResultRead
             $tripAssignments = $assignments[$tripId] ?? [];
             $drivers = [];
             $tractor = null;
+            $tractorId = null;
             foreach ($tripAssignments as $assignment) {
                 if ($assignment['rol'] === 'TRACTOR' && $tractor === null) {
                     $tractor = $assignment['equipo'];
+                    $tractorId = $assignment['equipo_id'];
                 }
                 if ($assignment['rol'] !== 'CHOFER' || $assignment['empleado_id'] === null) {
                     continue;
@@ -117,6 +119,7 @@ final class CodeIgniterClosedTripResultReadModel implements ClosedTripResultRead
                 'km_salida' => $row['km_salida'] === null ? null : (int) $row['km_salida'],
                 'km_regreso' => $row['km_regreso'] === null ? null : (int) $row['km_regreso'],
                 'tractor' => $tractor,
+                'tractor_id' => $tractorId,
                 'drivers' => $drivers,
                 'company_default_percentage' => $companyDefault,
                 'legs' => $legs[$tripId] ?? [],
@@ -242,6 +245,7 @@ final class CodeIgniterClosedTripResultReadModel implements ClosedTripResultRead
             $isDriver = (string) $row['rol'] === 'CHOFER';
             $grouped[(int) $row['viaje_id']][] = [
                 'rol' => (string) $row['rol'],
+                'equipo_id' => $row['equipo_id'] === null ? null : (int) $row['equipo_id'],
                 'equipo' => trim((string) ($row['patente'] ?? '')) !== ''
                     ? (string) $row['patente']
                     : (trim((string) ($row['codigo'] ?? '')) ?: null),

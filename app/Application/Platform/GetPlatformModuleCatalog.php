@@ -105,8 +105,14 @@ final class GetPlatformModuleCatalog
                 && $actor->hasPermission('neumaticos.ver');
             $canTheoreticalCost = $actor->hasPermission('gerencial.costo_km.ver');
             $canFleetBoard = ! $actor->isSuperAdmin() && $actor->companyId() !== null && $actor->hasPermission('gerencial.flota.ver');
+            // El resultado de viajes es una pantalla de Gerencial. Sin esta
+            // condición el módulo quedaba en «Próximamente» aunque el usuario
+            // tuviera acceso a la pantalla (#630).
+            $canTripsResult = ! $actor->isSuperAdmin() && $actor->companyId() !== null
+                && $actor->hasPermission('viajes.ver')
+                && $actor->hasPermission('viajes.economico.ver');
             $managementEnabled = $module['key'] === 'management'
-                && ($canTheoreticalCost || $canFleetBoard);
+                && ($canTheoreticalCost || $canFleetBoard || $canTripsResult);
             $reportsEnabled = $module['key'] === 'reports'
                 && ! $actor->isSuperAdmin()
                 && $actor->companyId() !== null
@@ -120,7 +126,9 @@ final class GetPlatformModuleCatalog
                 $tripsEnabled => $tripsPath,
                 $fuelEnabled => 'viajes/combustible',
                 $tiresEnabled => 'neumaticos',
-                $managementEnabled => $canTheoreticalCost ? 'gerencial/costo-teorico-km' : 'gerencial/flota',
+                $managementEnabled => $canTheoreticalCost
+                    ? 'gerencial/costo-teorico-km'
+                    : ($canFleetBoard ? 'gerencial/flota' : 'gerencial/viajes'),
                 $reportsEnabled => 'reportes',
                 $automationsEnabled => 'automatizaciones',
                 default => null,

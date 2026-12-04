@@ -330,6 +330,26 @@ final class GetAppShellContextTest extends TestCase
         self::assertTrue($managementModule[0]['active']);
     }
 
+    public function testTripsResultPermissionsGetTheManagerialNavigationAndAnEnabledModule(): void
+    {
+        $context = new GetAppShellContext(new AppShellReadModelFake());
+        $actor = new ActorContext(7, 5, false, false, ['Administrador'], [
+            'viajes.ver',
+            'viajes.economico.ver',
+        ], [9]);
+
+        $payload = (new AppShellPayload($context, new GetPlatformModuleCatalog()))->for($actor, 'trips-result');
+
+        self::assertSame(['managerial-trips-result'], array_column($payload['navigation'], 'key'));
+        self::assertTrue($payload['navigation'][0]['active']);
+        $managementModule = array_values(array_filter(
+            $payload['moduleNavigation'],
+            static fn (array $item): bool => $item['key'] === 'module-management',
+        ));
+        self::assertTrue($managementModule[0]['active']);
+        self::assertFalse($managementModule[0]['disabled']);
+    }
+
     public function testFleetBoardSharesTheManagerialNavigationWithTheTheoreticalCost(): void
     {
         $context = new GetAppShellContext(new AppShellReadModelFake());

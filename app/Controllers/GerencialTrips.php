@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Controllers;
 
+use App\Application\Gerencial\MaintenanceObservationFilters;
 use App\Application\Identity\ActorContext;
 use App\Application\Trips\ClosedTripResultFilters;
 use App\Infrastructure\Identity\SessionActorContext;
@@ -28,9 +29,33 @@ final class GerencialTrips extends BaseController
             $filters = ClosedTripResultFilters::fromQuery($this->request->getGet());
             $requestedPage = filter_var($this->request->getGet('pagina'), FILTER_VALIDATE_INT);
             $page = $requestedPage === false || $requestedPage === null ? 1 : (int) $requestedPage;
-            $payload = service('getClosedTripResults')->execute($actor, $filters, $page);
+            $payload = service('getTripsResultWithMaintenance')->execute($actor, $filters, $page);
 
             return $this->renderApp($actor, 'trips-result', 'trips-result', 'Resultado de viajes', $payload);
+        } catch (Throwable $exception) {
+            return $this->failure($exception);
+        }
+    }
+
+    /**
+     * Listado que abren los contadores de OT sin monto o sin conversión.
+     * Conserva el período y el equipo, y valida en el caso de uso que el actor
+     * pueda ver el resultado económico.
+     */
+    public function withoutAmount(): string|ResponseInterface|RedirectResponse
+    {
+        try {
+            $actor = $this->actor();
+            $filters = MaintenanceObservationFilters::fromQuery($this->request->getGet());
+            $payload = service('listMaintenanceObservations')->execute($actor, $filters);
+
+            return $this->renderApp(
+                $actor,
+                'trips-result',
+                'trips-result-missing-amount',
+                'OT sin monto del resultado de viajes',
+                $payload,
+            );
         } catch (Throwable $exception) {
             return $this->failure($exception);
         }

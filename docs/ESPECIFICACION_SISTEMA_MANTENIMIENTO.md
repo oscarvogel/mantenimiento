@@ -740,6 +740,28 @@ cierre.
 Cuando falta un dato mínimo para calcular un indicador, se informa `sin datos suficientes`: no se inventa un
 número.
 
+#### 5.13.6 Resultado gerencial de viajes con mantenimiento
+
+**Gerencial → Resultado de viajes** conserva el margen de viajes existente y agrega el costo de las OT
+`FINALIZADA` del período. El cruce es por empresa e **ID del equipo tractor**, nunca por patente o etiqueta.
+Incluye camiones con mantenimiento y sin viajes cerrados.
+
+- El margen de viajes no cambia: se publica antes del mantenimiento y se agrega `margen después de mantenimiento`.
+- La opción **Incluir repuestos** viene activada. Al desactivarla solo se restan repuestos con desglose
+  verificable en ARS. Si la OT no tiene desglose, se mantiene el total documentado y el resultado se marca
+  **parcial**; no se estima un repuesto.
+- Una OT en cero se informa como **Sin monto / revisar**: el cierre guarda `0` tanto si el operador omitió el
+  importe como si cargó un cero, y el modelo no permite distinguirlos. Nunca se presenta como mantenimiento
+  gratuito.
+- Una OT en moneda extranjera sin `importe_ars` histórico congelado se informa como **sin conversión** y no se
+  suma al margen; no se recalcula con la cotización actual.
+- Con filtro por cliente o chofer, el mantenimiento del camión se muestra como dato informativo y **no** se
+  descuenta del margen filtrado: no es atribuible a ese subconjunto comercial.
+- No hay un vínculo verificable entre gastos de viaje y OT. No se deduplica por fecha o importe; la pantalla
+  declara la limitación para que una persona revise el comprobante.
+- Los contadores de OT sin monto, sin conversión o sin desglose abren un listado filtrado por período y equipo
+  con enlace a cada OT. Neumáticos queda fuera de este resultado.
+
 ### 5.14 Facturación electrónica
 
 | Tabla | Finalidad | Campos esenciales |

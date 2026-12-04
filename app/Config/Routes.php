@@ -439,6 +439,7 @@ $routes->group('gerencial/costo-teorico-km', ['filter' => ['auth', 'permission:g
 // Tablero de flota: solo lectura. Cada pestaña es un GET con sus filtros.
 $routes->get('gerencial/flota', 'FleetBoard::index', ['filter' => ['auth', 'permission:gerencial.flota.ver']]);
 $routes->get('gerencial/viajes', 'GerencialTrips::index', ['filter' => ['auth', 'permission:viajes.ver']]);
+$routes->get('gerencial/viajes/ordenes-sin-monto', 'GerencialTrips::withoutAmount', ['filter' => ['auth', 'permission:viajes.ver']]);
 
 $routes->group('', ['filter' => ['auth', 'permission:notificaciones.ver']], static function ($routes): void {
     $routes->get('notificaciones', 'Notifications::index');
