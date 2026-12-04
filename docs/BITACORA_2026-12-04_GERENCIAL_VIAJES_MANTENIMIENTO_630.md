@@ -147,6 +147,35 @@ que solo contiene contadores y enlaces. El costo vive en `summary.maintenance`.
 - Producción sirve `main-CXXfuTfj.js` con el fix. El backup previo de assets sigue en
   `dist/backup-249d35d1/assets`.
 
+### 7 bis.2 Puente visible de mantenimiento en los gráficos
+
+Los gráficos de viajes seguían sin mostrar la resta del mantenimiento. Se agregó el bloque
+**“Del margen de viajes al margen después de mantenimiento”** dentro del área de gráficos:
+
+- margen de viajes, mantenimiento y margen después;
+- barra de resta y porcentaje sobre el margen;
+- desglose preventivo/correctivo y repuestos identificados;
+- contadores de OT sin monto/sin conversión;
+- con filtro por cliente o chofer, margen después **No atribuible**.
+
+Backend: `MaintenanceCostSummary` agrega `preventive_cost`, `corrective_cost` y
+`other_origin_cost`. PR #633 mergeado en `ef0658be358bdc2ba4446f3110e326fe890fa251`.
+
+Validación en staging:
+
+| Concepto | Con repuestos | Sin repuestos |
+|---|---:|---:|
+| Margen de viajes | 9.203.935,00 | 9.203.935,00 |
+| Mantenimiento | 2.300,00 | 1.700,00 |
+| — Preventivo | 1.300,00 | 1.000,00 |
+| — Correctivo | 1.000,00 | 700,00 |
+| — Repuestos identificados | 600,00 | 600,00 |
+| Margen después | 9.201.635,00 | 9.202.235,00 |
+
+Deploy producción: `FROM 67448e7c52274f6246318d743bd6be206bade7db`
+`TO ef0658be358bdc2ba4446f3110e326fe890fa251`; 0 migraciones; bundle
+`main-DUn30RT9.js`. Backup del dashboard anterior en `dist/backup-67448e7c/dashboard`.
+
 Pendiente:
 
 - Aceptación visual final con una cuenta real de producción, escritorio y móvil.
