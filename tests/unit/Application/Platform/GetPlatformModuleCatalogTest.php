@@ -129,6 +129,29 @@ final class GetPlatformModuleCatalogTest extends TestCase
         self::assertSame('gerencial/costo-teorico-km', $management['landingPath']);
     }
 
+    public function testEnablesManagementModuleForTheTripsResultPermissions(): void
+    {
+        $actor = new ActorContext(12, 4, false, false, ['Gerencial'], ['viajes.ver', 'viajes.economico.ver'], [8]);
+
+        $modules = (new GetPlatformModuleCatalog())->execute($actor);
+        $management = array_values(array_filter($modules, static fn (array $module): bool => $module['key'] === 'management'))[0];
+
+        self::assertSame('gerencial/viajes', $management['landingPath']);
+        self::assertSame('available', $management['state']);
+        self::assertSame('Operativo', $management['status']);
+    }
+
+    public function testKeepsManagementModuleDisabledWithOnlyTripReadAndNoEconomicPermission(): void
+    {
+        $actor = new ActorContext(12, 4, false, false, ['Gerencial'], ['viajes.ver'], [8]);
+
+        $modules = (new GetPlatformModuleCatalog())->execute($actor);
+        $management = array_values(array_filter($modules, static fn (array $module): bool => $module['key'] === 'management'))[0];
+
+        self::assertNull($management['landingPath']);
+        self::assertSame('not_implemented', $management['state']);
+    }
+
     public function testKeepsManagementModuleDisabledWithoutItsPermission(): void
     {
         $actor = new ActorContext(12, 4, false, false, ['Consulta'], ['equipos.ver'], [8]);
