@@ -34,6 +34,7 @@ const maintenanceMoney = (row) => {
   return money(row.cost)
 }
 const afterMargin = (row) => {
+  if (row?.has_trips === false) return 'Sin viajes'
   if (row?.maintenance_informational) return 'No atribuible'
   if (row?.margin_after_maintenance === null || row?.margin_after_maintenance === undefined) {
     return row?.maintenance?.all_without_amount ? 'Sin monto valorizado' : 'Sin datos'
@@ -41,7 +42,7 @@ const afterMargin = (row) => {
   return money(row.margin_after_maintenance)
 }
 const afterMarginTone = (row) => {
-  if (row?.maintenance_informational) return 'text-ink-muted'
+  if (row?.has_trips === false || row?.maintenance_informational) return 'text-ink-muted'
   return marginTone(row?.margin_after_maintenance)
 }
 const monthLabel = (key) => {
