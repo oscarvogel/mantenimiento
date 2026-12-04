@@ -1,0 +1,106 @@
+# Bitácora — Gerencial: resultado de viajes con mantenimiento (#630)
+
+**Fecha:** 04/12/2026
+**Rama:** `feat/gerencial-viajes-mantenimiento-630`
+**PR:** https://github.com/oscarvogel/mantenimiento/pull/631
+**Staging:** `fasa_189` · Coolify `mantenimiento-staging`
+**URL:** https://mantenimiento.staging.186.5.245.12.sslip.io/
+**Producción:** no se tocó.
+
+## 1. Qué se implementó
+
+- `Gerencial → Resultado de viajes` conserva el margen de viajes existente y agrega el costo de las OT
+  `FINALIZADA` del período, cruzado por **empresa + ID de equipo tractor**.
+- Se incluyen camiones con OT y sin viajes cerrados.
+- La regla de costo vive en `App\Domain\WorkOrders`:
+  - `SIN_MONTO`: cero persistido, que el modelo no puede distinguir de un importe omitido;
+  - `SIN_CONVERSION`: moneda extranjera sin `importe_ars` histórico congelado;
+  - repuestos: solo se restan con desglose ARS verificable; sin desglose se mantiene el total documentado y
+    el resultado se marca parcial.
+- La opción **Incluir repuestos** está activa por defecto. El contador de OT sin monto no cambia al desmarcarla.
+- Con filtro por cliente o chofer el mantenimiento se muestra como dato informativo y no se resta del margen
+  filtrado.
+- Los contadores abren un listado filtrado por período y equipo, con enlace a la OT.
+- No hay vínculo verificable entre gastos de viaje y OT: no se deduplica por fecha/importe y la pantalla declara
+  la limitación. Neumáticos queda fuera.
+
+## 2. Cambio adicional necesario para staging
+
+`GetPlatformModuleCatalog` habilitaba el módulo Gerencial solo con `gerencial.costo_km.ver` o
+`gerencial.flota.ver`. Un usuario con `viajes.ver` + `viajes.economico.ver` veía la pantalla en la ruta, pero el
+portal mostraba **Gerencial: Próximamente**. Se agregó la condición del resultado de viajes y el landing
+`gerencial/viajes` cuando es la única entrada disponible. Pruebas en
+`GetPlatformModuleCatalogTest` y `GetAppShellContextTest`.
+
+## 3. Datos de demo cargados en staging
+
+Empresa `7` (Flota Demo), sucursal `13`. Se agregaron cinco OT `QR630-*` para el período 01–30/11/2026:
+
+| OT | Equipo | Escenario | Costo total | Moneda / ARS |
+|---|---|---|---|---|
+| `QR630-01` | 106 DEM002 | monto con desglose (mano de obra 600, repuestos 300, otros 100) | 1.000,00 | ARS |
+| `QR630-02` | 106 DEM002 | cero ambiguo | 0,00 | ARS |
+| `QR630-03` | 106 DEM002 | BRL sin conversión histórica | 100,00 BRL | sin ARS |
+| `QR630-04` | 109 DEM003 | monto sin desglose | 500,00 | ARS |
+| `QR630-05` | 103 DEM001 | mantenimiento sin viajes en el período | 800,00 | ARS |
+
+Viajes cerrados de la empresa 7 en noviembre: #2 (equipo 106, clientes 358/359) y #3 (equipo 109, cliente 358),
+ambos con chofer 79. Son datos de demo; no se modificó ningún viaje.
+
+## 4. Resultados reales en staging
+
+Período `2026-11-01` a `2026-11-30`, usuario `demo@mantenimiento.local` (empresa 7).
+
+| Concepto | Valor |
+|---|---:|
+| Facturación de viajes | 11.431.000,00 |
+| Costo operativo de viajes | 2.227.065,00 |
+| Margen de viajes (previo) | 9.203.935,00 |
+| Mantenimiento con repuestos | 2.300,00 |
+| Margen después de mantenimiento | 9.201.635,00 |
+
+- La suma del margen del detalle de viajes coincide con el total (`9.203.935,00`): el resultado histórico de
+  Viajes no cambió.
+- Camión 106: margen 7.250.660,00; mantenimiento 1.000,00; margen después 7.249.660,00; 1 OT sin monto y 1 sin
+  conversión.
+- Camión 109: margen 1.953.275,00; mantenimiento 500,00; margen después 1.952.775,00.
+- Camión 103: sin viajes cerrados; mantenimiento 800,00; no produce margen ni porcentaje.
+- **Incluir repuestos desactivado:** mantenimiento 1.700,00; margen después 9.202.235,00; margen de viajes
+  sigue en 9.203.935,00; resultado parcial por 1 OT sin desglose.
+- **Cliente 359:** margen filtrado 7.250.660,00; mantenimiento del camión 1.000,00 informativo; margen después
+  `No atribuible`; el mantenimiento no se descontó.
+- **Chofer 79:** `attribution_blocked = true`; margen después `No atribuible`.
+- **Listados:** `sin_monto` → `QR630-02`; `sin_conversion` → `QR630-03`; `sin_desglose` (con repuestos
+  desactivados) → `QR630-04`.
+- **Navegación:** la fila de `QR630-02` abre `/mantenimiento/ordenes/179/imprimir` con HTTP 200 y el número de
+  OT en el detalle.
+
+## 5. Pruebas automatizadas
+
+- Backend: **2812 tests, 10646 assertions, 52 skipped**, sin fallos.
+- Frontend: **891 tests en 132 archivos**, sin fallos.
+- Incluye dominio puro, caso de uso con puertos falsos, read model SQLite con tipos reales, feature HTTP y
+  pruebas de componente.
+- `RouteResolutionTest`: 7 tests, 451 assertions.
+
+## 6. Demo de dos minutos
+
+1. Entrar al portal y abrir **Gerencial**. El módulo ya figura operativo.
+2. Abrir **Resultado de viajes**, período 01–30/11/2026.
+3. Mostrar el total: margen de viajes 9.203.935,00, mantenimiento 2.300,00 y margen después 9.201.635,00.
+4. Bajar a **Resultado por camión**: comparar el camión 106 (con viajes) y el 103 (solo mantenimiento).
+5. Desmarcar **Incluir repuestos** y aplicar: mantenimiento 1.700,00, margen después 9.202.235,00, aviso de
+   resultado parcial.
+6. Volver a incluir repuestos, tocar el contador **1 revisar** del camión 106 y abrir `QR630-02`.
+7. Mostrar la OT sin monto y volver al listado; opcionalmente mostrar `QR630-03` (sin conversión).
+
+## 7. Pendiente
+
+- Aceptación visual final en escritorio y móvil con la sesión de staging.
+- Confirmar el SHA final desplegado y que el portal muestre Gerencial operativo.
+- No hay merge ni deploy a producción en esta entrega.
+
+## 8. Datos de demo
+
+Las OT `QR630-*` quedan en la base de staging para la demo. No se cargaron en producción. Para retirarlas:
+`DELETE FROM ordenes_trabajo WHERE empresa_id = 7 AND numero LIKE 'QR630-%';` (solo staging).
