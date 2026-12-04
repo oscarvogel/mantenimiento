@@ -29,7 +29,9 @@ final class OperationalNotificationEventSourceContractTest extends TestCase
         self::assertStringContainsString('orden_demorada:ot:', $source);
         self::assertStringContainsString('orden_espera_repuestos:ot:', $source);
         self::assertStringContainsString('equipo_sin_lectura:equipo:', $source);
-        self::assertStringContainsString('ciclo:{$cycle}', $source);
+        self::assertStringContainsString('ultima:{$cycle}', $source);
+        self::assertStringContainsString('te.controla_km', $source);
+        self::assertStringContainsString('te.controla_horas', $source);
     }
 
     public function testWaitingNotificationUsesTheDomainWorkOrderStatus(): void

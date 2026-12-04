@@ -289,7 +289,9 @@ El comando `php spark notifications:dispatch [clave-ejecucion]` primero reevalú
 Eventos producidos por los módulos actualmente disponibles:
 
 - `preventivo.proximo` y `preventivo.vencido`, evaluados con el motor puro existente;
-- `equipo.sin_lectura`, con un ciclo que cambia únicamente cuando cambia la última lectura;
+- `equipo.sin_lectura`, solo para equipos cuyo tipo controla km y/o horas; el ciclo cambia cuando cambia
+  la última lectura de la dimensión controlada y la clave incluye esa dimensión. Un tipo que no controla
+  ninguna dimensión no genera el evento;
 - `orden.asignada` y `orden.demorada`.
 
 `solicitud.critica` y `garantia.proxima` conservan preferencias y contratos, pero su productor queda pendiente hasta que existan los módulos funcionales de Solicitudes y Garantías. No se simulan datos inexistentes.

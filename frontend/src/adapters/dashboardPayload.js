@@ -349,6 +349,7 @@ export function normalizeDashboardPayload(payload) {
     maintenanceMissingData: isAvailableMetric(metrics.maintenanceMissingData),
     equipmentWithoutReading: isAvailableMetric(metrics.equipmentWithoutReading),
     equipmentWithStaleReading: isAvailableMetric(metrics.equipmentWithStaleReading),
+    equipmentWithReadingControl: isAvailableMetric(metrics.equipmentWithReadingControl),
   }
 
   return {
@@ -367,6 +368,9 @@ export function normalizeDashboardPayload(payload) {
       preventiveCompliance: asPercentage(metrics.preventiveCompliance),
       openOrders: asCount(metrics.openOrders),
       openCorrectiveOrders: asCount(metrics.openCorrectiveOrders),
+      equipmentWithReadingControl: isAvailableMetric(metrics.equipmentWithReadingControl)
+        ? asCount(metrics.equipmentWithReadingControl)
+        : null,
       equipmentWithoutReading: asCount(metrics.equipmentWithoutReading),
       equipmentWithStaleReading: asCount(metrics.equipmentWithStaleReading),
       staleReadingDays: asCount(metrics.staleReadingDays) || 7,

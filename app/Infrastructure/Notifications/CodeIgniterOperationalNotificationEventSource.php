@@ -6,6 +6,7 @@ namespace App\Infrastructure\Notifications;
 
 use App\Application\Notifications\Port\NotificationClock;
 use App\Application\Notifications\Port\OperationalNotificationEventSource;
+use App\Domain\Measurement\ReadingAttentionPolicy;
 use App\Domain\Notifications\NotifiableEvent;
 use App\Domain\Notifications\NotificationSeverity;
 use App\Domain\PreventiveMaintenance\EstadoPlan;
@@ -179,22 +180,53 @@ final class CodeIgniterOperationalNotificationEventSource implements Operational
     private function staleReadingEvents(): array
     {
         $rows = $this->db->table('equipos e')
-            ->select('e.id, e.empresa_id, e.sucursal_id, e.codigo, MAX(l.fecha_lectura) ultima_lectura')
+            ->select(
+                'e.id, e.empresa_id, e.sucursal_id, e.codigo, te.controla_km, te.controla_horas, '
+                . 'MAX(CASE WHEN l.kilometraje IS NOT NULL THEN l.fecha_lectura END) ultima_km, '
+                . 'MAX(CASE WHEN l.horometro IS NOT NULL THEN l.fecha_lectura END) ultima_horas',
+                false,
+            )
+            ->join('tipos_equipo te', 'te.id = e.tipo_equipo_id', 'inner')
             ->join('lecturas_equipo l', 'l.equipo_id = e.id AND l.empresa_id = e.empresa_id AND l.anulada = 0', 'left')
             ->where('e.estado', 'ACTIVO')->where('e.deleted_at', null)
-            ->groupBy(['e.id', 'e.empresa_id', 'e.sucursal_id', 'e.codigo'])->get()->getResultArray();
-        $cutoff = $this->clock->now()->modify('-' . max(1, $this->staleReadingDays) . ' days');
+            ->groupBy(['e.id', 'e.empresa_id', 'e.sucursal_id', 'e.codigo', 'te.controla_km', 'te.controla_horas'])
+            ->get()->getResultArray();
+
+        $policy = new ReadingAttentionPolicy();
+        $now = $this->clock->now();
+        $today = new DateTimeImmutable($now->format('Y-m-d'));
         $events = [];
         foreach ($rows as $row) {
-            $last = $this->date($row['ultima_lectura']);
-            if ($last !== null && $last >= $cutoff) { continue; }
-            $cycle = $last?->format('YmdHis') ?? 'sin_lectura';
+            $tracksKm = (int) ($row['controla_km'] ?? 0) === 1;
+            $tracksHours = (int) ($row['controla_horas'] ?? 0) === 1;
+            if (! $tracksKm && ! $tracksHours) {
+                continue;
+            }
+
+            $attention = $policy->evaluate(
+                $tracksKm,
+                $tracksHours,
+                $this->date($row['ultima_km']),
+                $this->date($row['ultima_horas']),
+                $today,
+                $this->staleReadingDays,
+            );
+            if ($attention === null) {
+                continue;
+            }
+
+            $cycle = $attention->lastReadingDate?->format('YmdHis') ?? 'sin_lectura';
+            $detail = $attention->detail();
+            if ($attention->lastReadingDate !== null) {
+                $detail .= ' · Última lectura: ' . $attention->lastReadingDate->format('d/m/Y H:i');
+            }
             $events[] = new NotifiableEvent(
                 (int) $row['empresa_id'], (int) $row['sucursal_id'], 'equipo.sin_lectura', NotificationSeverity::WARNING,
                 'Equipo sin lectura reciente: ' . $row['codigo'],
-                $last === null ? 'El equipo todavía no registra lecturas.' : 'Última lectura: ' . $last->format('d/m/Y H:i'),
-                'equipo', (string) $row['id'], "equipo_sin_lectura:equipo:{$row['id']}:ultima:{$cycle}",
-                $this->path('mantenimiento/equipos/' . $row['id']), $this->clock->now(),
+                $detail,
+                'equipo', (string) $row['id'],
+                "equipo_sin_lectura:equipo:{$row['id']}:dim:{$attention->dimension}:ultima:{$cycle}",
+                $this->path('mantenimiento/equipos/' . $row['id']), $now,
             );
         }
         return $events;

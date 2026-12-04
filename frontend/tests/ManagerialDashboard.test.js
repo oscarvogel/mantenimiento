@@ -104,6 +104,55 @@ describe('ManagerialDashboard', () => {
     expect(clearWrapper.get('[aria-labelledby="executive-title"]').text()).toContain('No hay alertas ejecutivas pendientes')
   })
 
+  it('calcula la cobertura solo con equipos que controlan lecturas', () => {
+    const wrapper = mount(ManagerialDashboard, {
+      props: {
+        dashboard: normalizeDashboardPayload({
+          view: 'managerial',
+          user: { name: 'Admin Demo' },
+          company: { name: 'TSA Demo Dashboard' },
+          metrics: {
+            equipmentActive: 10,
+            equipmentWithReadingControl: 4,
+            equipmentWithoutReading: 1,
+            equipmentWithStaleReading: 1,
+            staleReadingDays: 7,
+          },
+          readingAttention: [{
+            equipmentId: 100,
+            equipment: 'SEMI-100',
+            branchName: 'Central',
+            status: 'SIN_LECTURA',
+            statusLabel: 'Sin lectura',
+            detail: 'Falta lectura de horas',
+          }],
+          links: {},
+        }),
+        firstName: 'Admin',
+      },
+    })
+    wrappers.push(wrapper)
+
+    const section = wrapper.get('[aria-labelledby="readings-title"]')
+    expect(section.text()).toContain('50%')
+    expect(section.text()).toContain('Falta lectura de horas')
+
+    const withoutControl = mount(ManagerialDashboard, {
+      props: {
+        dashboard: normalizeDashboardPayload({
+          view: 'managerial',
+          user: { name: 'Admin Demo' },
+          company: { name: 'TSA Demo Dashboard' },
+          metrics: { equipmentActive: 10, equipmentWithReadingControl: 0 },
+          links: {},
+        }),
+        firstName: 'Admin',
+      },
+    })
+    wrappers.push(withoutControl)
+    expect(withoutControl.get('[aria-labelledby="readings-title"]').text()).toContain('Sin datos')
+  })
+
   it('shows monthly financial KPIs and top equipment costs', () => {
     const wrapper = mount(ManagerialDashboard, {
       props: {

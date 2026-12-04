@@ -8,6 +8,14 @@ use App\Application\Identity\ActorContext;
 
 interface DashboardOverview
 {
-    /** @return array<string, mixed> */
+    /**
+     * Muestra operativa acotada por empresa y sucursales del actor.
+     *
+     * `equipments` debe incluir, además de id/estado/sucursal/código/patente:
+     * `controla_km` y `controla_horas` del tipo de equipo. El control de
+     * lecturas se evalúa solo sobre las dimensiones que el tipo controla.
+     *
+     * @return array<string, mixed>
+     */
     public function fetch(ActorContext $actor): array;
 }
