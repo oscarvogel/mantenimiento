@@ -8,6 +8,11 @@ use App\Application\Identity\ActorContext;
 
 interface DashboardLatestReadings
 {
-    /** @return array<int, string> */
+    /**
+     * Última fecha de lectura por dimensión controlable, indexada por equipo.
+     * Una lectura que solo trae horas no completa `km` y viceversa.
+     *
+     * @return array<int, array{km:?string,horas:?string}>
+     */
     public function byEquipment(ActorContext $actor): array;
 }

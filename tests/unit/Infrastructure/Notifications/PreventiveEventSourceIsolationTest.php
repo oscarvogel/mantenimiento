@@ -138,10 +138,12 @@ final class PreventiveEventSourceIsolationTest extends TestCase
     private function createSchema(): void
     {
         // Solo las tablas que el recolector consulta sin guarda de tableExists.
+        $this->db->query('CREATE TABLE tipos_equipo (id INTEGER PRIMARY KEY, controla_km INTEGER NOT NULL, controla_horas INTEGER NOT NULL)');
         $this->db->query('CREATE TABLE equipos (
             id INTEGER PRIMARY KEY,
             empresa_id INTEGER NOT NULL,
             sucursal_id INTEGER NOT NULL,
+            tipo_equipo_id INTEGER NOT NULL,
             codigo TEXT NOT NULL,
             km_actual INTEGER NULL,
             horas_actuales DECIMAL NULL,
@@ -176,6 +178,8 @@ final class PreventiveEventSourceIsolationTest extends TestCase
             equipo_id INTEGER NOT NULL,
             empresa_id INTEGER NOT NULL,
             fecha_lectura TEXT NOT NULL,
+            kilometraje INTEGER NULL,
+            horometro DECIMAL NULL,
             anulada INTEGER NOT NULL
         )');
         $this->db->query('CREATE TABLE ordenes_trabajo (
@@ -190,17 +194,18 @@ final class PreventiveEventSourceIsolationTest extends TestCase
             fecha_apertura TEXT NULL
         )');
 
-        $this->db->query("INSERT INTO equipos (id, empresa_id, sucursal_id, codigo, km_actual, horas_actuales, estado, deleted_at)
-            VALUES (1, 1, 1, 'CAM-001', 10500, NULL, 'ACTIVO', NULL)");
-        $this->db->query("INSERT INTO equipos (id, empresa_id, sucursal_id, codigo, km_actual, horas_actuales, estado, deleted_at)
-            VALUES (2, 1, 1, 'CAM-002', 25000, NULL, 'ACTIVO', NULL)");
+        $this->db->query("INSERT INTO tipos_equipo (id, controla_km, controla_horas) VALUES (1, 1, 0)");
+        $this->db->query("INSERT INTO equipos (id, empresa_id, sucursal_id, tipo_equipo_id, codigo, km_actual, horas_actuales, estado, deleted_at)
+            VALUES (1, 1, 1, 1, 'CAM-001', 10500, NULL, 'ACTIVO', NULL)");
+        $this->db->query("INSERT INTO equipos (id, empresa_id, sucursal_id, tipo_equipo_id, codigo, km_actual, horas_actuales, estado, deleted_at)
+            VALUES (2, 1, 1, 1, 'CAM-002', 25000, NULL, 'ACTIVO', NULL)");
         $this->db->query("INSERT INTO tipos_servicio (id, nombre) VALUES (1, 'Service motor')");
 
         // Lectura reciente: evita que staleReadingEvents ensucie el lote.
-        $this->db->query("INSERT INTO lecturas_equipo (id, equipo_id, empresa_id, fecha_lectura, anulada)
-            VALUES (1, 1, 1, '2026-10-01 18:00:00', 0)");
-        $this->db->query("INSERT INTO lecturas_equipo (id, equipo_id, empresa_id, fecha_lectura, anulada)
-            VALUES (2, 2, 1, '2026-10-01 18:00:00', 0)");
+        $this->db->query("INSERT INTO lecturas_equipo (id, equipo_id, empresa_id, fecha_lectura, kilometraje, horometro, anulada)
+            VALUES (1, 1, 1, '2026-10-01 18:00:00', 10500, NULL, 0)");
+        $this->db->query("INSERT INTO lecturas_equipo (id, equipo_id, empresa_id, fecha_lectura, kilometraje, horometro, anulada)
+            VALUES (2, 2, 1, '2026-10-01 18:00:00', 25000, NULL, 0)");
     }
 }
 

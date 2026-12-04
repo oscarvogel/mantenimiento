@@ -12,10 +12,12 @@ use App\Application\Dashboard\Port\DashboardClock;
 use App\Application\Dashboard\Port\DashboardOpenOrderStates;
 use App\Application\Identity\ActorContext;
 use App\Application\PreventiveMaintenance\ResumenProximoPlan;
+use App\Domain\Measurement\ReadingAttentionPolicy;
 use App\Domain\PreventiveMaintenance\CriterioPlan;
 use App\Domain\PreventiveMaintenance\EstadoPlan;
 use DateTimeImmutable;
 use DomainException;
+use Throwable;
 
 final class GetMaintenanceDashboard
 {
@@ -133,6 +135,7 @@ final class GetMaintenanceDashboard
                 'preventiveCompliance' => $preventiveCompliance,
                 'openOrders' => $openOrders,
                 'openCorrectiveOrders' => $openCorrectiveOrders,
+                'equipmentWithReadingControl' => $readingControl['trackedActive'],
                 'equipmentWithoutReading' => $readingControl['withoutReading'],
                 'equipmentWithStaleReading' => $readingControl['staleReading'],
                 'staleReadingDays' => self::STALE_READING_DAYS,
@@ -213,13 +216,15 @@ final class GetMaintenanceDashboard
 
     /**
      * @param list<array<string,mixed>> $equipment
-     * @param array<int,string> $latestReadings
+     * @param array<int,array{km:?string,horas:?string}> $latestReadings
      * @param array<int,string> $branchNames
-     * @return array{withoutReading:int,staleReading:int,attention:list<array<string,mixed>>}
+     * @return array{trackedActive:int,withoutReading:int,staleReading:int,attention:list<array<string,mixed>>}
      */
     private function readingControl(array $equipment, array $latestReadings, array $branchNames): array
     {
         $today = $this->clock->today();
+        $policy = new ReadingAttentionPolicy();
+        $trackedActive = 0;
         $withoutReading = 0;
         $staleReading = 0;
         $attention = [];
@@ -232,41 +237,47 @@ final class GetMaintenanceDashboard
             if ($equipmentId <= 0) {
                 continue;
             }
+
+            $tracksKm = (int) ($item['controla_km'] ?? 0) === 1;
+            $tracksHours = (int) ($item['controla_horas'] ?? 0) === 1;
+            if (! $tracksKm && ! $tracksHours) {
+                // El tipo no controla ninguna dimensión: no entra al control
+                // de lecturas ni incide en la cobertura de flota.
+                continue;
+            }
+            $trackedActive++;
+
+            $latest = $latestReadings[$equipmentId] ?? ['km' => null, 'horas' => null];
+            $result = $policy->evaluate(
+                $tracksKm,
+                $tracksHours,
+                $this->dateOrNull($latest['km'] ?? null),
+                $this->dateOrNull($latest['horas'] ?? null),
+                $today,
+                self::STALE_READING_DAYS,
+            );
+            if ($result === null) {
+                continue;
+            }
+
+            if ($result->status === 'SIN_LECTURA') {
+                $withoutReading++;
+            } else {
+                $staleReading++;
+            }
+
             $equipmentLabel = (string) ($item['codigo'] ?? $item['patente'] ?? ('Equipo #' . $equipmentId));
             $branchId = (int) ($item['sucursal_id'] ?? 0);
             $branchName = (string) ($item['sucursal_nombre'] ?? ($branchId > 0 ? ($branchNames[$branchId] ?? '') : ''));
-            $latest = $latestReadings[$equipmentId] ?? null;
-            if ($latest === null || $latest === '') {
-                $withoutReading++;
-                $attention[] = [
-                    'equipmentId' => $equipmentId,
-                    'equipment' => $equipmentLabel,
-                    'branchName' => $branchName,
-                    'status' => 'SIN_LECTURA',
-                    'statusLabel' => 'Sin lectura',
-                    'lastReadingDate' => null,
-                    'daysSinceReading' => null,
-                    'detail' => 'Nunca registró km/horas',
-                ];
-                continue;
-            }
-
-            $lastDate = new DateTimeImmutable($latest);
-            $days = max(0, (int) $lastDate->diff($today)->format('%r%a'));
-            if ($days <= self::STALE_READING_DAYS) {
-                continue;
-            }
-
-            $staleReading++;
             $attention[] = [
                 'equipmentId' => $equipmentId,
                 'equipment' => $equipmentLabel,
                 'branchName' => $branchName,
-                'status' => 'DESACTUALIZADA',
-                'statusLabel' => 'Lectura antigua',
-                'lastReadingDate' => $lastDate->format('Y-m-d'),
-                'daysSinceReading' => $days,
-                'detail' => "Hace {$days} días que no registra km/horas",
+                'status' => $result->status,
+                'statusLabel' => $result->statusLabel(),
+                'lastReadingDate' => $result->lastReadingDateString(),
+                'daysSinceReading' => $result->daysSinceReading,
+                'detail' => $result->detail(),
             ];
         }
 
@@ -278,10 +289,24 @@ final class GetMaintenanceDashboard
         });
 
         return [
+            'trackedActive' => $trackedActive,
             'withoutReading' => $withoutReading,
             'staleReading' => $staleReading,
             'attention' => array_slice($attention, 0, 8),
         ];
+    }
+
+    private function dateOrNull(?string $value): ?DateTimeImmutable
+    {
+        if ($value === null || trim($value) === '') {
+            return null;
+        }
+
+        try {
+            return new DateTimeImmutable($value);
+        } catch (Throwable) {
+            return null;
+        }
     }
 
     /** @param list<string> $criteria */

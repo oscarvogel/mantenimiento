@@ -6,7 +6,7 @@ Referencia: issue #142, sub-issue de #7.
 |---|---|---|---|---|
 | `preventivo.proximo` | El evaluador preventivo devuelve `PROXIMO` | WARNING | Usuarios habilitados por scope/preferencias | Plan / `/mantenimiento/planes?equipo_id=…` |
 | `preventivo.vencido` | El evaluador preventivo devuelve `VENCIDO` | CRITICAL | Usuarios habilitados por scope/preferencias | Plan / `/mantenimiento/planes?equipo_id=…` |
-| `equipo.sin_lectura` | Equipo activo sin lectura o con última lectura anterior al umbral configurado | WARNING | Usuarios habilitados por scope/preferencias | Equipo / `/mantenimiento/equipos/{id}` |
+| `equipo.sin_lectura` | Equipo activo cuyo tipo controla km y/o horas y le falta la lectura de una dimensión controlada o la tiene anterior al umbral configurado. Un tipo 0/0 no genera el evento. | WARNING | Usuarios habilitados por scope/preferencias | Equipo / `/mantenimiento/equipos/{id}` |
 | `equipo.vencimiento_proximo` | Vencimiento activo del equipo dentro de la ventana de aviso del tipo | WARNING | Usuarios habilitados por scope/preferencias | Equipo / `/mantenimiento/equipos/{id}` |
 | `equipo.vencimiento_vencido` | Fecha de vencimiento del equipo anterior a hoy | CRITICAL | Usuarios habilitados por scope/preferencias | Equipo / `/mantenimiento/equipos/{id}` |
 | `empleado.vencimiento_proximo` | Vencimiento activo del empleado dentro de la ventana de aviso del tipo | WARNING | Usuarios habilitados por scope/preferencias | Empleado / `/mantenimiento/empleados?q=…` |

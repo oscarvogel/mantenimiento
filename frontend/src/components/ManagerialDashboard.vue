@@ -97,14 +97,23 @@ const hasFinancialActivity = computed(() => {
   return amounts.some((value) => Number(value) > 0) || historyHasValues || topEquipmentHasValues
 })
 
+const readingControlTotal = computed(() => {
+  const controlled = metrics.value.equipmentWithReadingControl
+  const total = controlled === null || controlled === undefined
+    ? metrics.value.equipmentActive ?? metrics.value.equipmentTotal ?? 0
+    : controlled
+  return Math.max(Number(total), 0)
+})
+
 const fleetReadingCoverage = computed(() => {
-  const total = Math.max(metrics.value.equipmentActive ?? metrics.value.equipmentTotal ?? 0, 1)
+  const total = readingControlTotal.value
+  if (total <= 0) return null
   const problems = (metrics.value.equipmentWithoutReading ?? 0) + (metrics.value.equipmentWithStaleReading ?? 0)
   return Math.max(0, Math.round(((total - problems) / total) * 100))
 })
 
 const readingQualityBars = computed(() => {
-  const active = Math.max(Number(metrics.value.equipmentActive ?? metrics.value.equipmentTotal ?? 0), 0)
+  const active = readingControlTotal.value
   const stale = Math.max(Number(metrics.value.equipmentWithStaleReading ?? 0), 0)
   const missing = Math.max(Number(metrics.value.equipmentWithoutReading ?? 0), 0)
   const updated = Math.max(active - stale - missing, 0)
@@ -133,14 +142,14 @@ const executiveAlerts = computed(() => [
   {
     label: 'Equipos sin lectura',
     value: metrics.value.equipmentWithoutReading ?? 0,
-    detail: 'No tienen km/horas registrados',
+    detail: 'No tienen la lectura que exige su tipo de equipo',
     href: props.dashboard.links.equipment,
     urgent: (metrics.value.equipmentWithoutReading ?? 0) > 0,
   },
   {
     label: 'Lecturas antiguas',
     value: metrics.value.equipmentWithStaleReading ?? 0,
-    detail: `Más de ${metrics.value.staleReadingDays ?? 7} días sin actualización`,
+    detail: `Más de ${metrics.value.staleReadingDays ?? 7} días sin la lectura que exige su tipo`,
     href: props.dashboard.links.equipment,
     urgent: (metrics.value.equipmentWithStaleReading ?? 0) > 0,
   },
@@ -359,10 +368,11 @@ const actionableExecutiveAlerts = computed(() => executiveAlerts.value.filter((a
           <div class="flex items-center justify-between gap-4 border-b border-border-subtle px-5 py-4 sm:px-6">
             <div>
               <h2 id="readings-title" class="text-base font-bold text-ink sm:text-lg">Control de lecturas</h2>
-              <p class="mt-0.5 text-sm text-ink-muted">Equipos sin km/horas o con información demasiado antigua.</p>
+              <p class="mt-0.5 text-sm text-ink-muted">Equipos a los que les falta la lectura que controla su tipo o que están atrasados.</p>
             </div>
             <div class="hidden text-right sm:block">
-              <p class="text-2xl font-bold text-ink"><CountUp :value="fleetReadingCoverage" suffix="%" /></p>
+              <p v-if="fleetReadingCoverage !== null" class="text-2xl font-bold text-ink"><CountUp :value="fleetReadingCoverage" suffix="%" /></p>
+              <p v-else class="text-sm font-semibold text-ink-muted">Sin datos</p>
               <p class="text-xs text-ink-muted">flota actualizada</p>
             </div>
           </div>

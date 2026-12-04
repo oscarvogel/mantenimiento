@@ -33,8 +33,11 @@ final class GetMaintenanceDashboardTest extends TestCase
             'equipos.ver', 'planes.ver', 'ordenes.ver',
         ]));
 
-        self::assertSame(2, $result['metrics']['equipmentTotal']);
-        self::assertSame(1, $result['metrics']['equipmentActive']);
+        self::assertSame(3, $result['metrics']['equipmentTotal']);
+        self::assertSame(2, $result['metrics']['equipmentActive']);
+        self::assertSame(1, $result['metrics']['equipmentWithReadingControl']);
+        self::assertSame(1, $result['metrics']['equipmentWithoutReading']);
+        self::assertSame(0, $result['metrics']['equipmentWithStaleReading']);
         self::assertSame(1, $result['metrics']['maintenanceDueSoon']);
         self::assertSame(1, $result['metrics']['maintenanceOverdue']);
         self::assertSame(1, $result['metrics']['openOrders']);
@@ -79,14 +82,47 @@ final class GetMaintenanceDashboardTest extends TestCase
             new DashboardFinancialSummaryFake(),
             new DashboardClockFake(),
             new DashboardOpenOrderStatesFake(),
-            new DashboardLatestReadingsFake([100 => '2026-07-31 00:00:00']),
+            new DashboardLatestReadingsFake([100 => ['km' => '2026-07-31 00:00:00', 'horas' => null]]),
         ))->execute($this->actor(['equipos.ver', 'lecturas.ver']));
 
         self::assertSame(0, $result['metrics']['equipmentWithoutReading']);
         self::assertSame(1, $result['metrics']['equipmentWithStaleReading']);
         self::assertSame(1, count($result['readingAttention']));
         self::assertSame('DESACTUALIZADA', $result['readingAttention'][0]['status']);
+        self::assertSame('Hace 8 días que no registra km', $result['readingAttention'][0]['detail']);
         self::assertSame(8, $result['readingAttention'][0]['daysSinceReading']);
+    }
+
+    public function testIgnoresEquipmentWithoutControlledDimensions(): void
+    {
+        $result = (new GetMaintenanceDashboard(
+            new DashboardOverviewFake(),
+            new DashboardDuePlansFake([]),
+            new DashboardFinancialSummaryFake(),
+            new DashboardClockFake(),
+            new DashboardOpenOrderStatesFake(),
+            new DashboardLatestReadingsFake(),
+        ))->execute($this->actor(['equipos.ver', 'lecturas.ver']));
+
+        self::assertSame(1, $result['metrics']['equipmentWithReadingControl']);
+        self::assertSame([100], array_column($result['readingAttention'], 'equipmentId'));
+        self::assertSame('Nunca registró km', $result['readingAttention'][0]['detail']);
+    }
+
+    public function testAReadingOfAnUncontrolledDimensionDoesNotClearTheAlert(): void
+    {
+        $overview = new DashboardOverviewFake();
+        $result = (new GetMaintenanceDashboard(
+            $overview,
+            new DashboardDuePlansFake([]),
+            new DashboardFinancialSummaryFake(),
+            new DashboardClockFake(),
+            new DashboardOpenOrderStatesFake(),
+            new DashboardLatestReadingsFake([100 => ['km' => null, 'horas' => '2026-08-07 00:00:00']]),
+        ))->execute($this->actor(['equipos.ver', 'lecturas.ver']));
+
+        self::assertSame(1, $result['metrics']['equipmentWithoutReading']);
+        self::assertSame('Nunca registró km', $result['readingAttention'][0]['detail']);
     }
 
     public function testReportsMissingPreventiveComplianceDataWhenThereAreNoEvaluablePlans(): void
@@ -141,8 +177,9 @@ final class DashboardOverviewFake implements DashboardOverview
             'company' => ['id' => 5, 'razon_social' => 'Transportes Demo', 'nombre_fantasia' => 'Transportes Demo'],
             'branches' => [['id' => 9, 'codigo' => 'CENTRAL', 'nombre' => 'Casa Central']],
             'equipments' => [
-                ['id' => 100, 'estado' => 'ACTIVO'],
-                ['id' => 101, 'estado' => 'BAJA'],
+                ['id' => 100, 'estado' => 'ACTIVO', 'codigo' => 'CAM-100', 'sucursal_id' => 9, 'controla_km' => 1, 'controla_horas' => 0],
+                ['id' => 101, 'estado' => 'BAJA', 'codigo' => 'CAM-101', 'sucursal_id' => 9, 'controla_km' => 1, 'controla_horas' => 0],
+                ['id' => 102, 'estado' => 'ACTIVO', 'codigo' => 'SEMI-102', 'sucursal_id' => 9, 'controla_km' => 0, 'controla_horas' => 0],
             ],
             'orders' => [
                 ['id' => 1, 'estado' => 'EN_PROCESO'],
@@ -223,7 +260,7 @@ final class DashboardLatestReadingsFake implements DashboardLatestReadings
 {
     public bool $called = false;
 
-    /** @param array<int,string> $latest */
+    /** @param array<int,array{km:?string,horas:?string}> $latest */
     public function __construct(private readonly array $latest = [])
     {
     }
