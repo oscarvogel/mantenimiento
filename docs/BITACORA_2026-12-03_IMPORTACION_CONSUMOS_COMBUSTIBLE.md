@@ -103,13 +103,36 @@ Se probó el flujo completo el 03/12/2026 sobre el stack
   volvió a responder 200 y la ruta de importación volvió a 404, como
   correspondía al código aún no desplegado.
 
-**Pendiente:** commitear y desplegar por Coolify para que la funcionalidad quede
-permanentemente disponible en staging. La prueba anterior fue una inyección
-temporal, no un deploy.
+La prueba anterior fue una inyección temporal. El deploy real se hizo el
+04/12/2026 (sección 7).
 
-## 7. Pendiente de producto
+## 7. Merge y deploy real (04/12/2026)
+
+- **Merge:** PR #629 → `main` en `40fd7fe4`. CI `test` en verde: PHPUnit, Vitest
+  y `verify:build-sync`.
+- **Staging:** el recurso de Coolify apuntaba a la rama
+  `fix/gerencial-viajes-filtros-visibles`, no a `main`. Se corrigió la rama y el
+  commit a `40fd7fe4` y se desplegó. El contenedor quedó `healthy`, `/login`
+  respondió 200 y la ruta de importación pasó de 404 a 302 (login).
+- **Producción:** deploy quirúrgico con
+  `scripts/deploy-assets-quirurgico.py` sobre `40fd7fe4`:
+  - 18 archivos PHP de la feature,
+  - 5 bundles nuevos y el manifest,
+  - 22 bundles verificados con HTTP 200,
+  - 11 bundles huérfanos borrados después de respaldarlos.
+  - Respaldo local en `.deploy/assets-20261204-075941-40fd7fe4/`.
+- **Sin migraciones** y sin cambios en `vendor/` ni `.env`.
+- **Smoke producción:**
+  - `/mantenimiento/login` → 200
+  - `/mantenimiento/` → 302
+  - `.env`, `.env.example`, `app/`, `vendor/` → 403
+  - `/viajes/operativos` y la ruta de importación → 302
+  - manifest de producción idéntico al local
+  - el bundle servido contiene «Importar consumos».
+
+## 8. Pendiente de producto
 
 - Confirmar con el cliente si el remito es siempre el identificador correcto de
   la carga o si alguna tarjeta entrega otro comprobante.
 - Validar con el archivo real de TSA (`AF117ZK`) sobre un viaje de esa empresa
-  cuando el cambio esté desplegado.
+  en producción, con una sesión real.
