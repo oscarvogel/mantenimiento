@@ -131,6 +131,22 @@ Período `2026-11-01` a `2026-11-30`, usuario `demo@mantenimiento.local` (empres
   de Ferozo; el navegador real lo supera. No se inició sesión con una cuenta de producción
   porque no se dispone de sus credenciales.
 
+### 7 bis.1 Hotfix de la tarjeta Mantenimiento
+
+Después del deploy se detectó que la tarjeta **Mantenimiento** mostraba «Sin datos» aunque
+el período tuviera OT valorizadas: leía `maintenance.cost` del objeto superior del payload,
+que solo contiene contadores y enlaces. El costo vive en `summary.maintenance`.
+
+- PR #632 mergeado a `main` en `67448e7c52274f6246318d743bd6be206bade7db`.
+- El fix hace que la tarjeta lea `summary.maintenance.cost`, muestra los repuestos
+  identificados y aclara en los gráficos que son solo del costo operativo de viajes.
+- Staging validado con el bundle nuevo: tarjeta `$ 2.300` con repuestos y `$ 1.700` sin
+  repuestos, con el texto “$ 600 en repuestos identificados”.
+- Redeploy Ferozo: `FROM 249d35d103cb01c313eefe3879cd1227413b51e8`
+  `TO 67448e7c52274f6246318d743bd6be206bade7db`; solo `assets/dashboard`, 0 migraciones.
+- Producción sirve `main-CXXfuTfj.js` con el fix. El backup previo de assets sigue en
+  `dist/backup-249d35d1/assets`.
+
 Pendiente:
 
 - Aceptación visual final con una cuenta real de producción, escritorio y móvil.
