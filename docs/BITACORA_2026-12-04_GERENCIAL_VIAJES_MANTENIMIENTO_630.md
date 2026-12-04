@@ -5,7 +5,7 @@
 **PR:** https://github.com/oscarvogel/mantenimiento/pull/631
 **Staging:** `fasa_189` · Coolify `mantenimiento-staging`
 **URL:** https://mantenimiento.staging.186.5.245.12.sslip.io/
-**Producción:** no se tocó.
+**Producción:** desplegada el 04/12/2026 (ver §7).
 
 ## 1. Qué se implementó
 
@@ -99,7 +99,7 @@ Período `2026-11-01` a `2026-11-30`, usuario `demo@mantenimiento.local` (empres
 6. Volver a incluir repuestos, tocar el contador **1 revisar** del camión 106 y abrir `QR630-02`.
 7. Mostrar la OT sin monto y volver al listado; opcionalmente mostrar `QR630-03` (sin conversión).
 
-## 7. Deploy final y módulo Gerencial
+## 7. Staging final y módulo Gerencial
 
 - Contenedor final: `bdqictyu4q5xkfuh6aoh7sr8-20261204T120702`.
 - Imagen / `SOURCE_COMMIT`: `721ec1386a45d051094ab8662c67e2ffd393745f`.
@@ -112,10 +112,29 @@ Período `2026-11-01` a `2026-11-30`, usuario `demo@mantenimiento.local` (empres
     corresponde para no filtrar datos económicos.
 - `/gerencial/viajes` devuelve la navegación con **Resultado de viajes** activo.
 
+## 7 bis. Merge y deploy a producción
+
+- PR #631 mergeado a `main` con merge commit `249d35d103cb01c313eefe3879cd1227413b51e8`
+  (2026-12-04T12:41Z).
+- Deploy incremental Ferozo: `FROM af4bd0ca7375e5edfd781b3dcf21082c7f57df53`
+  `TO 249d35d103cb01c313eefe3879cd1227413b51e8`, 2026-12-04T12:53Z.
+- Publicados 42 archivos runtime y 23 archivos de `assets/dashboard`; 0 migraciones.
+  Incluye además #629 (importación de consumos), ya validado en staging.
+- Backup previo en `dist/backup-249d35d1/app` (1467 archivos) y
+  `dist/backup-249d35d1/assets` (489 archivos). No se versiona.
+- Smoke del orquestador: login 200, favicon 200, `.env`/`app`/`vendor`/`writable` 403,
+  `migrate.php` 404.
+- Verificación con navegador real: la página de login de producción carga, y el
+  `manifest.json` y `main-CNzniiqk.js` responden 200; el bundle contiene
+  `trips-result-missing-amount` y “Margen después de mantenimiento”.
+- Limitación: los clientes HTTP automatizados reciben el challenge “One moment, please...”
+  de Ferozo; el navegador real lo supera. No se inició sesión con una cuenta de producción
+  porque no se dispone de sus credenciales.
+
 Pendiente:
 
-- Aceptación visual final en escritorio y móvil con la sesión de staging.
-- No hay merge ni deploy a producción en esta entrega.
+- Aceptación visual final con una cuenta real de producción, escritorio y móvil.
+- Las OT `QR630-*` son solo de staging; no se cargaron en producción.
 
 ## 8. Datos de demo
 
