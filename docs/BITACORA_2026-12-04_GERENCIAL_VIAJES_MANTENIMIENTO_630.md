@@ -32,6 +32,11 @@ portal mostraba **Gerencial: Próximamente**. Se agregó la condición del resul
 `gerencial/viajes` cuando es la única entrada disponible. Pruebas en
 `GetPlatformModuleCatalogTest` y `GetAppShellContextTest`.
 
+La captura con **Gerencial: Próximamente** correspondía a un usuario con `viajes.ver` pero **sin**
+`viajes.economico.ver` (rol Responsable de mantenimiento). Ese usuario sigue sin ver el módulo: el resultado
+económico exige `viajes.economico.ver` y no se debe filtrar por la vista. Para la demo se usa
+`demo@mantenimiento.local`, que sí tiene el permiso.
+
 ## 3. Datos de demo cargados en staging
 
 Empresa `7` (Flota Demo), sucursal `13`. Se agregaron cinco OT `QR630-*` para el período 01–30/11/2026:
@@ -77,7 +82,7 @@ Período `2026-11-01` a `2026-11-30`, usuario `demo@mantenimiento.local` (empres
 
 ## 5. Pruebas automatizadas
 
-- Backend: **2812 tests, 10646 assertions, 52 skipped**, sin fallos.
+- Backend: **2815 tests, 10655 assertions, 52 skipped**, sin fallos.
 - Frontend: **891 tests en 132 archivos**, sin fallos.
 - Incluye dominio puro, caso de uso con puertos falsos, read model SQLite con tipos reales, feature HTTP y
   pruebas de componente.
@@ -85,7 +90,7 @@ Período `2026-11-01` a `2026-11-30`, usuario `demo@mantenimiento.local` (empres
 
 ## 6. Demo de dos minutos
 
-1. Entrar al portal y abrir **Gerencial**. El módulo ya figura operativo.
+1. Entrar con `demo@mantenimiento.local` / `Demo12345` y abrir **Gerencial**. El módulo figura operativo.
 2. Abrir **Resultado de viajes**, período 01–30/11/2026.
 3. Mostrar el total: margen de viajes 9.203.935,00, mantenimiento 2.300,00 y margen después 9.201.635,00.
 4. Bajar a **Resultado por camión**: comparar el camión 106 (con viajes) y el 103 (solo mantenimiento).
@@ -94,10 +99,22 @@ Período `2026-11-01` a `2026-11-30`, usuario `demo@mantenimiento.local` (empres
 6. Volver a incluir repuestos, tocar el contador **1 revisar** del camión 106 y abrir `QR630-02`.
 7. Mostrar la OT sin monto y volver al listado; opcionalmente mostrar `QR630-03` (sin conversión).
 
-## 7. Pendiente
+## 7. Deploy final y módulo Gerencial
+
+- Contenedor final: `bdqictyu4q5xkfuh6aoh7sr8-20261204T120702`.
+- Imagen / `SOURCE_COMMIT`: `721ec1386a45d051094ab8662c67e2ffd393745f`.
+- `GET /login`: 200. `/.env`, `/app` y `/vendor`: 403. Contenedor `healthy`.
+- Catálogo ejecutado contra el código desplegado:
+  - actor con `viajes.ver` + `viajes.economico.ver` → Gerencial `available`, landing
+    `gerencial/viajes`;
+  - actor con `gerencial.*` → Gerencial `available`, landing `gerencial/costo-teorico-km`;
+  - actor con solo `viajes.ver` (Responsable sin permiso económico) → `Próximamente`, como
+    corresponde para no filtrar datos económicos.
+- `/gerencial/viajes` devuelve la navegación con **Resultado de viajes** activo.
+
+Pendiente:
 
 - Aceptación visual final en escritorio y móvil con la sesión de staging.
-- Confirmar el SHA final desplegado y que el portal muestre Gerencial operativo.
 - No hay merge ni deploy a producción en esta entrega.
 
 ## 8. Datos de demo
