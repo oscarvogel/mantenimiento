@@ -8,6 +8,7 @@ import TripsCostComposition from './charts/TripsCostComposition.vue'
 import TripsMarginRanking from './charts/TripsMarginRanking.vue'
 import TripsUnitEconomicsChart from './charts/TripsUnitEconomicsChart.vue'
 import TripsRevenueToMargin from './charts/TripsRevenueToMargin.vue'
+import TripsMaintenanceBridge from './charts/TripsMaintenanceBridge.vue'
 
 const props = defineProps({ data: { type: Object, required: true } })
 
@@ -15,6 +16,7 @@ const filters = computed(() => props.data.filters ?? {})
 const options = computed(() => props.data.options ?? { branches: [], equipment: [], drivers: [], customers: [] })
 const summary = computed(() => props.data.summary ?? {})
 const maintenance = computed(() => props.data.maintenance ?? {})
+const maintenanceSummary = computed(() => summary.value.maintenance ?? {})
 const equipment = computed(() => props.data.equipment ?? [])
 const quality = computed(() => props.data.quality ?? { rows: [], without_result: 0, with_warnings: 0 })
 const monthly = computed(() => props.data.monthly ?? [])
@@ -337,6 +339,17 @@ const pageUrl = (page) => {
     <section v-if="hasTrips" class="mt-4 grid gap-4 lg:grid-cols-2">
       <TripsRevenueToMargin v-bind="revenueToMargin" />
       <TripsCostComposition :items="costComposition" />
+    </section>
+
+    <section v-if="hasData" class="mt-4">
+      <TripsMaintenanceBridge
+        :margin="summary.margin"
+        :maintenance-cost="maintenanceSummary.cost ?? null"
+        :margin-after="summary.margin_after_maintenance"
+        :detail="maintenanceSummary"
+        :blocked="maintenance.attribution_blocked === true"
+        :include-parts="filters.includeParts !== false"
+      />
     </section>
 
     <section v-if="hasTrips && (equipmentMargin.length || driverMargin.length)" class="mt-4 grid gap-4 lg:grid-cols-2">

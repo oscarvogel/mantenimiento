@@ -111,6 +111,29 @@ final class MaintenanceCostSummaryTest extends TestCase
         self::assertSame('SIN_DESGLOSE', $excluded['reasons'][0]['key']);
     }
 
+    public function testSeparaPreventivoYCorrectivo(): void
+    {
+        $preventive = $this->cost([
+            'origen' => 'PREVENTIVO_VENCIDO',
+            'costo_total' => 1000,
+            'costo_mano_obra' => 600,
+            'costo_repuestos' => 300,
+            'otros_costos' => 100,
+        ]);
+        $corrective = $this->cost([
+            'origen' => 'CORRECTIVO',
+            'costo_total' => 500,
+            'otros_costos' => 500,
+        ]);
+
+        $summary = MaintenanceCostSummary::aggregate([$preventive, $corrective], true);
+
+        self::assertSame(1500.0, $summary['cost']);
+        self::assertSame(1000.0, $summary['preventive_cost']);
+        self::assertSame(500.0, $summary['corrective_cost']);
+        self::assertSame(0.0, $summary['other_origin_cost']);
+    }
+
     public function testUnGrupoSinOtEsUnCeroReal(): void
     {
         $summary = MaintenanceCostSummary::aggregate([], true);

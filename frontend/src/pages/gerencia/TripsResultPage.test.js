@@ -36,6 +36,7 @@ const data = (overrides = {}) => ({
     maintenance: {
       orders: 2, orders_with_amount: 1, orders_without_amount: 1, orders_without_conversion: 0,
       orders_without_parts_breakdown: 0, cost: 100, cost_including_parts: 100, parts_identified: 20,
+      preventive_cost: 60, corrective_cost: 40, other_origin_cost: 0,
       has_valued_cost: true, all_without_amount: false, is_partial: true, included_parts: true, reasons: [],
     },
     margin_after_maintenance: 650,
@@ -78,6 +79,7 @@ const data = (overrides = {}) => ({
     maintenance: {
       orders: 2, orders_with_amount: 1, orders_without_amount: 1, orders_without_conversion: 0,
       orders_without_parts_breakdown: 0, cost: 100, cost_including_parts: 100, parts_identified: 20,
+      preventive_cost: 60, corrective_cost: 40, other_origin_cost: 0,
       has_valued_cost: true, all_without_amount: false, is_partial: true, included_parts: true, reasons: [],
     },
     links: {
@@ -136,6 +138,7 @@ describe('TripsResultPage', () => {
     expect(wrapper.text()).toContain('Margen por chofer')
     expect(wrapper.text()).toContain('Resultado por camión')
     expect(wrapper.text()).toContain('Margen después de mantenimiento')
+    expect(wrapper.text()).toContain('Del margen de viajes al margen después de mantenimiento')
     expect(wrapper.text()).toContain('OT sin monto / revisar')
     expect(wrapper.text()).toContain('1 revisar')
   })
