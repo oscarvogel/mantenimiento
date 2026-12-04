@@ -156,6 +156,28 @@ describe('TripsResultPage', () => {
     expect(wrapper.text()).toContain('Facturación incompleta: 1')
   })
 
+  it('muestra el costo de mantenimiento y los repuestos identificados en la tarjeta', () => {
+    const wrapper = mountPage()
+    const card = wrapper.get('[data-testid="card-maintenance"]')
+
+    expect(card.text()).toMatch(/\$\s*100/)
+    expect(card.text()).toMatch(/\$\s*20 en repuestos identificados/)
+    expect(card.text()).toContain('con repuestos incluidos')
+  })
+
+  it('al excluir repuestos muestra el costo sin repuestos en la tarjeta', () => {
+    const base = data()
+    const wrapper = mountPage({
+      filters: { ...base.filters, includeParts: false },
+      summary: { ...base.summary, maintenance: { ...base.summary.maintenance, cost: 80 } },
+      maintenance: { ...base.maintenance, include_parts: false },
+    })
+    const card = wrapper.get('[data-testid="card-maintenance"]')
+
+    expect(card.text()).toMatch(/\$\s*80/)
+    expect(card.text()).toContain('sin repuestos')
+  })
+
   it('muestra el estado vacío cuando no hay viajes cerrados ni mantenimiento', () => {
     const wrapper = mountPage({
       trips: [],

@@ -82,9 +82,9 @@ const ariaLabel = computed(() => {
 
 <template>
   <article class="rounded-xl border border-border bg-surface-raised p-5 shadow-card sm:p-6">
-    <h3 class="text-base font-bold text-ink">De la facturación al margen</h3>
+    <h3 class="text-base font-bold text-ink">De la facturación al margen de viajes</h3>
     <p class="mt-1 text-sm leading-6 text-ink-muted">
-      Cuánto de lo facturado se va en cada costo y cuánto queda como margen.
+      Cuánto de lo facturado se va en cada costo operativo del viaje y cuánto queda como margen antes del mantenimiento.
       <template v-if="negative">Si el costo supera la facturación, la barra se escala al costo y la pérdida queda marcada.</template>
     </p>
 
