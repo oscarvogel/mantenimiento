@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import TripsResultPage from './TripsResultPage.vue'
 
 const data = (overrides = {}) => ({
-  filters: { from: '2026-12-01', to: '2026-12-31', branchId: null, equipmentId: null, driverId: null, customerId: null, sort: 'margen_desc', branchName: null },
+  filters: { from: '2026-12-01', to: '2026-12-31', branchId: null, equipmentId: null, driverId: null, customerId: null, sort: 'margen_desc', includeParts: true, branchName: null },
   options: {
     branches: [{ id: 10, code: 'C', name: 'Central' }],
     equipment: [{ id: 20, label: 'AA111AA', hint: '' }],
@@ -33,6 +33,33 @@ const data = (overrides = {}) => ({
     tonnage: 30,
     fuel_without_price_trips: 1,
     trips_without_km: 0,
+    maintenance: {
+      orders: 2, orders_with_amount: 1, orders_without_amount: 1, orders_without_conversion: 0,
+      orders_without_parts_breakdown: 0, cost: 100, cost_including_parts: 100, parts_identified: 20,
+      has_valued_cost: true, all_without_amount: false, is_partial: true, included_parts: true, reasons: [],
+    },
+    margin_after_maintenance: 650,
+    margin_after_maintenance_pct: 65,
+    maintenance_applied: true,
+    maintenance_informational: false,
+  },
+  maintenance: {
+    include_parts: true,
+    attribution_blocked: false,
+    attribution_message: null,
+    zero_ambiguity: 'El cierre de OT guarda 0 cuando no se informa el costo.',
+    overlap_warning: 'No existe un vínculo verificable entre los gastos de viaje y las OT.',
+    missing_amount_total: 1,
+    missing_conversion_total: 0,
+    missing_parts_total: 0,
+    maintenance_only_equipment: 0,
+    equipment_with_maintenance: 1,
+    can_open_orders: true,
+    links: {
+      missing_amount: '/gerencial/viajes/ordenes-sin-monto?motivo=sin_monto',
+      missing_conversion: '/gerencial/viajes/ordenes-sin-monto?motivo=sin_conversion',
+      missing_parts: '/gerencial/viajes/ordenes-sin-monto?motivo=sin_desglose',
+    },
   },
   quality: {
     rows: [
@@ -44,7 +71,21 @@ const data = (overrides = {}) => ({
   },
   monthly: [{ key: '2026-12', label: '2026-12', trips: 2, trips_with_result: 1, revenue: 1000, operating_cost: 250, margin: 750, margin_pct: 75, revenue_per_km: 2, cost_per_km: 0.5, margin_per_km: 1.5 }],
   branches: [{ key: '10', label: 'Central', trips: 2, trips_with_result: 1, revenue: 1000, margin: 750, margin_pct: 75 }],
-  equipment: [{ key: 'AA111AA', label: 'AA111AA', trips: 2, trips_with_result: 1, revenue: 1000, margin: 750, margin_pct: 75 }],
+  equipment: [{
+    key: 'equipment:20', equipment_id: 20, label: 'AA111AA', has_trips: true,
+    trips: 2, trips_with_result: 1, revenue: 1000, operating_cost: 250, margin: 750, margin_pct: 75,
+    margin_after_maintenance: 650, margin_after_maintenance_pct: 65, maintenance_informational: false,
+    maintenance: {
+      orders: 2, orders_with_amount: 1, orders_without_amount: 1, orders_without_conversion: 0,
+      orders_without_parts_breakdown: 0, cost: 100, cost_including_parts: 100, parts_identified: 20,
+      has_valued_cost: true, all_without_amount: false, is_partial: true, included_parts: true, reasons: [],
+    },
+    links: {
+      missing_amount: '/gerencial/viajes/ordenes-sin-monto?motivo=sin_monto&equipo=20',
+      missing_conversion: '/gerencial/viajes/ordenes-sin-monto?motivo=sin_conversion&equipo=20',
+      missing_parts: '/gerencial/viajes/ordenes-sin-monto?motivo=sin_desglose&equipo=20',
+    },
+  }],
   drivers: [{ key: 'Juan Pérez', label: 'Juan Pérez', trips: 2, trips_with_result: 1, revenue: 1000, margin: 750, margin_pct: 75 }],
   customers: [],
   trips: [
@@ -93,11 +134,15 @@ describe('TripsResultPage', () => {
     expect(wrapper.text()).toContain('De la facturación al margen')
     expect(wrapper.text()).toContain('Margen por equipo')
     expect(wrapper.text()).toContain('Margen por chofer')
+    expect(wrapper.text()).toContain('Resultado por camión')
+    expect(wrapper.text()).toContain('Margen después de mantenimiento')
+    expect(wrapper.text()).toContain('OT sin monto / revisar')
+    expect(wrapper.text()).toContain('1 revisar')
   })
 
   it('no inventa margen cuando el viaje no tiene resultado', () => {
     const wrapper = mountPage()
-    const rows = wrapper.findAll('tbody tr')
+    const rows = wrapper.findAll('section[aria-labelledby="trips-detail"] tbody tr')
 
     expect(rows[1].text()).toContain('Facturación incompleta')
     expect(rows[1].text()).toContain('Sin datos')
@@ -111,16 +156,48 @@ describe('TripsResultPage', () => {
     expect(wrapper.text()).toContain('Facturación incompleta: 1')
   })
 
-  it('muestra el estado vacío cuando no hay viajes cerrados', () => {
+  it('muestra el estado vacío cuando no hay viajes cerrados ni mantenimiento', () => {
     const wrapper = mountPage({
       trips: [],
       monthly: [],
       branches: [],
-      summary: { ...data().summary, trips: 0, trips_with_result: 0, trips_without_result: 0, revenue: null, operating_cost: null, margin: null, margin_pct: null },
+      equipment: [],
+      maintenance: { ...data().maintenance, equipment_with_maintenance: 0, missing_amount_total: 0 },
+      summary: { ...data().summary, trips: 0, trips_with_result: 0, trips_without_result: 0, revenue: null, operating_cost: null, margin: null, margin_pct: null, maintenance: null, margin_after_maintenance: null },
       quality: { rows: [], without_result: 0, with_warnings: 0 },
       pagination: { page: 1, perPage: 25, total: 0, pages: 1 },
     })
 
-    expect(wrapper.text()).toContain('No hay viajes cerrados en el período')
+    expect(wrapper.text()).toContain('No hay viajes cerrados ni OT finalizadas en el período')
+  })
+
+  it('en una vista por cliente no descuenta el mantenimiento del margen filtrado', () => {
+    const base = data()
+    const wrapper = mountPage({
+      filters: { ...base.filters, customerId: 1 },
+      maintenance: { ...base.maintenance, attribution_blocked: true, attribution_message: 'El mantenimiento es del camión, no del subconjunto de viajes filtrado.' },
+      summary: { ...base.summary, margin_after_maintenance: null, maintenance_informational: true },
+      equipment: [{ ...base.equipment[0], margin_after_maintenance: null, maintenance_informational: true }],
+    })
+
+    expect(wrapper.text()).toContain('No atribuible')
+    expect(wrapper.text()).toContain('El mantenimiento es del camión')
+  })
+
+  it('incluye un camión con mantenimiento y sin viajes', () => {
+    const base = data()
+    const wrapper = mountPage({
+      equipment: [...base.equipment, {
+        key: 'equipment:21', equipment_id: 21, label: 'BB222BB', has_trips: false,
+        trips: 0, trips_with_result: 0, revenue: null, operating_cost: null, margin: null, margin_pct: null,
+        margin_after_maintenance: null, maintenance_informational: false,
+        maintenance: { ...base.equipment[0].maintenance, orders: 1, orders_with_amount: 1, orders_without_amount: 0, cost: 500 },
+        links: { missing_amount: '/gerencial/viajes/ordenes-sin-monto?equipo=21' },
+      }],
+    })
+
+    expect(wrapper.text()).toContain('BB222BB')
+    expect(wrapper.text()).toContain('Solo mantenimiento en el período')
+    expect(wrapper.text()).toContain('500')
   })
 })

@@ -14,6 +14,8 @@ const props = defineProps({ data: { type: Object, required: true } })
 const filters = computed(() => props.data.filters ?? {})
 const options = computed(() => props.data.options ?? { branches: [], equipment: [], drivers: [], customers: [] })
 const summary = computed(() => props.data.summary ?? {})
+const maintenance = computed(() => props.data.maintenance ?? {})
+const equipment = computed(() => props.data.equipment ?? [])
 const quality = computed(() => props.data.quality ?? { rows: [], without_result: 0, with_warnings: 0 })
 const monthly = computed(() => props.data.monthly ?? [])
 const trips = computed(() => props.data.trips ?? [])
@@ -26,6 +28,22 @@ const number1 = (value) => format.formatNumber(value, 1)
 const pct = (value) => value === null || value === undefined ? 'Sin datos' : `${format.formatNumber(value, 1)}%`
 const ratio = (value) => value === null || value === undefined ? 'Sin datos' : format.formatMoney(value, { cents: true })
 const date = (value) => format.formatDate(value)
+const maintenanceMoney = (row) => {
+  if (!row) return 'Sin datos'
+  if (row.all_without_amount) return 'Sin monto valorizado'
+  return money(row.cost)
+}
+const afterMargin = (row) => {
+  if (row?.maintenance_informational) return 'No atribuible'
+  if (row?.margin_after_maintenance === null || row?.margin_after_maintenance === undefined) {
+    return row?.maintenance?.all_without_amount ? 'Sin monto valorizado' : 'Sin datos'
+  }
+  return money(row.margin_after_maintenance)
+}
+const afterMarginTone = (row) => {
+  if (row?.maintenance_informational) return 'text-ink-muted'
+  return marginTone(row?.margin_after_maintenance)
+}
 const monthLabel = (key) => {
   const [year, month] = String(key ?? '').split('-')
   return year && month ? `${month}/${year}` : String(key ?? '')
@@ -47,6 +65,8 @@ const branchLabel = computed(() => {
 })
 const periodLabel = computed(() => `${date(filters.value.from)} al ${date(filters.value.to)} · ${branchLabel.value}`)
 const hasTrips = computed(() => pagination.value.total > 0)
+const hasMaintenance = computed(() => Number(maintenance.value.equipment_with_maintenance ?? 0) > 0)
+const hasData = computed(() => hasTrips.value || hasMaintenance.value || equipment.value.length > 0)
 // El período es el dato que explica un reporte vacío: si no hay viajes, los
 // filtros se muestran abiertos. El botón del estado vacío permite reabrirlos
 // si el operador los cerró a mano.
@@ -78,11 +98,13 @@ const revenueToMargin = computed(() => ({
   otherEarnings: summary.value.other_earnings,
   margin: summary.value.margin,
 }))
-const equipmentMargin = computed(() => (props.data.equipment ?? []).map((row) => ({
-  key: row.key,
-  label: row.label,
-  value: row.margin,
-})))
+const equipmentMargin = computed(() => (props.data.equipment ?? [])
+  .filter((row) => row.margin !== null && row.margin !== undefined)
+  .map((row) => ({
+    key: row.key,
+    label: row.label,
+    value: row.margin,
+  })))
 const driverMargin = computed(() => (props.data.drivers ?? []).map((row) => ({
   key: row.key,
   label: row.label,
@@ -91,23 +113,37 @@ const driverMargin = computed(() => (props.data.drivers ?? []).map((row) => ({
 
 const cards = computed(() => {
   const s = summary.value
+  const m = maintenance.value
+  const maintenanceHint = m.include_parts === false
+    ? 'OT finalizadas sin repuestos identificables'
+    : 'OT finalizadas con repuestos incluidos'
+  const afterHint = m.attribution_blocked
+    ? 'No se descuenta en una vista filtrada por cliente o chofer'
+    : (m.missing_amount_total > 0 || m.missing_conversion_total > 0
+      ? 'Resultado parcial: quedan OT sin monto o sin conversión'
+      : 'Facturación menos costo operativo y mantenimiento del período')
   return [
     { label: 'Viajes cerrados', value: number(s.trips), hint: `${number(s.trips_with_result)} con resultado · ${number(s.trips_without_result)} sin datos` },
     { label: 'Facturación', value: money(s.revenue), hint: 'Flete de facturación de los viajes con resultado' },
     { label: 'Costo operativo', value: money(s.operating_cost), hint: 'Combustible + gastos + comisión + otros haberes' },
-    { label: 'Margen', value: money(s.margin), hint: 'Facturación menos costo operativo', tone: marginTone(s.margin) },
-    { label: 'Margen %', value: pct(s.margin_pct), hint: 'Margen sobre facturación', tone: marginTone(s.margin) },
+    { label: 'Margen de viajes', value: money(s.margin), hint: 'Facturación menos costo operativo, antes de mantenimiento', tone: marginTone(s.margin) },
+    { label: 'Margen de viajes %', value: pct(s.margin_pct), hint: 'Margen de viajes sobre facturación', tone: marginTone(s.margin) },
     { label: 'Km recorridos', value: s.km === null || s.km === undefined ? 'Sin datos' : `${number(s.km)} km`, hint: s.liters_per_100 === null ? 'Sin consumo calculable' : `${number1(s.liters_per_100)} L/100 km` },
+    { label: 'Mantenimiento', value: m.all_without_amount ? 'Sin monto valorizado' : money(m.cost), hint: maintenanceHint, tone: m.is_partial ? 'text-warning-strong' : undefined },
+    { label: 'Margen después de mantenimiento', value: m.attribution_blocked ? 'No atribuible' : money(s.margin_after_maintenance), hint: afterHint, tone: m.attribution_blocked ? 'text-ink-muted' : marginTone(s.margin_after_maintenance) },
+    { label: 'OT sin monto / revisar', value: number(m.missing_amount_total ?? 0), hint: 'Abrir el listado filtrado por el período', href: m.links?.missing_amount },
   ]
 })
 
 const costRows = computed(() => {
   const s = summary.value
+  const m = summary.value.maintenance ?? {}
   return [
     { label: 'Combustible', value: money(s.fuel) },
     { label: 'Gastos', value: money(s.expenses) },
     { label: 'Comisión del chofer', value: money(s.commission) },
     { label: 'Otros haberes', value: money(s.other_earnings) },
+    { label: 'Mantenimiento de OT', value: maintenance.value.all_without_amount ? 'Sin monto valorizado' : money(m.cost) },
   ]
 })
 
@@ -125,7 +161,6 @@ const ratios = computed(() => {
 
 const groupTables = computed(() => [
   { key: 'branches', title: 'Por sucursal', rows: props.data.branches ?? [] },
-  { key: 'equipment', title: 'Por equipo', rows: props.data.equipment ?? [] },
   { key: 'drivers', title: 'Por chofer', rows: props.data.drivers ?? [] },
   { key: 'customers', title: 'Por cliente principal', rows: props.data.customers ?? [] },
 ].filter((table) => table.rows.length > 0))
@@ -148,9 +183,9 @@ const pageUrl = (page) => {
         </p>
         <h1 class="mt-1 text-2xl font-bold tracking-tight text-ink sm:text-3xl">Resultado de viajes</h1>
         <p class="mt-2 max-w-3xl text-sm leading-6 text-ink-muted">
-          Facturación, costo operativo y margen de los viajes cerrados en el período. Es la misma regla de la ficha
-          del viaje; cuando falta un dato mínimo se muestra <strong class="font-semibold text-ink">Sin datos</strong>,
-          nunca un cero que parezca medido.
+          Facturación, costo operativo y margen de los viajes cerrados, más el mantenimiento de las OT finalizadas del
+          período. El margen de viajes conserva la regla de la ficha; cuando falta un dato mínimo se muestra
+          <strong class="font-semibold text-ink">Sin datos</strong>, nunca un cero que parezca medido.
         </p>
       </div>
       <a v-if="links.portal" :href="links.portal" :class="[secondaryButton, 'self-start sm:self-auto']">
@@ -158,7 +193,7 @@ const pageUrl = (page) => {
       </a>
     </header>
 
-    <details ref="filtersPanel" class="group mt-6 rounded-card bg-surface-raised shadow-card" :open="!hasTrips">
+    <details ref="filtersPanel" class="group mt-6 rounded-card bg-surface-raised shadow-card" :open="!hasData">
       <summary class="flex min-h-14 cursor-pointer list-none items-center justify-between gap-3 px-4 py-3 marker:hidden sm:px-5">
         <span class="min-w-0">
           <span class="block text-sm font-semibold text-ink">Período</span>
@@ -212,6 +247,20 @@ const pageUrl = (page) => {
             <option value="fecha_desc" :selected="filters.sort === 'fecha_desc'">Cierre más reciente</option>
           </select>
         </label>
+        <label class="flex items-start gap-3 rounded-lg border border-border-subtle bg-surface p-3 sm:col-span-2 lg:col-span-2">
+          <input type="hidden" name="incluir_repuestos" value="0" />
+          <input
+            type="checkbox"
+            name="incluir_repuestos"
+            value="1"
+            :checked="filters.includeParts !== false"
+            class="mt-0.5 size-4 rounded border-border text-primary focus:ring-primary"
+          />
+          <span>
+            <span class="block text-sm font-semibold text-ink">Incluir repuestos</span>
+            <span class="block text-xs leading-5 text-ink-muted">Si lo desactivás, solo se restan los repuestos con desglose verificable.</span>
+          </span>
+        </label>
         <div class="flex flex-wrap gap-2 sm:col-span-2 lg:col-span-4 xl:col-span-7">
           <button type="submit" :class="primaryButton"><ArrowPathIcon class="size-4" aria-hidden="true" />Aplicar</button>
           <a :href="links.index" :class="secondaryButton">Limpiar</a>
@@ -222,9 +271,48 @@ const pageUrl = (page) => {
     <section aria-label="Indicadores" class="mt-6 grid grid-cols-2 gap-3 lg:grid-cols-3 2xl:grid-cols-6">
       <article v-for="card in cards" :key="card.label" class="rounded-card bg-surface-raised p-4 shadow-card">
         <p class="text-xs font-semibold text-ink-muted">{{ card.label }}</p>
-        <p class="mt-2 text-2xl font-bold tabular-nums" :class="card.tone ?? 'text-ink'">{{ card.value }}</p>
-        <p class="mt-1 text-xs leading-5 text-ink-muted">{{ card.hint }}</p>
+        <p class="mt-2 text-2xl font-bold tabular-nums" :class="card.tone ?? 'text-ink'">
+          <a v-if="card.href" :href="card.href" class="underline decoration-primary/40 underline-offset-4 hover:text-primary">{{ card.value }}</a>
+          <template v-else>{{ card.value }}</template>
+        </p>
+        <p class="mt-1 text-xs leading-5 text-ink-muted">
+          <a v-if="card.href" :href="card.href" class="font-semibold text-primary hover:text-primary-hover">{{ card.hint }}</a>
+          <template v-else>{{ card.hint }}</template>
+        </p>
       </article>
+    </section>
+
+    <section
+      v-if="maintenance.attribution_blocked || maintenance.missing_amount_total > 0 || maintenance.missing_conversion_total > 0 || maintenance.include_parts === false || maintenance.equipment_with_maintenance > 0"
+      class="mt-5 rounded-xl border border-warning/30 bg-warning-subtle p-4 sm:p-5"
+      aria-labelledby="trips-maintenance-quality"
+    >
+      <h2 id="trips-maintenance-quality" class="flex items-center gap-2 text-sm font-bold text-warning-strong">
+        <ExclamationTriangleIcon class="size-5" aria-hidden="true" />Mantenimiento y margen parcial
+      </h2>
+      <p v-if="maintenance.attribution_blocked" class="mt-2 text-sm leading-6 text-ink">
+        {{ maintenance.attribution_message }}
+      </p>
+      <ul class="mt-3 space-y-2 text-sm leading-6 text-ink">
+        <li v-if="maintenance.missing_amount_total > 0">
+          <strong class="font-semibold">Resultado parcial:</strong>
+          {{ number(maintenance.missing_amount_total) }} OT finalizadas del período no tienen monto asignado.
+          <a :href="maintenance.links?.missing_amount" class="font-semibold text-primary hover:text-primary-hover">Abrir el listado</a>.
+        </li>
+        <li v-if="maintenance.missing_conversion_total > 0">
+          {{ number(maintenance.missing_conversion_total) }} OT en moneda extranjera no tienen conversión histórica a ARS y no se suman al margen.
+          <a :href="maintenance.links?.missing_conversion" class="font-semibold text-primary hover:text-primary-hover">Revisarlas</a>.
+        </li>
+        <li v-if="maintenance.include_parts === false && maintenance.missing_parts_total > 0">
+          {{ number(maintenance.missing_parts_total) }} OT no tienen desglose de repuestos verificable; se mantuvo el total documentado y el margen es parcial.
+          <a :href="maintenance.links?.missing_parts" class="font-semibold text-primary hover:text-primary-hover">Ver las OT</a>.
+        </li>
+      </ul>
+      <p class="mt-3 text-xs leading-5 text-ink-muted">{{ maintenance.zero_ambiguity }}</p>
+      <p class="mt-2 text-xs leading-5 text-ink-muted">{{ maintenance.overlap_warning }}</p>
+      <p v-if="maintenance.can_open_orders === false" class="mt-2 text-xs font-semibold text-warning-strong">
+        Tu usuario puede ver el resultado, pero no abrir el detalle de las OT. Pedí el permiso «Ver órdenes de trabajo» para revisarlas.
+      </p>
     </section>
 
     <section v-if="hasTrips" class="mt-6 grid gap-4 lg:grid-cols-2">
@@ -286,8 +374,14 @@ const pageUrl = (page) => {
             <dd class="font-bold tabular-nums text-ink">{{ money(summary.operating_cost) }}</dd>
           </div>
           <div class="flex items-center justify-between gap-3 py-2.5">
-            <dt class="font-semibold text-ink">Margen</dt>
+            <dt class="font-semibold text-ink">Margen de viajes</dt>
             <dd class="font-bold tabular-nums" :class="marginTone(summary.margin)">{{ money(summary.margin) }}</dd>
+          </div>
+          <div class="flex items-center justify-between gap-3 py-2.5">
+            <dt class="font-semibold text-ink">Margen después de mantenimiento</dt>
+            <dd class="font-bold tabular-nums" :class="marginTone(summary.margin_after_maintenance)">
+              {{ maintenance.attribution_blocked ? 'No atribuible' : money(summary.margin_after_maintenance) }}
+            </dd>
           </div>
         </dl>
         <p v-if="summary.fuel_without_price_trips > 0" class="mt-3 rounded-lg bg-warning-subtle px-3 py-2 text-xs text-warning-strong">
@@ -306,6 +400,75 @@ const pageUrl = (page) => {
         </dl>
       </section>
     </div>
+
+    <section v-if="equipment.length" class="mt-6 overflow-hidden rounded-card bg-surface-raised shadow-card" aria-labelledby="trips-maintenance-equipment">
+      <div class="flex flex-wrap items-end justify-between gap-3 border-b border-border px-5 py-4 sm:px-6">
+        <div>
+          <h2 id="trips-maintenance-equipment" class="text-lg font-bold text-ink">Resultado por camión</h2>
+          <p class="mt-1 text-xs text-ink-muted">
+            Viajes cerrados y OT finalizadas del período, cruzados por ID de equipo. Incluye camiones con mantenimiento
+            y sin viajes cerrados.
+          </p>
+        </div>
+        <p v-if="maintenance.attribution_blocked" class="max-w-md text-xs leading-5 text-warning-strong">
+          {{ maintenance.attribution_message }}
+        </p>
+      </div>
+      <div class="overflow-x-auto">
+        <table class="ui-table w-full min-w-[72rem] text-left text-sm">
+          <thead class="bg-surface-muted text-xs font-semibold uppercase tracking-wide text-ink-muted">
+            <tr>
+              <th class="px-3 py-3">Camión</th>
+              <th class="px-3 py-3 text-right">Viajes</th>
+              <th class="px-3 py-3 text-right">Facturación</th>
+              <th class="px-3 py-3 text-right">Egresos de viajes</th>
+              <th class="px-3 py-3 text-right">Margen de viajes</th>
+              <th class="px-3 py-3 text-right">Mantenimiento</th>
+              <th class="px-3 py-3 text-right">Margen después</th>
+              <th class="px-3 py-3 text-right">OT sin monto</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-border-subtle">
+            <tr v-for="row in equipment" :key="row.key" class="hover:bg-surface-subtle">
+              <td class="px-3 py-3">
+                <span class="font-semibold text-ink">{{ row.label }}</span>
+                <span v-if="!row.has_trips" class="mt-1 block text-xs font-semibold text-warning-strong">Solo mantenimiento en el período</span>
+                <span v-if="row.maintenance?.is_partial" class="mt-1 block text-xs text-warning-strong">Resultado parcial</span>
+                <span v-if="row.maintenance?.orders_without_conversion > 0" class="mt-1 block text-xs text-warning-strong">
+                  {{ number(row.maintenance.orders_without_conversion) }} OT sin conversión a ARS
+                </span>
+              </td>
+              <td class="whitespace-nowrap px-3 py-3 text-right tabular-nums text-ink-muted">
+                <template v-if="row.has_trips">{{ number(row.trips) }}<span class="block text-xs">{{ number(row.trips_with_result) }} con resultado</span></template>
+                <template v-else>Sin viajes</template>
+              </td>
+              <td class="whitespace-nowrap px-3 py-3 text-right tabular-nums text-ink">{{ row.has_trips ? money(row.revenue) : 'Sin viajes' }}</td>
+              <td class="whitespace-nowrap px-3 py-3 text-right tabular-nums text-ink">{{ row.has_trips ? money(row.operating_cost) : 'Sin viajes' }}</td>
+              <td class="whitespace-nowrap px-3 py-3 text-right font-semibold tabular-nums" :class="marginTone(row.margin)">{{ row.has_trips ? money(row.margin) : 'Sin viajes' }}</td>
+              <td class="whitespace-nowrap px-3 py-3 text-right font-semibold tabular-nums" :class="row.maintenance?.is_partial ? 'text-warning-strong' : 'text-ink'">
+                {{ maintenanceMoney(row.maintenance) }}
+                <span v-if="row.maintenance?.orders > 0" class="block text-xs font-normal text-ink-muted">
+                  {{ number(row.maintenance.orders) }} OT · {{ number(row.maintenance.orders_with_amount) }} valorizadas
+                </span>
+              </td>
+              <td class="whitespace-nowrap px-3 py-3 text-right font-bold tabular-nums" :class="afterMarginTone(row)">{{ afterMargin(row) }}</td>
+              <td class="whitespace-nowrap px-3 py-3 text-right tabular-nums">
+                <a
+                  v-if="row.maintenance?.orders_without_amount > 0"
+                  :href="row.links?.missing_amount"
+                  class="font-semibold text-primary hover:text-primary-hover"
+                >{{ number(row.maintenance.orders_without_amount) }} revisar</a>
+                <span v-else class="text-ink-muted">0</span>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="border-t border-border-subtle px-5 py-3 text-xs leading-5 text-ink-muted sm:px-6">
+        El mantenimiento se imputa por ID de equipo, nunca por patente o etiqueta. Un camión sin viajes cerrados no
+        produce un porcentaje ficticio: solo muestra su costo de mantenimiento.
+      </p>
+    </section>
 
     <section v-if="hasTrips" class="mt-6 overflow-hidden rounded-card bg-surface-raised shadow-card" aria-labelledby="trips-detail">
       <div class="flex flex-wrap items-end justify-between gap-3 border-b border-border px-5 py-4 sm:px-6">
@@ -428,12 +591,12 @@ const pageUrl = (page) => {
       </article>
     </section>
 
-    <section v-if="!hasTrips" class="mt-6 rounded-card bg-surface-raised p-8 text-center shadow-card">
-      <p class="text-lg font-bold text-ink">No hay viajes cerrados en el período</p>
+    <section v-if="!hasData" class="mt-6 rounded-card bg-surface-raised p-8 text-center shadow-card">
+      <p class="text-lg font-bold text-ink">No hay viajes cerrados ni OT finalizadas en el período</p>
       <p class="mx-auto mt-1 max-w-2xl text-sm text-ink-muted">Período consultado: {{ periodLabel }}</p>
       <p class="mx-auto mt-2 max-w-2xl text-sm leading-6 text-ink-muted">
-        Probá ampliar las fechas o quitar filtros. Solo entran los viajes operativos finalizados cuya fecha de cierre
-        cae dentro del rango.
+        Probá ampliar las fechas o quitar filtros. Entran los viajes operativos finalizados por fecha de cierre y las
+        OT finalizadas por fecha de finalización.
       </p>
       <div class="mt-4 flex flex-wrap items-center justify-center gap-2">
         <button type="button" :class="primaryButton" data-testid="change-period" @click="openFilters">Cambiar período</button>

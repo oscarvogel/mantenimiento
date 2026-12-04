@@ -76,7 +76,7 @@ final class GetClosedTripResults
             'quality' => $quality,
             'monthly' => $this->grouped($trips, static fn (array $trip): array => [$trip['month'], $trip['month']], true),
             'branches' => $this->grouped($trips, static fn (array $trip): array => [$trip['branch_id'], $trip['branch']]),
-            'equipment' => $this->grouped($trips, static fn (array $trip): array => [$trip['equipment_key'], $trip['equipment']]),
+            'equipment' => $this->withEquipmentIds($this->grouped($trips, static fn (array $trip): array => [$trip['equipment_key'], $trip['equipment']])),
             'drivers' => $this->grouped($trips, static fn (array $trip): array => [$trip['driver_key'], $trip['driver']]),
             'customers' => $this->grouped($trips, static fn (array $trip): array => [$trip['customer_key'], $trip['customer']]),
             'trips' => array_slice($trips, ($pagination['page'] - 1) * self::PER_PAGE, self::PER_PAGE),
@@ -187,6 +187,7 @@ final class GetClosedTripResults
             ? (string) ($drivers[0]['label'] ?? 'Chofer')
             : ($driversCount > 1 ? 'Múltiples choferes' : 'Sin chofer');
         $customer = $firstLeg['cliente'] ?? null;
+        $equipmentId = ($row['tractor_id'] ?? null) === null ? null : (int) $row['tractor_id'];
 
         return [
             'id' => (int) $row['id'],
@@ -196,7 +197,8 @@ final class GetClosedTripResults
             'branch_id' => (int) $row['sucursal_id'],
             'branch' => $row['sucursal'] ?? 'Sin sucursal',
             'tractor' => $row['tractor'] ?? null,
-            'equipment_key' => $row['tractor'] ?? 'Sin tractor',
+            'equipment_id' => $equipmentId,
+            'equipment_key' => $equipmentId === null ? 'sin-tractor' : 'equipment:' . $equipmentId,
             'equipment' => $row['tractor'] ?? 'Sin tractor',
             'driver' => $driver,
             'driver_key' => $driver,
@@ -334,6 +336,26 @@ final class GetClosedTripResults
         }
 
         return $finished;
+    }
+
+    /**
+     * El cruce con mantenimiento se hace por ID de equipo, nunca por patente.
+     * La clave del grupo es la identidad; la etiqueta es solo presentación.
+     *
+     * @param list<array<string,mixed>> $groups
+     * @return list<array<string,mixed>>
+     */
+    private function withEquipmentIds(array $groups): array
+    {
+        foreach ($groups as &$group) {
+            $key = (string) ($group['key'] ?? '');
+            $group['equipment_id'] = str_starts_with($key, 'equipment:')
+                ? (int) substr($key, strlen('equipment:'))
+                : null;
+        }
+        unset($group);
+
+        return $groups;
     }
 
     /** @param list<array<string,mixed>> $trips @return array{page:int,perPage:int,total:int,pages:int} */

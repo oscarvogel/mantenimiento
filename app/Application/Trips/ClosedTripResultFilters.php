@@ -26,6 +26,7 @@ final readonly class ClosedTripResultFilters
         public ?int $driverId = null,
         public ?int $customerId = null,
         public string $sort = 'margen_desc',
+        public bool $includeParts = true,
     ) {
     }
 
@@ -54,10 +55,11 @@ final readonly class ClosedTripResultFilters
             self::positiveInt($query['chofer'] ?? null, 'El chofer'),
             self::positiveInt($query['cliente'] ?? null, 'El cliente'),
             $sort,
+            ! self::isFalse($query['incluir_repuestos'] ?? null),
         );
     }
 
-    /** @return array{from:string,to:string,branchId:?int,equipmentId:?int,driverId:?int,customerId:?int,sort:string} */
+    /** @return array{from:string,to:string,branchId:?int,equipmentId:?int,driverId:?int,customerId:?int,sort:string,includeParts:bool} */
     public function toArray(): array
     {
         return [
@@ -68,7 +70,18 @@ final readonly class ClosedTripResultFilters
             'driverId' => $this->driverId,
             'customerId' => $this->customerId,
             'sort' => $this->sort,
+            'includeParts' => $this->includeParts,
         ];
+    }
+
+    /**
+     * En una vista filtrada por cliente o chofer el mantenimiento del camión
+     * no se puede atribuir al subconjunto de viajes. La pantalla lo muestra
+     * como dato informativo, pero no lo resta del margen.
+     */
+    public function isCommercialSubset(): bool
+    {
+        return $this->customerId !== null || $this->driverId !== null;
     }
 
     private static function date(mixed $value, string $label): ?string
@@ -86,6 +99,11 @@ final readonly class ClosedTripResultFilters
         }
 
         return $raw;
+    }
+
+    private static function isFalse(mixed $value): bool
+    {
+        return in_array(strtolower(trim((string) ($value ?? ''))), ['0', 'false', 'no', 'off'], true);
     }
 
     private static function positiveInt(mixed $value, string $label): ?int

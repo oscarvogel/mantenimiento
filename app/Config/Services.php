@@ -1078,6 +1078,33 @@ public static function getEquipmentTelemetry(bool $getShared = true): \App\Appli
         );
     }
 
+    /**
+     * Resultado de viajes cerrados + costos de mantenimiento de OT finalizadas.
+     * El read model de OT es de Gerencial; la regla de costo vive en WorkOrders.
+     */
+    public static function getTripsResultWithMaintenance(bool $getShared = true): \App\Application\Gerencial\GetTripsResultWithMaintenance
+    {
+        if ($getShared) {
+            return static::getSharedInstance('getTripsResultWithMaintenance');
+        }
+
+        return new \App\Application\Gerencial\GetTripsResultWithMaintenance(
+            static::getClosedTripResults(false),
+            new \App\Infrastructure\Gerencial\CodeIgniterMaintenanceCostReadModel(db_connect()),
+        );
+    }
+
+    public static function listMaintenanceObservations(bool $getShared = true): \App\Application\Gerencial\ListMaintenanceObservations
+    {
+        if ($getShared) {
+            return static::getSharedInstance('listMaintenanceObservations');
+        }
+
+        return new \App\Application\Gerencial\ListMaintenanceObservations(
+            new \App\Infrastructure\Gerencial\CodeIgniterMaintenanceCostReadModel(db_connect()),
+        );
+    }
+
     public static function reporteConsumoFlota(bool $getShared = true): \App\Application\Telematic\GetReporteConsumoFlota
     {
         if ($getShared) {
