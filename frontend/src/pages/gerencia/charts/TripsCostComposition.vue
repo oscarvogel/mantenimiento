@@ -41,8 +41,11 @@ const segments = computed(() => {
 
 <template>
   <article class="rounded-xl border border-border bg-surface-raised p-5 shadow-card sm:p-6">
-    <h3 class="text-base font-bold text-ink">Composición del costo</h3>
-    <p class="mt-1 text-sm leading-6 text-ink-muted">Cómo se reparte el costo operativo de los viajes con resultado.</p>
+    <h3 class="text-base font-bold text-ink">Composición del costo operativo de viajes</h3>
+    <p class="mt-1 text-sm leading-6 text-ink-muted">
+      Cómo se reparte el costo operativo de los viajes con resultado. No incluye mantenimiento: ese costo se
+      muestra en la tarjeta Mantenimiento y en Resultado por camión.
+    </p>
 
     <div v-if="total > 0" class="mt-5 flex flex-col items-center gap-5 sm:flex-row sm:justify-center sm:gap-7">
       <div

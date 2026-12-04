@@ -115,9 +115,17 @@ const driverMargin = computed(() => (props.data.drivers ?? []).map((row) => ({
 const cards = computed(() => {
   const s = summary.value
   const m = maintenance.value
-  const maintenanceHint = m.include_parts === false
-    ? 'OT finalizadas sin repuestos identificables'
-    : 'OT finalizadas con repuestos incluidos'
+  // El costo valorizado vive en summary.maintenance; el objeto superior solo
+  // trae los contadores y enlaces. Usar el objeto equivocado dejaba la tarjeta
+  // en «Sin datos» aunque hubiera OT con importe.
+  const totalMaintenance = summary.value.maintenance ?? {}
+  const parts = Number(totalMaintenance.parts_identified ?? 0)
+  const partsHint = parts > 0 ? ` · ${money(parts)} en repuestos identificados` : ''
+  const maintenanceHint = totalMaintenance.all_without_amount
+    ? 'OT finalizadas sin monto valorizado'
+    : (m.include_parts === false
+      ? `OT finalizadas sin repuestos${partsHint}`
+      : `OT finalizadas con repuestos incluidos${partsHint}`)
   const afterHint = m.attribution_blocked
     ? 'No se descuenta en una vista filtrada por cliente o chofer'
     : (m.missing_amount_total > 0 || m.missing_conversion_total > 0
@@ -130,7 +138,7 @@ const cards = computed(() => {
     { label: 'Margen de viajes', value: money(s.margin), hint: 'Facturación menos costo operativo, antes de mantenimiento', tone: marginTone(s.margin) },
     { label: 'Margen de viajes %', value: pct(s.margin_pct), hint: 'Margen de viajes sobre facturación', tone: marginTone(s.margin) },
     { label: 'Km recorridos', value: s.km === null || s.km === undefined ? 'Sin datos' : `${number(s.km)} km`, hint: s.liters_per_100 === null ? 'Sin consumo calculable' : `${number1(s.liters_per_100)} L/100 km` },
-    { label: 'Mantenimiento', value: m.all_without_amount ? 'Sin monto valorizado' : money(m.cost), hint: maintenanceHint, tone: m.is_partial ? 'text-warning-strong' : undefined },
+    { key: 'maintenance', label: 'Mantenimiento', value: totalMaintenance.all_without_amount ? 'Sin monto valorizado' : money(totalMaintenance.cost), hint: maintenanceHint, tone: totalMaintenance.is_partial ? 'text-warning-strong' : undefined },
     { label: 'Margen después de mantenimiento', value: m.attribution_blocked ? 'No atribuible' : money(s.margin_after_maintenance), hint: afterHint, tone: m.attribution_blocked ? 'text-ink-muted' : marginTone(s.margin_after_maintenance) },
     { label: 'OT sin monto / revisar', value: number(m.missing_amount_total ?? 0), hint: 'Abrir el listado filtrado por el período', href: m.links?.missing_amount },
   ]
@@ -139,13 +147,18 @@ const cards = computed(() => {
 const costRows = computed(() => {
   const s = summary.value
   const m = summary.value.maintenance ?? {}
-  return [
+  const rows = [
     { label: 'Combustible', value: money(s.fuel) },
     { label: 'Gastos', value: money(s.expenses) },
     { label: 'Comisión del chofer', value: money(s.commission) },
     { label: 'Otros haberes', value: money(s.other_earnings) },
-    { label: 'Mantenimiento de OT', value: maintenance.value.all_without_amount ? 'Sin monto valorizado' : money(m.cost) },
+    { label: 'Mantenimiento de OT', value: m.all_without_amount ? 'Sin monto valorizado' : money(m.cost) },
   ]
+  if (Number(m.parts_identified ?? 0) > 0) {
+    rows.push({ label: '— Repuestos identificados', value: money(m.parts_identified) })
+  }
+
+  return rows
 })
 
 const ratios = computed(() => {
@@ -270,7 +283,7 @@ const pageUrl = (page) => {
     </details>
 
     <section aria-label="Indicadores" class="mt-6 grid grid-cols-2 gap-3 lg:grid-cols-3 2xl:grid-cols-6">
-      <article v-for="card in cards" :key="card.label" class="rounded-card bg-surface-raised p-4 shadow-card">
+      <article v-for="card in cards" :key="card.label" :data-testid="card.key ? `card-${card.key}` : null" class="rounded-card bg-surface-raised p-4 shadow-card">
         <p class="text-xs font-semibold text-ink-muted">{{ card.label }}</p>
         <p class="mt-2 text-2xl font-bold tabular-nums" :class="card.tone ?? 'text-ink'">
           <a v-if="card.href" :href="card.href" class="underline decoration-primary/40 underline-offset-4 hover:text-primary">{{ card.value }}</a>
