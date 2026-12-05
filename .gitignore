@@ -139,3 +139,26 @@ docs/_semi_texto_extraido.txt
 
 # graphify (grafo local, se regenera)
 /graphify-out/
+
+# =============================================================================
+# Higiene del checkout local
+# =============================================================================
+# Dependencias npm instaladas en la raiz. El frontend usa su propio
+# frontend/.gitignore; esta entrada evita que un "git add -A" las suba.
+/node_modules/
+
+# Artefactos temporales de operacion: scripts de verificacion, semillas SQL y
+# .env con credenciales de Ferozo. Son de un solo uso y NUNCA al repo.
+/.tmp/
+/.tmp-*
+
+# Lock de skills generado por el gestor de skills del entorno de trabajo.
+/skills-lock.json
+
+# Copias duplicadas que deja Windows al extraer un zip o un backup sobre una
+# carpeta que ya existe: agrega el sufijo "(1)". Son basura de extraccion.
+/*(1)/
+/*(1).*
+*\(1\)/
+*\(1\).*
+
