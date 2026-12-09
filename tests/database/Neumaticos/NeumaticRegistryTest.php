@@ -266,10 +266,16 @@ final class NeumaticRegistryTest extends TestCase
         self::assertTrue($detail['mounting']['canRemove']);
         self::assertFalse($detail['mounting']['canMount']);
         self::assertSame('AB123CD · M40', $detail['performance']['mountings'][0]['equipment_label']);
+        self::assertTrue($detail['gomeria']['canSend']);
+        self::assertTrue($detail['gomeria']['requiresKilometers']);
+        self::assertSame('AB123CD · M40', $detail['gomeria']['equipmentLabel']);
+        self::assertSame([], $detail['gomeria']['orders']);
 
         $freeDetail = $this->detail()->execute($this->operator(), $free);
         self::assertNull($freeDetail['location']);
         self::assertTrue($freeDetail['mounting']['canMount']);
+        self::assertFalse($freeDetail['gomeria']['canSend']);
+        self::assertSame('El neumático nunca estuvo colocado en un equipo: no hay a qué equipo asignar la orden de gomería.', $freeDetail['gomeria']['blockedReason']);
         self::assertSame(['AB123CD · M40'], array_column($freeDetail['mounting']['equipment'], 'label'), 'solo equipos activos');
         self::assertSame(['Izquierdo', 'Derecho'], array_column($freeDetail['mounting']['sides'], 'label'));
         self::assertSame(10, $freeDetail['mounting']['maxAxle']);
@@ -285,6 +291,8 @@ final class NeumaticRegistryTest extends TestCase
         self::assertFalse($detail['mounting']['canMount']);
         self::assertSame('Un neumático en estado "En reparación" no se puede colocar en un equipo.', $detail['mounting']['blockedReason']);
         self::assertSame([], $detail['mounting']['equipment']);
+        self::assertFalse($detail['gomeria']['canSend']);
+        self::assertSame('El neumático ya está en reparación.', $detail['gomeria']['blockedReason']);
     }
 
     private function detail(): GetNeumaticDetail
@@ -296,6 +304,7 @@ final class NeumaticRegistryTest extends TestCase
             new GetNeumaticPerformance(new CodeIgniterNeumaticRepository($this->database)),
             $fleet,
             $fleet,
+            new \App\Infrastructure\WorkOrders\CodeIgniterNeumaticGomeriaOrderHistory($this->database),
         );
     }
 

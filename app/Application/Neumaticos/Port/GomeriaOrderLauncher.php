@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Application\Neumaticos\Port;
 
+use App\Application\Identity\ActorContext;
+use App\Application\Neumaticos\GomeriaOrderResult;
 use App\Application\Neumaticos\LaunchGomeriaOrderCommand;
 
 /**
@@ -16,7 +18,7 @@ use App\Application\Neumaticos\LaunchGomeriaOrderCommand;
 interface GomeriaOrderLauncher
 {
     /**
-     * @return int Identificador de la orden de trabajo creada.
+     * @return GomeriaOrderResult Identificador y número de la orden creada.
      */
-    public function launch(LaunchGomeriaOrderCommand $command): int;
+    public function launch(ActorContext $actor, LaunchGomeriaOrderCommand $command): GomeriaOrderResult;
 }
