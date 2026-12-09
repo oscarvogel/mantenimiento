@@ -163,6 +163,57 @@ final class NeumaticMastersTest extends TestCase
         self::assertSame($brand, $this->masters()->save($this->operator(), 'marcas', ['nombre' => 'Michelin'], $brand));
     }
 
+    public function testQuickCreateReturnsTheRecordSoTheComboCanSelectIt(): void
+    {
+        $brand = $this->masters()->quickCreate($this->operator(), 'marcas', ['nombre' => '  Michelin  ']);
+        self::assertSame('Michelin', $brand['name']);
+        self::assertNull($brand['brandId']);
+
+        $model = $this->masters()->quickCreate($this->operator(), 'modelos', ['nombre' => 'X Multi D', 'marca_id' => $brand['id']]);
+        self::assertSame('X Multi D', $model['name']);
+        self::assertSame($brand['id'], $model['brandId']);
+
+        $cover = $this->masters()->quickCreate($this->operator(), 'tipos-cubierta', ['descripcion' => 'Radial']);
+        self::assertSame('Radial', $cover['name']);
+
+        $page = $this->masters()->page($this->operator());
+        self::assertSame('Michelin', $page['catalogs']['marcas']['items'][0]['name']);
+        self::assertSame('Michelin', $page['catalogs']['modelos']['items'][0]['brandName']);
+        self::assertSame('Radial', $page['catalogs']['tipos-cubierta']['items'][0]['name']);
+    }
+
+    public function testQuickCreateDoesNotOfferDepositsAndNeedsABrandForAModel(): void
+    {
+        try {
+            $this->masters()->quickCreate($this->operator(), 'depositos', ['nombre' => 'Central']);
+            self::fail('Permitió crear un depósito desde el formulario del neumático.');
+        } catch (DomainException $exception) {
+            self::assertSame('Desde el formulario del neumático solo se pueden crear marcas, modelos y tipos de cubierta.', $exception->getMessage());
+        }
+
+        $this->expectException(DomainException::class);
+        $this->expectExceptionMessage('Elegí una marca activa para el modelo.');
+
+        $this->masters()->quickCreate($this->operator(), 'modelos', ['nombre' => 'X Multi D']);
+    }
+
+    public function testQuickCreateExplainsWhenTheNameBelongsToAnInactiveRecordWithoutReactivatingIt(): void
+    {
+        $brand = $this->masters()->quickCreate($this->operator(), 'marcas', ['nombre' => 'Michelin']);
+        $this->masters()->setActive($this->operator(), 'marcas', $brand['id'], false);
+
+        try {
+            $this->masters()->quickCreate($this->operator(), 'marcas', ['nombre' => 'michelin']);
+            self::fail('Reactivó o duplicó una marca inactiva.');
+        } catch (DomainException $exception) {
+            self::assertSame('La marca "michelin" ya existe pero está inactiva. Activala en Maestros para poder usarla.', $exception->getMessage());
+        }
+
+        $items = $this->masters()->page($this->operator())['catalogs']['marcas']['items'];
+        self::assertCount(1, $items);
+        self::assertFalse($items[0]['active'], 'el registro inactivo sigue inactivo');
+    }
+
     public function testADepositNeedsAnActiveBranchInTheActorScope(): void
     {
         $scoped = new ActorContext(12, 7, false, false, [], ['neumaticos.operar'], [1]);

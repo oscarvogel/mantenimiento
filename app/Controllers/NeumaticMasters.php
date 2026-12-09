@@ -73,6 +73,42 @@ final class NeumaticMasters extends BaseController
         }
     }
 
+    /**
+     * Alta rápida desde el combo del formulario del neumático.
+     *
+     * Responde JSON para que el operador cree la marca, el modelo o el tipo de
+     * cubierta que falta sin salir del alta y quede seleccionado. El nombre va
+     * siempre en `nombre`, aunque el maestro guarde `descripcion`.
+     */
+    public function quickCreate(): ResponseInterface
+    {
+        try {
+            $catalog = trim((string) $this->request->getPost('catalogo'));
+            $name = trim((string) $this->request->getPost('nombre'));
+            $input = $catalog === NeumaticMasterCatalog::COVER_TYPES
+                ? ['descripcion' => $name]
+                : ['nombre' => $name];
+            if ($catalog === NeumaticMasterCatalog::MODELS) {
+                $input['marca_id'] = (string) $this->request->getPost('marca_id');
+            }
+
+            return $this->response->setJSON([
+                'item' => $this->catalog()->quickCreate($this->actor(), $catalog, $input),
+                'csrf' => ['name' => csrf_token(), 'hash' => csrf_hash()],
+            ]);
+        } catch (Throwable $exception) {
+            if (! $exception instanceof DomainException) {
+                log_message('error', 'Falló un alta rápida de maestros de Neumáticos: {message}', ['message' => $exception->getMessage()]);
+            }
+
+            return $this->response->setStatusCode($exception instanceof DomainException ? 422 : 500)->setJSON([
+                'error' => $exception instanceof DomainException
+                    ? $exception->getMessage()
+                    : 'No se pudo crear el registro.',
+            ]);
+        }
+    }
+
     private function save(string $catalog, ?int $id): RedirectResponse
     {
         try {

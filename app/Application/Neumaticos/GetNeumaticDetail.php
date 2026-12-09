@@ -119,7 +119,11 @@ final class GetNeumaticDetail
                 'kilometers' => $current === null ? ($lastRemoval['removed_km'] ?? null) : null,
                 'orders' => $gomeriaOrders,
             ],
-            'options' => $canOperate ? $this->registry->formOptions($access->companyId) : ['brands' => [], 'models' => [], 'coverTypes' => []],
+            'options' => $canOperate
+                ? $this->registry->formOptions($access->companyId) + [
+                    'sizes' => $this->registry->sizes($access->companyId, $access->branchIds),
+                ]
+                : ['brands' => [], 'models' => [], 'coverTypes' => [], 'sizes' => []],
             'canOperate' => $canOperate,
         ];
     }

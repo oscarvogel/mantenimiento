@@ -68,10 +68,11 @@ final class CodeIgniterNeumaticMasterRepository implements NeumaticMasterReposit
         }, $query->get()->getResultArray());
     }
 
-    public function nameTaken(string $catalog, int $companyId, string $name, ?int $brandId, ?int $excludeId): bool
+    public function nameConflict(string $catalog, int $companyId, string $name, ?int $brandId, ?int $excludeId): ?bool
     {
         $definition = self::definition($catalog);
         $query = $this->database->table($definition['table'])
+            ->select('activo')
             ->where('empresa_id', $companyId)
             ->where('LOWER(' . $definition['name'] . ') = ' . $this->database->escape(mb_strtolower($name)), null, false);
         if ($catalog === NeumaticMasterCatalog::MODELS) {
@@ -80,8 +81,9 @@ final class CodeIgniterNeumaticMasterRepository implements NeumaticMasterReposit
         if ($excludeId !== null) {
             $query->where('id !=', $excludeId);
         }
+        $row = $query->get()->getRowArray();
 
-        return $query->countAllResults() > 0;
+        return $row === null ? null : (int) $row['activo'] === 1;
     }
 
     public function create(string $catalog, int $companyId, array $values): int

@@ -49,8 +49,8 @@ final class NeumaticMastersHttpTest extends CIUnitTestCase
 
         self::assertMatchesRegularExpression("#group\('neumaticos/maestros', \['filter' => \['auth'\]\]#", $routes);
         self::assertMatchesRegularExpression("#->get\('', 'NeumaticMasters::index', \['filter' => 'permission:neumaticos\.ver'\]#", $routes);
-        foreach (["''", "'\(:segment\)/\(:num\)'", "'\(:segment\)/\(:num\)/estado'"] as $path) {
-            self::assertMatchesRegularExpression("#->post\({$path}, 'NeumaticMasters::[a-z]+(/\\$1/\\$2)?', \['filter' => 'permission:neumaticos\.operar'\]#", $routes);
+        foreach (["''", "'rapido'", "'\(:segment\)/\(:num\)'", "'\(:segment\)/\(:num\)/estado'"] as $path) {
+            self::assertMatchesRegularExpression("#->post\({$path}, 'NeumaticMasters::[a-zA-Z]+(/\\$1/\\$2)?', \['filter' => 'permission:neumaticos\.operar'\]#", $routes);
         }
     }
 }

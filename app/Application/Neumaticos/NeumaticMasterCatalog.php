@@ -24,12 +24,12 @@ final class NeumaticMasterCatalog
     public const COVER_TYPES = 'tipos-cubierta';
     public const DEPOSITS = 'depositos';
 
-    /** @var array<string, array{label: string, singular: string, of: string, length: int}> */
+    /** @var array<string, array{label: string, singular: string, of: string, length: int, inactive: string}> */
     public const CATALOGS = [
-        self::BRANDS => ['label' => 'Marcas', 'singular' => 'la marca', 'of' => 'de la marca', 'length' => 60],
-        self::MODELS => ['label' => 'Modelos', 'singular' => 'el modelo', 'of' => 'del modelo', 'length' => 60],
-        self::COVER_TYPES => ['label' => 'Tipos de cubierta', 'singular' => 'el tipo de cubierta', 'of' => 'del tipo de cubierta', 'length' => 40],
-        self::DEPOSITS => ['label' => 'Depósitos', 'singular' => 'el depósito', 'of' => 'del depósito', 'length' => 80],
+        self::BRANDS => ['label' => 'Marcas', 'singular' => 'la marca', 'of' => 'de la marca', 'length' => 60, 'inactive' => 'La marca "%s" ya existe pero está inactiva. Activala en Maestros para poder usarla.'],
+        self::MODELS => ['label' => 'Modelos', 'singular' => 'el modelo', 'of' => 'del modelo', 'length' => 60, 'inactive' => 'La marca ya tiene un modelo "%s" pero está inactivo. Activalo en Maestros para poder usarlo.'],
+        self::COVER_TYPES => ['label' => 'Tipos de cubierta', 'singular' => 'el tipo de cubierta', 'of' => 'del tipo de cubierta', 'length' => 40, 'inactive' => 'El tipo de cubierta "%s" ya existe pero está inactivo. Activalo en Maestros para poder usarlo.'],
+        self::DEPOSITS => ['label' => 'Depósitos', 'singular' => 'el depósito', 'of' => 'del depósito', 'length' => 80, 'inactive' => 'El depósito "%s" ya existe pero está inactivo. Activalo en Maestros para poder usarlo.'],
     ];
 
     public function __construct(
@@ -67,27 +67,55 @@ final class NeumaticMasterCatalog
      */
     public function save(ActorContext $actor, string $catalog, array $input, ?int $id = null): int
     {
+        return $this->persist($actor, $catalog, $input, $id)['id'];
+    }
+
+    /**
+     * Alta rápida desde el combo del formulario del neumático: crea el registro
+     * y devuelve lo necesario para agregarlo a la lista y dejarlo seleccionado.
+     *
+     * Solo marcas, modelos y tipos de cubierta: los depósitos no se eligen en
+     * ese formulario. Un modelo necesita la marca elegida.
+     *
+     * @param array<string, mixed> $input
+     * @return array{id: int, name: string, brandId: int|null}
+     */
+    public function quickCreate(ActorContext $actor, string $catalog, array $input): array
+    {
+        if (! in_array($catalog, [self::BRANDS, self::MODELS, self::COVER_TYPES], true)) {
+            throw new DomainException('Desde el formulario del neumático solo se pueden crear marcas, modelos y tipos de cubierta.');
+        }
+
+        return $this->persist($actor, $catalog, $input, null);
+    }
+
+    /**
+     * @param array<string, mixed> $input
+     * @return array{id: int, name: string, brandId: int|null}
+     */
+    private function persist(ActorContext $actor, string $catalog, array $input, ?int $id): array
+    {
         $access = NeumaticAccess::require($actor, NeumaticAccess::OPERATE, 'No tenés permiso para modificar los maestros de neumáticos.');
         $definition = self::definition($catalog);
         $values = $this->values($access, $catalog, $definition, $input);
         $name = (string) ($values['nombre'] ?? $values['descripcion']);
         $brandId = isset($values['marca_id']) ? (int) $values['marca_id'] : null;
+        $conflict = $this->masters->nameConflict($catalog, $access->companyId, $name, $brandId, $id);
 
-        if ($this->masters->nameTaken($catalog, $access->companyId, $name, $brandId, $id)) {
-            throw new DomainException(match ($catalog) {
+        if ($conflict !== null) {
+            throw new DomainException($conflict ? match ($catalog) {
                 self::MODELS => sprintf('Esa marca ya tiene un modelo llamado "%s".', $name),
                 default => sprintf('Ya existe %s "%s" en la empresa.', $definition['singular'], $name),
-            });
+            } : sprintf($definition['inactive'], $name));
         }
 
         if ($id === null) {
-            return $this->masters->create($catalog, $access->companyId, $values);
-        }
-        if ($id <= 0 || ! $this->masters->update($catalog, $access->companyId, $access->branchIds, $id, $values)) {
+            $id = $this->masters->create($catalog, $access->companyId, $values);
+        } elseif ($id <= 0 || ! $this->masters->update($catalog, $access->companyId, $access->branchIds, $id, $values)) {
             throw new DomainException(sprintf('No encontramos %s o no está autorizado.', $definition['singular']));
         }
 
-        return $id;
+        return ['id' => $id, 'name' => $name, 'brandId' => $brandId];
     }
 
     public function setActive(ActorContext $actor, string $catalog, int $id, bool $active): void
@@ -100,7 +128,7 @@ final class NeumaticMasterCatalog
     }
 
     /**
-     * @return array{label: string, singular: string, of: string, length: int}
+     * @return array{label: string, singular: string, of: string, length: int, inactive: string}
      */
     private static function definition(string $catalog): array
     {
@@ -108,7 +136,7 @@ final class NeumaticMasterCatalog
     }
 
     /**
-     * @param array{label: string, singular: string, of: string, length: int} $definition
+     * @param array{label: string, singular: string, of: string, length: int, inactive: string} $definition
      * @param array<string, mixed> $input
      * @return array<string, mixed>
      */

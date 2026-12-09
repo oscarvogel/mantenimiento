@@ -132,6 +132,7 @@ $routes->group('viajes/maestros', ['filter' => ['auth']], static function ($rout
 // Maestros de Neumáticos: marcas, modelos, tipos de cubierta y depósitos.
 $routes->group('neumaticos/maestros', ['filter' => ['auth']], static function ($routes): void {
     $routes->get('', 'NeumaticMasters::index', ['filter' => 'permission:neumaticos.ver']);
+    $routes->post('rapido', 'NeumaticMasters::quickCreate', ['filter' => 'permission:neumaticos.operar']);
     $routes->post('', 'NeumaticMasters::create', ['filter' => 'permission:neumaticos.operar']);
     $routes->post('(:segment)/(:num)', 'NeumaticMasters::update/$1/$2', ['filter' => 'permission:neumaticos.operar']);
     $routes->post('(:segment)/(:num)/estado', 'NeumaticMasters::status/$1/$2', ['filter' => 'permission:neumaticos.operar']);

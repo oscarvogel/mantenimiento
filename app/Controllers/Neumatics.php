@@ -40,6 +40,7 @@ final class Neumatics extends BaseController
                 'index' => base_url(self::BASE),
                 'create' => base_url(self::BASE),
                 'masters' => base_url(self::BASE . '/maestros'),
+                'quickCreate' => base_url(self::BASE . '/maestros/rapido'),
             ];
             // Si el alta falló, el formulario vuelve con lo que el operador había cargado.
             $payload['oldInput'] = [];
@@ -69,6 +70,7 @@ final class Neumatics extends BaseController
                 'remove' => base_url(self::BASE . '/' . $id . '/extraer'),
                 'gomeria' => base_url(self::BASE . '/' . $id . '/gomeria'),
                 'deposit' => base_url(self::BASE . '/deposito'),
+                'quickCreate' => base_url(self::BASE . '/maestros/rapido'),
             ];
             if (isset($payload['gomeria']['orders'])) {
                 // `?? []` devuelve un valor temporal: iterar por referencia no
