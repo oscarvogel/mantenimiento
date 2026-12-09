@@ -19,6 +19,7 @@ use App\Infrastructure\Neumaticos\CodeIgniterNeumaticsUnitOfWork;
 use App\Infrastructure\Neumaticos\SystemNeumaticClock;
 use CodeIgniter\Test\CIUnitTestCase;
 use CodeIgniter\Test\FeatureTestTrait;
+use CodeIgniter\View\RendererInterface;
 use Config\Database;
 use Config\Services;
 
@@ -52,6 +53,7 @@ final class NeumaticGomeriaHttpTest extends CIUnitTestCase
         $this->database->setPrefix('');
         $this->buildIdentitySchema();
         $this->buildNeumaticSchema();
+        $this->buildWorkOrderLinkSchema();
 
         $this->tireId = $this->registerExtractedTire(7, 1, 10, 'TSA 181917');
         $this->registerExtractedTire(8, 9, 20, 'OTRA 1');
@@ -133,6 +135,46 @@ final class NeumaticGomeriaHttpTest extends CIUnitTestCase
     }
 
     /**
+     * Regresión del enlace "Ver OT" de la ficha del neumático: el controlador
+     * armaba la `url` sobre el resultado de `?? []` y nunca llegaba al payload.
+     * La OT se vincula con las tablas reales de WorkOrders y la `url` se verifica
+     * sobre el payload que el controlador entrega a la vista, no sobre un arreglo
+     * preparado a mano.
+     */
+    public function testTheTireDetailCarriesTheWorkOrderUrl(): void
+    {
+        $this->database->table('ordenes_trabajo')->insert([
+            'id'              => 501,
+            'empresa_id'      => 7,
+            'numero'          => 'OT-2026-000501',
+            'fecha_apertura'  => '2026-11-21 09:00:00',
+            'estado'          => 'EMITIDA',
+        ]);
+        $this->database->table('orden_neumaticos')->insert([
+            'empresa_id'   => 7,
+            'orden_id'     => 501,
+            'neumatico_id' => $this->tireId,
+            'motivo'       => 'Pinchadura en ruta',
+        ]);
+
+        // La vista real no puede renderizarse en la suite (FCPATH apunta a un
+        // `public/` que el layout plano no tiene). Se reemplaza solo el renderer
+        // para capturar el payload tal como el controlador se lo entrega a la
+        // vista; routing, sesión, caso de uso y adaptadores son los reales.
+        $renderer = new PayloadCapturingRenderer();
+        Services::injectMock('renderer', $renderer);
+
+        $response = $this->actingAs(13)->get('neumaticos/' . $this->tireId);
+        $response->assertStatus(200);
+
+        $orders = $renderer->data['appPayload']['data']['gomeria']['orders'] ?? [];
+        self::assertCount(1, $orders);
+        self::assertSame(501, $orders[0]['id']);
+        self::assertSame('OT-2026-000501', $orders[0]['number']);
+        self::assertSame(base_url('mantenimiento/ordenes/501/imprimir'), $orders[0]['url']);
+    }
+
+    /**
      * Sesión con `usuario_id`: el AuthFilter real carga el actor desde la base.
      */
     private function actingAs(int $userId): self
@@ -164,7 +206,8 @@ final class NeumaticGomeriaHttpTest extends CIUnitTestCase
     {
         $this->dropTables();
 
-        $this->database->query('CREATE TABLE empresas (id INTEGER PRIMARY KEY, nombre TEXT NOT NULL, estado INTEGER NOT NULL DEFAULT 1, deleted_at DATETIME NULL)');
+        $this->database->query('CREATE TABLE empresas (id INTEGER PRIMARY KEY, nombre TEXT NOT NULL, razon_social TEXT NULL, nombre_fantasia TEXT NULL, estado INTEGER NOT NULL DEFAULT 1, deleted_at DATETIME NULL)');
+        $this->database->query('CREATE TABLE empresa_configuracion_presentacion (empresa_id INTEGER NOT NULL, frontend_profile VARCHAR(50) NULL)');
         $this->database->query('CREATE TABLE sucursales (id INTEGER PRIMARY KEY, empresa_id INTEGER NOT NULL, codigo VARCHAR(20) NULL, nombre TEXT NOT NULL, estado INTEGER NOT NULL DEFAULT 1, deleted_at DATETIME NULL, UNIQUE (empresa_id, id))');
         $this->database->query('CREATE TABLE usuarios (id INTEGER PRIMARY KEY, empresa_id INTEGER NULL, nombre TEXT NOT NULL, email TEXT NULL, password_hash TEXT NULL, es_superadmin INTEGER NOT NULL DEFAULT 0, activo INTEGER NOT NULL DEFAULT 1, ultimo_acceso DATETIME NULL, deleted_at DATETIME NULL, created_at DATETIME NULL, updated_at DATETIME NULL)');
         $this->database->query('CREATE TABLE roles (id INTEGER PRIMARY KEY, nombre TEXT NOT NULL, descripcion TEXT NULL)');
@@ -236,14 +279,33 @@ final class NeumaticGomeriaHttpTest extends CIUnitTestCase
         (new CreateNeumaticoColocaciones(Database::forge($this->database)))->up();
     }
 
+    /**
+     * Tablas mínimas que usa `CodeIgniterNeumaticGomeriaOrderHistory` para
+     * leer las órdenes de gomería vinculadas al neumático.
+     */
+    private function buildWorkOrderLinkSchema(): void
+    {
+        $this->database->query(
+            'CREATE TABLE ordenes_trabajo ('
+            . 'id INTEGER PRIMARY KEY, empresa_id INTEGER NOT NULL, numero VARCHAR(30) NOT NULL, '
+            . 'fecha_apertura DATETIME NULL, estado VARCHAR(20) NOT NULL)'
+        );
+        $this->database->query(
+            'CREATE TABLE orden_neumaticos ('
+            . 'id INTEGER PRIMARY KEY AUTOINCREMENT, empresa_id INTEGER NOT NULL, orden_id INTEGER NOT NULL, '
+            . 'neumatico_id INTEGER NOT NULL, motivo VARCHAR(255) NULL, created_at DATETIME NULL, created_by INTEGER NULL)'
+        );
+    }
+
     private function dropTables(): void
     {
         $tables = [
+            'orden_neumaticos', 'ordenes_trabajo',
             'neumatico_colocaciones', 'neumatico_estado_historial', 'neumaticos', 'neumaticos_estados',
             'neumatico_tipos_cubierta', 'neumatico_modelos', 'neumatico_marcas',
             'deposito_movimientos', 'deposito_stock', 'depositos', 'equipos', 'tipos_equipo',
             'usuario_sucursales', 'rol_permisos', 'permisos', 'usuario_roles', 'roles',
-            'usuarios', 'sucursales', 'empresas',
+            'usuarios', 'sucursales', 'empresa_configuracion_presentacion', 'empresas',
         ];
 
         $forge = Database::forge($this->database);
@@ -271,5 +333,49 @@ final class RecordingGomeriaLauncher implements GomeriaOrderLauncher
         $this->commands[] = $command;
 
         return new GomeriaOrderResult(501, '2026-000123');
+    }
+}
+
+/**
+ * Renderer que conserva los datos que el controlador entrega a la vista.
+ *
+ * El layout plano no tiene `public/`, así que en la suite FCPATH no contiene el
+ * bundle de Vite y la vista `app` no puede renderizarse. Este doble permite
+ * verificar el payload real sin alterar el resto del stack.
+ */
+final class PayloadCapturingRenderer implements RendererInterface
+{
+    /** @var array<string, mixed> */
+    public array $data = [];
+
+    public function render(string $view, ?array $options = null, bool $saveData = false): string
+    {
+        return (string) json_encode($this->data);
+    }
+
+    public function renderString(string $view, ?array $options = null, bool $saveData = false): string
+    {
+        return $this->render($view, $options, $saveData);
+    }
+
+    public function setData(array $data = [], ?string $context = null): self
+    {
+        $this->data = $data;
+
+        return $this;
+    }
+
+    public function setVar(string $name, $value = null, ?string $context = null): self
+    {
+        $this->data[$name] = $value;
+
+        return $this;
+    }
+
+    public function resetData(): self
+    {
+        $this->data = [];
+
+        return $this;
     }
 }
