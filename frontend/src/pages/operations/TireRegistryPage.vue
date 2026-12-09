@@ -4,6 +4,7 @@ import { PlusIcon } from '@heroicons/vue/20/solid'
 import CsrfInput from './components/CsrfInput.vue'
 import FormField from './components/FormField.vue'
 import PageHeading from './components/PageHeading.vue'
+import TireCatalogFields from './components/TireCatalogFields.vue'
 import { fieldClass, primaryButton, secondaryButton, today } from './helpers.js'
 import { tireStatusTone } from './tireStatus.js'
 
@@ -26,14 +27,11 @@ const form = ref({
   branch: old.value.sucursal_id ?? (branches.value.length === 1 ? String(branches.value[0].id) : ''),
   brand: old.value.marca_id ?? '',
   model: old.value.modelo_id ?? '',
+  cover: old.value.tipo_cubierta_id ?? '',
+  size: old.value.medida ?? '',
 })
 
-const modelsForBrand = computed(() => (options.value.models ?? []).filter((model) => String(model.brandId) === String(form.value.brand)))
 const currentYear = new Date().getFullYear()
-
-const onBrandChange = () => {
-  if (!modelsForBrand.value.some((model) => String(model.id) === String(form.value.model))) form.value.model = ''
-}
 
 const describe = (item) => [item.brandName, item.modelName, item.size].filter(Boolean).join(' · ')
 </script>
@@ -145,30 +143,20 @@ const describe = (item) => [item.brandName, item.modelName, item.size].filter(Bo
               </select>
             </FormField>
 
-            <FormField label="Marca (opcional)" for-id="tire-create-brand">
-              <select id="tire-create-brand" v-model="form.brand" name="marca_id" :class="fieldClass" @change="onBrandChange">
-                <option value="">Sin marca</option>
-                <option v-for="brand in brands" :key="brand.id" :value="String(brand.id)">{{ brand.name }}</option>
-              </select>
-            </FormField>
-
-            <FormField label="Modelo (opcional)" for-id="tire-create-model" :hint="form.brand ? '' : 'Elegí primero la marca.'">
-              <select id="tire-create-model" v-model="form.model" name="modelo_id" :disabled="!form.brand" :class="fieldClass">
-                <option value="">Sin modelo</option>
-                <option v-for="model in modelsForBrand" :key="model.id" :value="String(model.id)">{{ model.name }}</option>
-              </select>
-            </FormField>
-
-            <FormField label="Tipo de cubierta (opcional)" for-id="tire-create-cover">
-              <select id="tire-create-cover" name="tipo_cubierta_id" :class="fieldClass">
-                <option value="">Sin tipo</option>
-                <option v-for="cover in options.coverTypes" :key="cover.id" :value="cover.id" :selected="String(cover.id) === old.tipo_cubierta_id">{{ cover.name }}</option>
-              </select>
-            </FormField>
-
-            <FormField label="Medida (opcional)" for-id="tire-create-size">
-              <input id="tire-create-size" name="medida" maxlength="30" autocomplete="off" :value="old.medida" placeholder="Ej.: 295/80 R22.5" :class="fieldClass" />
-            </FormField>
+            <TireCatalogFields
+              id-prefix="tire-create"
+              :brands="brands"
+              :models="options.models ?? []"
+              :cover-types="options.coverTypes ?? []"
+              :sizes="options.sizes ?? []"
+              :can-create="Boolean(data.canOperate)"
+              :quick-create-url="data.urls.quickCreate ?? ''"
+              :csrf="data.csrf"
+              v-model:brand="form.brand"
+              v-model:model="form.model"
+              v-model:cover="form.cover"
+              v-model:size="form.size"
+            />
 
             <FormField label="Año de fabricación (opcional)" for-id="tire-create-year">
               <input id="tire-create-year" name="anio_fabricacion" type="number" inputmode="numeric" min="1900" :max="currentYear" :value="old.anio_fabricacion" :class="fieldClass" />

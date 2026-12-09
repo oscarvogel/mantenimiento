@@ -112,6 +112,48 @@ final class CodeIgniterNeumaticRegistryReadModel implements NeumaticRegistryRead
         ];
     }
 
+    public function sizes(int $companyId, ?array $branchIds): array
+    {
+        if ($branchIds === []) {
+            return [];
+        }
+
+        $query = $this->database->table('neumaticos')
+            ->distinct()
+            ->select('medida')
+            ->where('empresa_id', $companyId)
+            ->where('medida IS NOT NULL', null, false)
+            ->orderBy('medida', 'ASC');
+        if ($branchIds !== null) {
+            $query->whereIn('sucursal_id', $branchIds);
+        }
+
+        return self::distinctSizes($query->get()->getResultArray());
+    }
+
+    /**
+     * @param list<array<string, mixed>> $rows
+     * @return list<string>
+     */
+    private static function distinctSizes(array $rows): array
+    {
+        $values = [];
+        foreach ($rows as $row) {
+            $value = trim((string) preg_replace('/\s+/u', ' ', (string) ($row['medida'] ?? '')));
+            if ($value === '') {
+                continue;
+            }
+            // La clave ignora mayúsculas: "295/80 R22.5" y "295/80 r22.5" son
+            // la misma medida. Se conserva la primera forma tal como se cargó.
+            $values[mb_strtolower($value)] ??= $value;
+        }
+
+        $sizes = array_values($values);
+        usort($sizes, static fn (string $left, string $right): int => strnatcasecmp($left, $right));
+
+        return $sizes;
+    }
+
     /**
      * @param list<int>|null $branchIds
      */

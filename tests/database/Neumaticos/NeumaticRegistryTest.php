@@ -138,6 +138,26 @@ final class NeumaticRegistryTest extends TestCase
         self::assertCount(11, $options['statuses']);
     }
 
+    public function testSizesSuggestTheDistinctSizesOfTheCompanyWithinTheActorScope(): void
+    {
+        $this->register(1, 'TSA 1', size: ' 295/80 R22.5 ');
+        $this->register(1, 'TSA 2', size: '295/80 r22.5');
+        $this->register(2, 'TSA 3', size: '275/80');
+        $this->register(2, 'TSA 4', size: '   ');
+        $this->database->table('neumaticos')->insert([
+            'empresa_id' => 8, 'sucursal_id' => 9, 'numero' => 'AJENO', 'estado' => 'NUEVA', 'medida' => '315/80 R22.5',
+        ]);
+
+        $page = $this->registry()->execute($this->operator(), NeumaticRegistryFilters::fromQuery([]));
+        self::assertSame(['275/80', '295/80 R22.5'], $page['options']['sizes'], 'sin vacíos, sin duplicados por mayúsculas y sin medidas de otra empresa');
+
+        $scoped = new ActorContext(13, 7, false, false, [], ['neumaticos.ver'], [1]);
+        self::assertSame(['295/80 R22.5'], $this->registry()->execute($scoped, NeumaticRegistryFilters::fromQuery([]))['options']['sizes']);
+
+        $detail = $this->detail()->execute($this->operator(), $this->register(1, 'TSA 5'));
+        self::assertSame(['275/80', '295/80 R22.5'], $detail['options']['sizes']);
+    }
+
     public function testTheDetailShowsDataLogAndTheTransitionsTheDomainAllows(): void
     {
         $id = $this->register(1, 'TSA 1', 3, 5, 2, '295/80');

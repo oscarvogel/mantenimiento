@@ -37,6 +37,7 @@ final class GetNeumaticRegistry
             'limit' => NeumaticRegistryFilters::LIMIT,
             'filters' => $filters->toArray(),
             'options' => $this->registry->formOptions($access->companyId) + [
+                'sizes' => $this->registry->sizes($access->companyId, $access->branchIds),
                 'branches' => $this->branches->activeBranches($access->companyId, $access->branchIds),
                 'statuses' => self::statuses(NeumaticStatus::cases()),
                 'initialStatuses' => self::statuses(array_values(array_filter(

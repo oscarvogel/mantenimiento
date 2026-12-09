@@ -6,6 +6,7 @@ import CsrfInput from './components/CsrfInput.vue'
 import FormField from './components/FormField.vue'
 import PageHeading from './components/PageHeading.vue'
 import StatusBadge from './components/StatusBadge.vue'
+import TireCatalogFields from './components/TireCatalogFields.vue'
 import { fieldClass, formatKilometers, primaryButton, secondaryButton } from './helpers.js'
 import { formatDateTimeDmy, nowLocalMinutes, tireStatusTone } from './tireStatus.js'
 
@@ -30,6 +31,8 @@ const editing = ref(false)
 const form = ref({
   brand: tire.value.brandId ? String(tire.value.brandId) : '',
   model: tire.value.modelId ? String(tire.value.modelId) : '',
+  cover: tire.value.coverTypeId ? String(tire.value.coverTypeId) : '',
+  size: tire.value.size ?? '',
 })
 
 // Si la ficha ya usa una marca o un modelo que hoy está inactivo, se sigue
@@ -41,9 +44,9 @@ const brandOptions = computed(() => {
   }
   return list
 })
-const modelOptions = computed(() => {
-  const list = options.value.models.filter((model) => String(model.brandId) === form.value.brand)
-  if (tire.value.modelId && String(tire.value.brandId) === form.value.brand && !list.some((model) => model.id === tire.value.modelId)) {
+const catalogModels = computed(() => {
+  const list = [...options.value.models]
+  if (tire.value.modelId && !list.some((model) => model.id === tire.value.modelId)) {
     list.unshift({ id: tire.value.modelId, name: `${tire.value.modelName} (inactivo)`, brandId: tire.value.brandId })
   }
   return list
@@ -55,10 +58,6 @@ const coverOptions = computed(() => {
   }
   return list
 })
-
-const onBrandChange = () => {
-  if (!modelOptions.value.some((model) => String(model.id) === form.value.model)) form.value.model = ''
-}
 
 const facts = computed(() => [
   ['Marca', tire.value.brandName],
@@ -299,27 +298,20 @@ const facts = computed(() => [
           </header>
           <form method="post" :action="data.urls.update" class="grid gap-4 p-6 sm:grid-cols-2">
             <CsrfInput :csrf="data.csrf" />
-            <FormField label="Marca" for-id="tire-edit-brand">
-              <select id="tire-edit-brand" v-model="form.brand" name="marca_id" :class="fieldClass" @change="onBrandChange">
-                <option value="">Sin marca</option>
-                <option v-for="brand in brandOptions" :key="brand.id" :value="String(brand.id)">{{ brand.name }}</option>
-              </select>
-            </FormField>
-            <FormField label="Modelo" for-id="tire-edit-model">
-              <select id="tire-edit-model" v-model="form.model" name="modelo_id" :disabled="!form.brand" :class="fieldClass">
-                <option value="">Sin modelo</option>
-                <option v-for="model in modelOptions" :key="model.id" :value="String(model.id)">{{ model.name }}</option>
-              </select>
-            </FormField>
-            <FormField label="Tipo de cubierta" for-id="tire-edit-cover">
-              <select id="tire-edit-cover" name="tipo_cubierta_id" :class="fieldClass">
-                <option value="">Sin tipo</option>
-                <option v-for="cover in coverOptions" :key="cover.id" :value="cover.id" :selected="cover.id === tire.coverTypeId">{{ cover.name }}</option>
-              </select>
-            </FormField>
-            <FormField label="Medida" for-id="tire-edit-size">
-              <input id="tire-edit-size" name="medida" maxlength="30" autocomplete="off" :value="tire.size" :class="fieldClass" />
-            </FormField>
+            <TireCatalogFields
+              id-prefix="tire-edit"
+              :brands="brandOptions"
+              :models="catalogModels"
+              :cover-types="coverOptions"
+              :sizes="options.sizes ?? []"
+              :can-create="Boolean(data.canOperate)"
+              :quick-create-url="data.urls.quickCreate ?? ''"
+              :csrf="data.csrf"
+              v-model:brand="form.brand"
+              v-model:model="form.model"
+              v-model:cover="form.cover"
+              v-model:size="form.size"
+            />
             <FormField label="Año de fabricación" for-id="tire-edit-year">
               <input id="tire-edit-year" name="anio_fabricacion" type="number" inputmode="numeric" min="1900" :max="new Date().getFullYear()" :value="tire.year ?? ''" :class="fieldClass" />
             </FormField>

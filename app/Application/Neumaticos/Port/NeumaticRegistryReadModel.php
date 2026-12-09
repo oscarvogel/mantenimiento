@@ -38,4 +38,17 @@ interface NeumaticRegistryReadModel
      * @return array{brands: list<array{id: int, name: string}>, models: list<array{id: int, name: string, brandId: int}>, coverTypes: list<array{id: int, name: string}>}
      */
     public function formOptions(int $companyId): array;
+
+    /**
+     * Medidas distintas que la empresa ya usa en sus neumáticos, dentro de las
+     * sucursales del actor (`null` = todas las de la empresa). Sin vacíos ni
+     * duplicados que difieran solo en mayúsculas o espacios, y ordenadas.
+     *
+     * No es un maestro: el alta del neumático acepta una medida nueva escrita
+     * a mano y la guarda como texto.
+     *
+     * @param list<int>|null $branchIds
+     * @return list<string>
+     */
+    public function sizes(int $companyId, ?array $branchIds): array;
 }
