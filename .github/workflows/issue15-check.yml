@@ -55,3 +55,5 @@ jobs:
           if-no-files-found: error
       - name: Dashboard asset tooling self-test
         run: python scripts/dashboard-assets.py self-test
+      - name: Deploy script preflight tests
+        run: python -m unittest scripts/test_deploy_ferozo.py -v

@@ -20,7 +20,7 @@ import sys
 import tempfile
 import urllib.error
 import urllib.request
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 
 ROOT = pathlib.Path(__file__).absolute().parents[1]
@@ -65,6 +65,17 @@ class Change:
     status: str
     path: str
     old_path: str | None = None
+
+
+@dataclass(frozen=True)
+class Preflight:
+    """Resultado del control previo, sin exponer el token en su repr."""
+
+    migrations: int
+    token_status: str
+    credentials_status: str
+    token: str | None = field(default=None, repr=False)
+    token_error: str | None = None
 
 
 def run(cmd: list[str], *, cwd: pathlib.Path = ROOT, check: bool = True) -> subprocess.CompletedProcess[str]:
@@ -376,8 +387,61 @@ def load_migrate_token(env_path: pathlib.Path) -> str:
             break
 
     if len(token) < 32:
-        raise RuntimeError("MIGRATE_TOKEN ausente o demasiado corto en el .env local.")
+        raise RuntimeError(
+            f"MIGRATE_TOKEN ausente o de menos de 32 caracteres en {env_path}."
+        )
     return token
+
+
+def evaluate_preflight(
+    groups: dict[str, list[Change]],
+    *,
+    credentials: pathlib.Path,
+    env_file: pathlib.Path,
+) -> Preflight:
+    """Evalúa los prerrequisitos del deploy real sin tocar producción.
+
+    No imprime ni registra el token: el único lugar donde se conserva es el
+    campo marcado con ``repr=False`` para pasarlo a ``run_migrations``.
+    """
+    migrations = len(groups["migrations"])
+    credentials_status = "OK" if credentials.is_file() else "FALTA"
+
+    if not migrations:
+        return Preflight(migrations, "NO_REQUERIDO", credentials_status)
+
+    try:
+        token = load_migrate_token(env_file)
+    except RuntimeError as error:
+        return Preflight(migrations, "FALTA", credentials_status, token_error=str(error))
+
+    return Preflight(migrations, "OK", credentials_status, token=token)
+
+
+def enforce_preflight(
+    preflight: Preflight,
+    *,
+    credentials: pathlib.Path,
+    env_file: pathlib.Path,
+) -> str:
+    """Aborta el deploy real si falta el token o el archivo de credenciales.
+
+    Devuelve el token ya validado. Nunca incluye su valor en los mensajes.
+    """
+    if preflight.token_status == "FALTA":
+        print("PRODUCTION_TOUCHED=NO")
+        detail = f" Detalle: {preflight.token_error}" if preflight.token_error else ""
+        raise RuntimeError(
+            f"Hay {preflight.migrations} migraciones y el .env indicado ({env_file}) no tiene "
+            "MIGRATE_TOKEN. Usá --env-file con un archivo que tenga el MIGRATE_TOKEN de producción."
+            + detail
+        )
+
+    if preflight.credentials_status == "FALTA":
+        print("PRODUCTION_TOUCHED=NO")
+        raise RuntimeError(f"No se encontró el archivo de credenciales: {credentials}")
+
+    return preflight.token or ""
 
 
 def http_get(path: str, *, token: str | None = None) -> tuple[int, str]:
@@ -424,10 +488,12 @@ def remove_remote_file(credentials: pathlib.Path, remote_path: str) -> None:
             client.close()
 
 
-def run_migrations(credentials: pathlib.Path, env_path: pathlib.Path, *, assume_yes: bool) -> None:
-    upload_migrator(credentials)
-    token = load_migrate_token(env_path)
+def run_migrations(credentials: pathlib.Path, token: str, *, assume_yes: bool) -> None:
+    # La subida de migrate.php vive dentro del bloque que siempre lo borra:
+    # cualquier error posterior (status 401, rechazo de migraciones, excepción
+    # de red) pasa por el finally y verifica el 404.
     try:
+        upload_migrator(credentials)
         status_code, body = http_get("migrate.php?status=1", token=token)
         print(f"MIGRATION_STATUS_HTTP={status_code}")
         if status_code != 200 or "OK: estado reportado" not in body:
@@ -521,7 +587,13 @@ def main() -> int:
     groups = classify(changes)
     print_plan(base_sha, head_sha, groups, full=args.full)
 
+    credentials = pathlib.Path(args.credentials).resolve()
+    env_file = pathlib.Path(args.env_file).resolve()
+    preflight = evaluate_preflight(groups, credentials=credentials, env_file=env_file)
+
     if args.dry_run:
+        print(f"PREFLIGHT_MIGRATE_TOKEN={preflight.token_status}")
+        print(f"PREFLIGHT_CREDENTIALS={preflight.credentials_status}")
         print(f"BRANCH={branch}")
         print("DRY_RUN=OK")
         print("PRODUCTION_TOUCHED=NO")
@@ -547,6 +619,16 @@ def main() -> int:
     if not changes:
         print("NO_CHANGES=YES")
         return 0
+
+    migrate_token = ""
+    if not args.prepare_only:
+        print(f"PREFLIGHT_MIGRATE_TOKEN={preflight.token_status}")
+        print(f"PREFLIGHT_CREDENTIALS={preflight.credentials_status}")
+        migrate_token = enforce_preflight(
+            preflight,
+            credentials=credentials,
+            env_file=env_file,
+        )
 
     if not args.skip_tests:
         run_php_tests()
@@ -581,10 +663,6 @@ def main() -> int:
         print("PRODUCTION_TOUCHED=NO")
         return 0
 
-    credentials = pathlib.Path(args.credentials).resolve()
-    if not credentials.is_file():
-        raise RuntimeError(f"No se encontró el archivo de credenciales: {credentials}")
-
     with tempfile.TemporaryDirectory(prefix="mantenimiento-release-") as tmp:
         release = pathlib.Path(tmp)
         count = copy_incremental_tree(groups["runtime"], release)
@@ -603,7 +681,7 @@ def main() -> int:
     if groups["migrations"]:
         run_migrations(
             credentials,
-            pathlib.Path(args.env_file).resolve(),
+            migrate_token,
             assume_yes=args.yes,
         )
     else:

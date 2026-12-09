@@ -251,6 +251,17 @@ PHP plano pensado para subirse UNA VEZ por deploy y borrarse al terminar.
    `
    El script exige que el token tenga al menos 32 caracteres.
 
+   El token vive en el `.env` de produccion, no en el `.env` local del
+   repositorio. Por eso el orquestador `scripts/deploy-ferozo.py` lo lee del
+   archivo indicado por `--env-file` y, antes de subir nada, valida que exista,
+   que tenga al menos 32 caracteres y que el archivo de `--credentials` este
+   presente. Si falta cualquiera de los dos, el deploy se aborta con
+   `PRODUCTION_TOUCHED=NO` antes de tests, build, upload y migraciones; hay que
+   repetirlo con `--env-file` apuntando a un archivo que tenga el
+   `MIGRATE_TOKEN` de produccion. `--dry-run` solo informa el control previo
+   (`PREFLIGHT_MIGRATE_TOKEN=OK|FALTA|NO_REQUERIDO`,
+   `PREFLIGHT_CREDENTIALS=OK|FALTA`) y nunca imprime el valor del token.
+
 2. Subir scripts/migrate-remote.php a la RAIZ del release como
    migrate.php por FTPS (mismo nivel que index.php y spark).
    NO versionar credenciales ni dejar el script permanente.
