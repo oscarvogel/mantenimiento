@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Application\Neumaticos\GetNeumaticDetail;
 use App\Application\Neumaticos\GetNeumaticRegistry;
+use App\Application\Neumaticos\SendNeumaticToGomeria;
 use CodeIgniter\Test\CIUnitTestCase;
 use CodeIgniter\Test\FeatureTestTrait;
 
@@ -20,6 +21,7 @@ final class NeumaticsHttpTest extends CIUnitTestCase
     {
         self::assertInstanceOf(GetNeumaticRegistry::class, service('neumaticRegistry'));
         self::assertInstanceOf(GetNeumaticDetail::class, service('neumaticDetail'));
+        self::assertInstanceOf(SendNeumaticToGomeria::class, service('sendNeumaticToGomeria'));
     }
 
     public function testAnonymousCannotOpenTheRegistryNorADetail(): void
@@ -58,6 +60,12 @@ final class NeumaticsHttpTest extends CIUnitTestCase
         $this->post('neumaticos/7/extraer', ['km' => '1000']);
     }
 
+    public function testSendingToTheShopWithoutCsrfIsRejected(): void
+    {
+        $this->expectException(\CodeIgniter\Security\Exceptions\SecurityException::class);
+        $this->post('neumaticos/7/gomeria', ['motivo' => 'Pinchadura', 'km' => '1000']);
+    }
+
     public function testEveryRouteDeclaresItsPermission(): void
     {
         $routes = (string) file_get_contents(APPPATH . 'Config/Routes.php');
@@ -66,7 +74,7 @@ final class NeumaticsHttpTest extends CIUnitTestCase
         foreach (["''", "'\\(:num\\)'"] as $path) {
             self::assertMatchesRegularExpression("#->get\\({$path}, 'Neumatics::[a-z]+(/\\\$1)?', \\['filter' => 'permission:neumaticos\\.ver'\\]#", $routes);
         }
-        foreach (["''", "'\\(:num\\)'", "'\\(:num\\)/estado'", "'\\(:num\\)/colocar'", "'\\(:num\\)/extraer'"] as $path) {
+        foreach (["''", "'\\(:num\\)'", "'\\(:num\\)/estado'", "'\\(:num\\)/colocar'", "'\\(:num\\)/extraer'", "'\\(:num\\)/gomeria'"] as $path) {
             self::assertMatchesRegularExpression("#->post\\({$path}, 'Neumatics::[a-z]+(/\\\$1)?', \\['filter' => 'permission:neumaticos\\.operar'\\]#", $routes);
         }
     }

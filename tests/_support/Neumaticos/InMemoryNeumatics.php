@@ -209,7 +209,14 @@ final class InMemoryNeumatics implements NeumaticRepository, NeumaticCatalog, Ne
 
     public function transactional(callable $operation): mixed
     {
-        $snapshot = [$this->neumatics, $this->stocks, $this->movements, $this->nextId];
+        // Los agregados son objetos mutables: el snapshot clona cada neumático
+        // para que un rollback no deje cambios aplicados en memoria.
+        $snapshot = [
+            array_map(static fn (Neumatic $neumatic): Neumatic => clone $neumatic, $this->neumatics),
+            $this->stocks,
+            $this->movements,
+            $this->nextId,
+        ];
         try {
             $result = $operation();
         } catch (Throwable $exception) {

@@ -67,8 +67,13 @@ final class Neumatics extends BaseController
                 'status' => base_url(self::BASE . '/' . $id . '/estado'),
                 'mount' => base_url(self::BASE . '/' . $id . '/colocar'),
                 'remove' => base_url(self::BASE . '/' . $id . '/extraer'),
+                'gomeria' => base_url(self::BASE . '/' . $id . '/gomeria'),
                 'deposit' => base_url(self::BASE . '/deposito'),
             ];
+            foreach ($payload['gomeria']['orders'] ?? [] as &$order) {
+                $order['url'] = base_url('mantenimiento/ordenes/' . (int) $order['id'] . '/imprimir');
+            }
+            unset($order);
             $payload['oldInput'] = [];
             foreach (['equipo_id', 'eje', 'lado', 'lugar', 'boton', 'km', 'fecha'] as $field) {
                 $value = old($field);
@@ -185,6 +190,27 @@ final class Neumatics extends BaseController
                 : 'El neumático quedó extraído. El km de extracción es menor al de colocación: el rendimiento queda sin datos suficientes.');
         } catch (Throwable $exception) {
             return $this->failure($exception, $back . '#extraer');
+        }
+    }
+
+    public function gomeria(int $id): RedirectResponse
+    {
+        $back = base_url(self::BASE . '/' . $id);
+        try {
+            $result = service('sendNeumaticToGomeria')->execute(
+                $this->actor(),
+                $id,
+                trim((string) $this->request->getPost('motivo')),
+                $this->optionalInt('km'),
+                $this->optionalDateTime('fecha'),
+            );
+
+            return redirect()->to($back)->with('success', sprintf(
+                'El neumático quedó en reparación. Se abrió la orden de trabajo %s.',
+                $result['workOrderNumber'],
+            ));
+        } catch (Throwable $exception) {
+            return $this->failure($exception, $back . '#gomeria');
         }
     }
 

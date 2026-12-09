@@ -6,7 +6,6 @@ namespace App\Application\Neumaticos;
 
 use App\Application\Identity\ActorContext;
 use App\Application\Neumaticos\Port\NeumaticClock;
-use App\Application\Neumaticos\Port\NeumaticReadingRecorder;
 use App\Application\Neumaticos\Port\NeumaticRepository;
 use App\Application\Neumaticos\Port\NeumaticsUnitOfWork;
 use DateTimeImmutable;
@@ -24,7 +23,7 @@ final class RemoveNeumatic
 {
     public function __construct(
         private readonly NeumaticRepository $neumatics,
-        private readonly NeumaticReadingRecorder $readings,
+        private readonly NeumaticDetachment $detachment,
         private readonly NeumaticsUnitOfWork $unitOfWork,
         private readonly NeumaticClock $clock,
     ) {
@@ -47,17 +46,8 @@ final class RemoveNeumatic
             if ($neumatic === null) {
                 throw new DomainException(NeumaticAccess::NOT_FOUND);
             }
-            $mounting = $neumatic->currentMounting() ?? throw new DomainException('El neumático no está colocado en ningún equipo.');
-
-            $performance = $neumatic->remove($at, $kilometers);
+            $performance = $this->detachment->detach($neumatic, $actor, $kilometers, $at, 'Neumático %s extraído: %s');
             $this->neumatics->save($neumatic, $actor->userId());
-            $this->readings->record(
-                $actor,
-                $mounting->equipmentId,
-                $at,
-                $kilometers,
-                mb_substr(sprintf('Neumático %s extraído: %s', $neumatic->number()->value, $mounting->position->label()), 0, 100),
-            );
 
             return [
                 'kilometers' => $performance->kilometers,

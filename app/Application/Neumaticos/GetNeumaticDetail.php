@@ -7,6 +7,7 @@ namespace App\Application\Neumaticos;
 use App\Application\Assets\Port\EquipmentFleetCatalog;
 use App\Application\Assets\Port\EquipmentFleetLookup;
 use App\Application\Identity\ActorContext;
+use App\Application\Neumaticos\Port\GomeriaOrderHistory;
 use App\Application\Neumaticos\Port\NeumaticRegistryReadModel;
 use App\Domain\Neumaticos\NeumaticPosition;
 use App\Domain\Neumaticos\NeumaticStatus;
@@ -27,6 +28,7 @@ final class GetNeumaticDetail
         private readonly GetNeumaticPerformance $performance,
         private readonly EquipmentFleetLookup $equipment,
         private readonly EquipmentFleetCatalog $fleet,
+        private readonly GomeriaOrderHistory $gomeriaOrders,
     ) {
     }
 
@@ -64,6 +66,25 @@ final class GetNeumaticDetail
         }
         $canMount = $canOperate && $current === null && $status->canBeMounted();
 
+        $lastRemoval = null;
+        foreach ($performance['mountings'] as $mounting) {
+            if ($mounting['removed_at'] !== null) {
+                $lastRemoval = $mounting;
+            }
+        }
+        $gomeriaTarget = $current ?? $lastRemoval;
+        $gomeriaBlocked = null;
+        if ($canOperate) {
+            if (! $status->canTransitionTo(NeumaticStatus::IN_REPAIR)) {
+                $gomeriaBlocked = $status === NeumaticStatus::IN_REPAIR
+                    ? 'El neumático ya está en reparación.'
+                    : sprintf('Un neumático en estado "%s" no puede enviarse a gomería.', $status->label());
+            } elseif ($gomeriaTarget === null) {
+                $gomeriaBlocked = 'El neumático nunca estuvo colocado en un equipo: no hay a qué equipo asignar la orden de gomería.';
+            }
+        }
+        $gomeriaOrders = $this->gomeriaOrders->forNeumatic($access->companyId, $neumaticId);
+
         return [
             'neumatic' => $detail + [
                 'statusLabel' => $status->label(),
@@ -89,6 +110,14 @@ final class GetNeumaticDetail
                 'maxAxle' => NeumaticPosition::MAX_AXLE,
                 'sides' => self::pairs(NeumaticPosition::SIDES),
                 'slots' => self::pairs(NeumaticPosition::SLOTS),
+            ],
+            'gomeria' => [
+                'canSend' => $canOperate && $gomeriaBlocked === null,
+                'blockedReason' => $gomeriaBlocked,
+                'requiresKilometers' => $current !== null,
+                'equipmentLabel' => $gomeriaTarget['equipment_label'] ?? null,
+                'kilometers' => $current === null ? ($lastRemoval['removed_km'] ?? null) : null,
+                'orders' => $gomeriaOrders,
             ],
             'options' => $canOperate ? $this->registry->formOptions($access->companyId) : ['brands' => [], 'models' => [], 'coverTypes' => []],
             'canOperate' => $canOperate,

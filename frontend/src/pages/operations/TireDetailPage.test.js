@@ -7,6 +7,7 @@ const data = (overrides = {}) => ({
   csrf: { name: 'csrf_test', hash: 'abc' },
   canOperate: true,
   urls: { index: '/neumaticos', update: '/neumaticos/7', status: '/neumaticos/7/estado' },
+  gomeria: { canSend: false, blockedReason: null, requiresKilometers: false, equipmentLabel: null, kilometers: null, orders: [] },
   neumatic: {
     id: 7,
     number: 'TSA 181917',
@@ -175,6 +176,94 @@ describe('TireDetailPage', () => {
 
     expect(wrapper.text()).toContain('AB123CD · M40 · Eje 2 · izquierdo · exterior')
     expect(wrapper.text()).toContain('02/11/2026 → 20/11/2026')
+  })
+
+  it('con el neumático colocado ofrece enviarlo a gomería pidiendo km y motivo', () => {
+    const wrapper = mountPage({
+      location: { equipmentId: 40, equipmentLabel: 'AB123CD · M40', position: 'Eje 2 · izquierdo · exterior', mountedAt: '2026-11-02', mountedKm: 100000 },
+      gomeria: { canSend: true, blockedReason: null, requiresKilometers: true, equipmentLabel: 'AB123CD · M40', kilometers: null, orders: [] },
+      urls: { ...data().urls, gomeria: '/neumaticos/7/gomeria' },
+    })
+
+    const form = wrapper.find('form#enviar-gomeria')
+    expect(form.attributes('action')).toBe('/neumaticos/7/gomeria')
+    expect(form.find('input[name="motivo"]').attributes('required')).toBeDefined()
+    expect(form.find('input[name="km"]').attributes('required')).toBeDefined()
+    expect(form.find('input[name="fecha"]').attributes('type')).toBe('datetime-local')
+    expect(wrapper.text()).toContain('Se extrae ahora del equipo y se registra la lectura de km.')
+    expect(wrapper.text()).toContain('Todavía no tiene órdenes de gomería.')
+  })
+
+  it('con el neumático ya extraído usa los km de la extracción sin pedirlos', () => {
+    const wrapper = mountPage({
+      gomeria: { canSend: true, blockedReason: null, requiresKilometers: false, equipmentLabel: 'AB123CD · M40', kilometers: 112500, orders: [] },
+      urls: { ...data().urls, gomeria: '/neumaticos/7/gomeria' },
+    })
+
+    const form = wrapper.find('form#enviar-gomeria')
+    expect(form.find('input[name="km"]').attributes('disabled')).toBeDefined()
+    expect(form.find('input[name="km"]').attributes('required')).toBeUndefined()
+    expect(wrapper.text()).toContain('La orden se asigna a AB123CD · M40, con los 112.500 km de la extracción.')
+  })
+
+  it('si no se puede enviar muestra el motivo y el botón deshabilitado', () => {
+    const wrapper = mountPage({
+      gomeria: {
+        canSend: false,
+        blockedReason: 'El neumático nunca estuvo colocado en un equipo: no hay a qué equipo asignar la orden de gomería.',
+        requiresKilometers: false,
+        equipmentLabel: null,
+        kilometers: null,
+        orders: [],
+      },
+    })
+
+    expect(wrapper.text()).toContain('El neumático nunca estuvo colocado en un equipo: no hay a qué equipo asignar la orden de gomería.')
+    expect(wrapper.find('form#enviar-gomeria').exists()).toBe(false)
+    const button = wrapper.findAll('button').find((item) => item.text().includes('Enviar a gomería'))
+    expect(button.attributes('disabled')).toBeDefined()
+  })
+
+  it('lista las órdenes de gomería del neumático con enlace a la OT', () => {
+    const wrapper = mountPage({
+      gomeria: {
+        canSend: false,
+        blockedReason: 'El neumático ya está en reparación.',
+        requiresKilometers: false,
+        equipmentLabel: null,
+        kilometers: null,
+        orders: [
+          { id: 91, number: '2026-000091', openedAt: '2026-12-09 10:00:00', status: 'EMITIDA', url: '/mantenimiento/ordenes/91/imprimir' },
+          { id: 80, number: '2026-000080', openedAt: '2026-11-20 17:00:00', status: 'FINALIZADA', url: '/mantenimiento/ordenes/80/imprimir' },
+        ],
+      },
+    })
+
+    const items = wrapper.findAll('#gomeria ul li')
+    expect(items).toHaveLength(2)
+    expect(items[0].text()).toContain('2026-000091')
+    expect(items[0].text()).toContain('09/12/2026 10:00')
+    expect(items[0].text()).toContain('Emitida')
+    expect(items[0].find('a').attributes('href')).toBe('/mantenimiento/ordenes/91/imprimir')
+    expect(items[1].text()).toContain('2026-000080')
+  })
+
+  it('quien solo consulta ve las órdenes de gomería pero no el envío', () => {
+    const wrapper = mountPage({
+      canOperate: false,
+      gomeria: {
+        canSend: false,
+        blockedReason: null,
+        requiresKilometers: false,
+        equipmentLabel: null,
+        kilometers: null,
+        orders: [{ id: 91, number: '2026-000091', openedAt: '2026-12-09 10:00:00', status: 'EMITIDA', url: '/mantenimiento/ordenes/91/imprimir' }],
+      },
+    })
+
+    expect(wrapper.find('form#enviar-gomeria').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('Enviar a gomería')
+    expect(wrapper.text()).toContain('2026-000091')
   })
 })
 

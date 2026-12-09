@@ -1,10 +1,11 @@
 <script setup>
 import { computed, ref } from 'vue'
-import { PencilSquareIcon } from '@heroicons/vue/24/outline'
+import { ArrowTopRightOnSquareIcon, PencilSquareIcon, WrenchScrewdriverIcon } from '@heroicons/vue/24/outline'
 import AutocompleteSelect from './components/AutocompleteSelect.vue'
 import CsrfInput from './components/CsrfInput.vue'
 import FormField from './components/FormField.vue'
 import PageHeading from './components/PageHeading.vue'
+import StatusBadge from './components/StatusBadge.vue'
 import { fieldClass, formatKilometers, primaryButton, secondaryButton } from './helpers.js'
 import { formatDateTimeDmy, nowLocalMinutes, tireStatusTone } from './tireStatus.js'
 
@@ -22,6 +23,7 @@ const options = computed(() => props.data.options ?? { brands: [], models: [], c
 const nextStatuses = computed(() => props.data.nextStatuses ?? [])
 const log = computed(() => props.data.log ?? [])
 const performance = computed(() => props.data.performance ?? { mountings: [] })
+const gomeria = computed(() => props.data.gomeria ?? { canSend: false, blockedReason: null, requiresKilometers: false, equipmentLabel: null, kilometers: null, orders: [] })
 const now = nowLocalMinutes()
 
 const editing = ref(false)
@@ -193,6 +195,66 @@ const facts = computed(() => [
           </div>
         </form>
       </template>
+    </section>
+
+    <section id="gomeria" class="rounded-card bg-surface-raised p-4 sm:p-5 shadow-card" aria-labelledby="tire-detail-gomeria">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <h2 id="tire-detail-gomeria" class="text-base font-bold text-ink">Gomería</h2>
+        <span v-if="gomeria.orders.length" class="text-sm text-ink-muted">{{ gomeria.orders.length }} {{ gomeria.orders.length === 1 ? 'orden' : 'órdenes' }} de gomería</span>
+      </div>
+
+      <template v-if="data.canOperate">
+        <template v-if="gomeria.canSend">
+          <p class="mt-2 text-sm text-ink-muted">
+            <template v-if="gomeria.requiresKilometers">Se extrae ahora del equipo y se registra la lectura de km. </template>
+            <template v-else-if="gomeria.equipmentLabel">La orden se asigna a {{ gomeria.equipmentLabel }}, con los {{ formatKilometers(gomeria.kilometers) }} de la extracción. </template>
+            El neumático queda en reparación y se abre una orden de trabajo con origen Gomería.
+          </p>
+
+          <form id="enviar-gomeria" method="post" :action="data.urls.gomeria" class="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)_auto] lg:items-end">
+            <CsrfInput :csrf="data.csrf" />
+            <FormField label="Motivo" for-id="tire-gomeria-reason" hint="Queda en el historial del neumático y en el diagnóstico de la OT.">
+              <input id="tire-gomeria-reason" name="motivo" required maxlength="255" autocomplete="off" placeholder="Ej.: pinchadura, corte lateral" :class="fieldClass" />
+            </FormField>
+            <FormField v-if="gomeria.requiresKilometers" label="Km del equipo" for-id="tire-gomeria-km" hint="Si es menor al de colocación, el rendimiento queda sin datos suficientes.">
+              <input id="tire-gomeria-km" name="km" type="number" inputmode="numeric" min="0" step="1" required :class="fieldClass" />
+            </FormField>
+            <FormField v-else label="Km de la extracción" for-id="tire-gomeria-km" hint="Es el kilometraje con el que salió del último equipo.">
+              <input id="tire-gomeria-km" name="km" type="number" :value="gomeria.kilometers ?? ''" disabled :class="fieldClass" />
+            </FormField>
+            <FormField label="Fecha y hora" for-id="tire-gomeria-date">
+              <input id="tire-gomeria-date" name="fecha" type="datetime-local" required :max="now" :value="now" :class="fieldClass" />
+            </FormField>
+            <div>
+              <button type="submit" :class="primaryButton"><WrenchScrewdriverIcon class="mr-1.5 size-4" aria-hidden="true" />Enviar a gomería</button>
+            </div>
+          </form>
+        </template>
+
+        <template v-else>
+          <p class="mt-2 text-sm text-ink-muted">{{ gomeria.blockedReason || 'No se puede enviar el neumático a gomería.' }}</p>
+          <button type="button" disabled class="mt-4 inline-flex min-h-11 cursor-not-allowed items-center justify-center gap-2 rounded-md bg-surface-muted px-4 text-sm font-semibold text-ink-muted">
+            <WrenchScrewdriverIcon class="size-4" aria-hidden="true" />
+            Enviar a gomería
+          </button>
+        </template>
+      </template>
+
+      <div class="mt-5 border-t border-border-subtle pt-4">
+        <h3 class="text-sm font-semibold text-ink">Órdenes de gomería</h3>
+        <p v-if="gomeria.orders.length === 0" class="mt-1 text-sm text-ink-muted">Todavía no tiene órdenes de gomería.</p>
+        <ul v-else class="mt-2 divide-y divide-border-subtle">
+          <li v-for="order in gomeria.orders" :key="order.id" class="flex flex-wrap items-center gap-x-3 gap-y-1 py-2 text-sm">
+            <span class="font-semibold text-ink">{{ order.number }}</span>
+            <StatusBadge :status="order.status" />
+            <span class="text-ink-muted">{{ formatDateTimeDmy(order.openedAt) }}</span>
+            <a :href="order.url" target="_blank" rel="noopener" class="ml-auto inline-flex min-h-9 items-center font-semibold text-primary hover:text-primary-hover">
+              Ver OT
+              <ArrowTopRightOnSquareIcon class="ml-1 size-4" aria-hidden="true" />
+            </a>
+          </li>
+        </ul>
+      </div>
     </section>
 
     <section class="rounded-card bg-surface-raised p-4 sm:p-5 shadow-card" aria-labelledby="tire-detail-performance">
