@@ -3611,6 +3611,7 @@ return new AsignarPlan(
             static::getNeumaticPerformance(false),
             $fleet,
             $fleet,
+            new \App\Infrastructure\WorkOrders\CodeIgniterNeumaticGomeriaOrderHistory($db),
         );
     }
 
@@ -3657,9 +3658,62 @@ return new AsignarPlan(
 
         return new \App\Application\Neumaticos\RemoveNeumatic(
             new \App\Infrastructure\Neumaticos\CodeIgniterNeumaticRepository($db),
-            new \App\Infrastructure\Neumaticos\MeasurementNeumaticReadingRecorder(static::registerReading(false)),
+            new \App\Application\Neumaticos\NeumaticDetachment(
+                new \App\Infrastructure\Neumaticos\MeasurementNeumaticReadingRecorder(static::registerReading(false)),
+            ),
             new \App\Infrastructure\Neumaticos\CodeIgniterNeumaticsUnitOfWork($db),
             new \App\Infrastructure\Neumaticos\SystemNeumaticClock(),
         );
+    }
+
+    /**
+     * Envío a gomería: extracción, cambio de estado y apertura de la OT en la
+     * misma conexión y transacción.
+     */
+    public static function sendNeumaticToGomeria(bool $getShared = true): \App\Application\Neumaticos\SendNeumaticToGomeria
+    {
+        if ($getShared) {
+            return static::getSharedInstance('sendNeumaticToGomeria');
+        }
+
+        $db = db_connect();
+
+        return new \App\Application\Neumaticos\SendNeumaticToGomeria(
+            new \App\Infrastructure\Neumaticos\CodeIgniterNeumaticRepository($db),
+            new \App\Application\Neumaticos\NeumaticDetachment(
+                new \App\Infrastructure\Neumaticos\MeasurementNeumaticReadingRecorder(static::registerReading(false)),
+            ),
+            new \App\Infrastructure\Neumaticos\CodeIgniterNeumaticsUnitOfWork($db),
+            new \App\Infrastructure\Neumaticos\SystemNeumaticClock(),
+            static::gomeriaOrderLauncher(false),
+        );
+    }
+
+    public static function openGomeriaWorkOrder(bool $getShared = true): \App\Application\WorkOrders\OpenGomeriaWorkOrder
+    {
+        if ($getShared) {
+            return static::getSharedInstance('openGomeriaWorkOrder');
+        }
+
+        $db = db_connect();
+
+        return new \App\Application\WorkOrders\OpenGomeriaWorkOrder(
+            new \App\Infrastructure\WorkOrders\CodeIgniterWorkOrderRepository($db),
+            new \App\Infrastructure\WorkOrders\CodeIgniterWorkOrderNumberGenerator($db),
+            new \App\Infrastructure\WorkOrders\CodeIgniterWorkOrderTransaction($db),
+            new \App\Infrastructure\WorkOrders\SystemClock(),
+            new \App\Infrastructure\WorkOrders\CodeIgniterWorkOrderNeumaticLinks($db),
+            new \App\Infrastructure\WorkOrders\CodeIgniterWorkOrderServiceTypes($db),
+            new \App\Infrastructure\WorkOrders\CodeIgniterWorkOrderEquipmentDirectory($db),
+        );
+    }
+
+    public static function gomeriaOrderLauncher(bool $getShared = true): \App\Application\Neumaticos\Port\GomeriaOrderLauncher
+    {
+        if ($getShared) {
+            return static::getSharedInstance('gomeriaOrderLauncher');
+        }
+
+        return new \App\Infrastructure\Neumaticos\CodeIgniterGomeriaOrderLauncher(static::openGomeriaWorkOrder(false));
     }
 }

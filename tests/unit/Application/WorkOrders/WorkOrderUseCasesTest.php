@@ -9,9 +9,14 @@ use App\Application\WorkOrders\ChangeWorkOrderState;
 use App\Application\WorkOrders\ChangeWorkOrderStateCommand;
 use App\Application\WorkOrders\GeneratePreventiveWorkOrder;
 use App\Application\WorkOrders\GeneratePreventiveWorkOrderCommand;
+use App\Application\WorkOrders\OpenGomeriaWorkOrder;
+use App\Application\WorkOrders\OpenGomeriaWorkOrderCommand;
 use App\Application\WorkOrders\Port\Clock;
+use App\Application\WorkOrders\Port\WorkOrderEquipmentDirectory;
+use App\Application\WorkOrders\Port\WorkOrderNeumaticLinks;
 use App\Application\WorkOrders\Port\WorkOrderNumberGenerator;
 use App\Application\WorkOrders\Port\WorkOrderRepository;
+use App\Application\WorkOrders\Port\WorkOrderServiceTypes;
 use App\Application\WorkOrders\Port\WorkOrderTransaction;
 use App\Application\WorkOrders\PreparePreventiveWorkOrderClosure;
 use App\Application\WorkOrders\PreparePreventiveWorkOrderClosureCommand;
@@ -208,9 +213,228 @@ final class WorkOrderUseCasesTest extends TestCase
         self::assertSame(0, $repository->saveCalls, 'El coordinador externo debe persistir al final de su UoW.');
     }
 
-    private function actor(array $permissions): ActorContext
+    public function testOpensIssuedGomeriaOrderAndRecordsItsNeumaticLink(): void
     {
-        return new ActorContext(10, 1, false, true, ['Administrador'], $permissions, []);
+        $repository = new InMemoryWorkOrderRepository();
+        $transaction = new ImmediateWorkOrderTransaction();
+        $links = new InMemoryWorkOrderNeumaticLinks();
+        $handler = new OpenGomeriaWorkOrder(
+            $repository,
+            new FixedWorkOrderNumberGenerator(),
+            $transaction,
+            new FixedClock(),
+            $links,
+            new FixedWorkOrderServiceTypes(8),
+            new FixedWorkOrderEquipmentDirectory(),
+        );
+
+        $result = $handler->execute($this->actor(['neumaticos.operar']), new OpenGomeriaWorkOrderCommand(
+            1,
+            2,
+            3,
+            44,
+            'Pinchadura en ruta',
+            150_000,
+            new DateTimeImmutable('2026-08-08 10:00:00'),
+        ));
+
+        self::assertSame(77, $result['id']);
+        self::assertSame('OT-2026-000001', $result['number']);
+        self::assertSame(WorkOrderStatus::ISSUED, $repository->order?->status());
+        self::assertSame('GOMERIA', $repository->order?->origin());
+        self::assertSame('MEDIA', $repository->order?->priority());
+        self::assertSame(8, $repository->order?->serviceTypeId());
+        self::assertSame(150_000, $repository->order?->inputKilometres());
+        self::assertSame('Pinchadura en ruta', $repository->order?->diagnosis());
+        self::assertSame([['1', '77', '44', 'Pinchadura en ruta', '10']], $links->rows);
+        self::assertSame(1, $transaction->calls);
+    }
+
+    public function testRejectsGomeriaOrderWithoutTheServiceTypeInTheCatalog(): void
+    {
+        $handler = new OpenGomeriaWorkOrder(
+            new InMemoryWorkOrderRepository(),
+            new FixedWorkOrderNumberGenerator(),
+            new ImmediateWorkOrderTransaction(),
+            new FixedClock(),
+            new InMemoryWorkOrderNeumaticLinks(),
+            new FixedWorkOrderServiceTypes(null),
+            new FixedWorkOrderEquipmentDirectory(),
+        );
+
+        $this->expectException(DomainException::class);
+        $this->expectExceptionMessage('Falta el tipo de servicio Gomería en el catálogo.');
+
+        $handler->execute($this->actor(['neumaticos.operar']), new OpenGomeriaWorkOrderCommand(
+            1,
+            2,
+            3,
+            44,
+            'Pinchadura en ruta',
+            150_000,
+            new DateTimeImmutable('2026-08-08 10:00:00'),
+        ));
+    }
+
+    public function testGomeriaOrderRejectsAnActorFromAnotherCompany(): void
+    {
+        $handler = new OpenGomeriaWorkOrder(
+            new InMemoryWorkOrderRepository(),
+            new FixedWorkOrderNumberGenerator(),
+            new ImmediateWorkOrderTransaction(),
+            new FixedClock(),
+            new InMemoryWorkOrderNeumaticLinks(),
+            new FixedWorkOrderServiceTypes(8),
+            new FixedWorkOrderEquipmentDirectory(),
+        );
+
+        $this->expectException(DomainException::class);
+        $this->expectExceptionMessage('El neumático no pertenece a la empresa activa.');
+
+        $handler->execute($this->actor(['neumaticos.operar']), new OpenGomeriaWorkOrderCommand(
+            2,
+            2,
+            3,
+            44,
+            'Pinchadura en ruta',
+            150_000,
+            new DateTimeImmutable('2026-08-08 10:00:00'),
+        ));
+    }
+
+    public function testGomeriaOrderRejectsAnActorWithoutTheRequiredPermission(): void
+    {
+        $handler = new OpenGomeriaWorkOrder(
+            new InMemoryWorkOrderRepository(),
+            new FixedWorkOrderNumberGenerator(),
+            new ImmediateWorkOrderTransaction(),
+            new FixedClock(),
+            new InMemoryWorkOrderNeumaticLinks(),
+            new FixedWorkOrderServiceTypes(8),
+            new FixedWorkOrderEquipmentDirectory(),
+        );
+
+        $this->expectException(DomainException::class);
+        $this->expectExceptionMessage('No tenés permiso para abrir una orden de gomería.');
+
+        $handler->execute($this->actor(['neumaticos.ver']), new OpenGomeriaWorkOrderCommand(
+            1,
+            2,
+            3,
+            44,
+            'Pinchadura en ruta',
+            150_000,
+            new DateTimeImmutable('2026-08-08 10:00:00'),
+        ));
+    }
+
+    public function testGomeriaOrderRejectsABranchOutsideTheActorScope(): void
+    {
+        $handler = new OpenGomeriaWorkOrder(
+            new InMemoryWorkOrderRepository(),
+            new FixedWorkOrderNumberGenerator(),
+            new ImmediateWorkOrderTransaction(),
+            new FixedClock(),
+            new InMemoryWorkOrderNeumaticLinks(),
+            new FixedWorkOrderServiceTypes(8),
+            new FixedWorkOrderEquipmentDirectory(),
+        );
+
+        $this->expectException(DomainException::class);
+        $this->expectExceptionMessage('La sucursal no pertenece al alcance autorizado.');
+
+        $handler->execute($this->actor(['neumaticos.operar'], false, [3]), new OpenGomeriaWorkOrderCommand(
+            1,
+            2,
+            3,
+            44,
+            'Pinchadura en ruta',
+            150_000,
+            new DateTimeImmutable('2026-08-08 10:00:00'),
+        ));
+    }
+
+    public function testTheGomeriaOrderTakesTheEquipmentBranchNotTheTireBranch(): void
+    {
+        $repository = new InMemoryWorkOrderRepository();
+        $handler = new OpenGomeriaWorkOrder(
+            $repository,
+            new FixedWorkOrderNumberGenerator(),
+            new ImmediateWorkOrderTransaction(),
+            new FixedClock(),
+            new InMemoryWorkOrderNeumaticLinks(),
+            new FixedWorkOrderServiceTypes(8),
+            new FixedWorkOrderEquipmentDirectory(branchId: 2),
+        );
+
+        $handler->execute($this->actor(['neumaticos.operar']), new OpenGomeriaWorkOrderCommand(
+            1,
+            1,
+            3,
+            44,
+            'Pinchadura en ruta',
+            150_000,
+            new DateTimeImmutable('2026-08-08 10:00:00'),
+        ));
+
+        self::assertSame(2, $repository->order?->branchId(), 'La OT sigue al equipo, no al neumático.');
+    }
+
+    public function testTheGomeriaOrderRejectsAnEquipmentOfAnotherCompany(): void
+    {
+        $handler = new OpenGomeriaWorkOrder(
+            new InMemoryWorkOrderRepository(),
+            new FixedWorkOrderNumberGenerator(),
+            new ImmediateWorkOrderTransaction(),
+            new FixedClock(),
+            new InMemoryWorkOrderNeumaticLinks(),
+            new FixedWorkOrderServiceTypes(8),
+            new FixedWorkOrderEquipmentDirectory(companyId: 2),
+        );
+
+        $this->expectException(DomainException::class);
+        $this->expectExceptionMessage('El equipo no pertenece a la empresa activa.');
+
+        $handler->execute($this->actor(['neumaticos.operar']), new OpenGomeriaWorkOrderCommand(
+            1,
+            2,
+            3,
+            44,
+            'Pinchadura en ruta',
+            150_000,
+            new DateTimeImmutable('2026-08-08 10:00:00'),
+        ));
+    }
+
+    public function testTheGomeriaOrderRejectsAnUnknownEquipment(): void
+    {
+        $handler = new OpenGomeriaWorkOrder(
+            new InMemoryWorkOrderRepository(),
+            new FixedWorkOrderNumberGenerator(),
+            new ImmediateWorkOrderTransaction(),
+            new FixedClock(),
+            new InMemoryWorkOrderNeumaticLinks(),
+            new FixedWorkOrderServiceTypes(8),
+            new FixedWorkOrderEquipmentDirectory(companyId: 0),
+        );
+
+        $this->expectException(DomainException::class);
+        $this->expectExceptionMessage('El equipo no existe o no está autorizado.');
+
+        $handler->execute($this->actor(['neumaticos.operar']), new OpenGomeriaWorkOrderCommand(
+            1,
+            2,
+            3,
+            44,
+            'Pinchadura en ruta',
+            150_000,
+            new DateTimeImmutable('2026-08-08 10:00:00'),
+        ));
+    }
+
+    private function actor(array $permissions, bool $allBranches = true, array $branchIds = []): ActorContext
+    {
+        return new ActorContext(10, 1, false, $allBranches, ['Administrador'], $permissions, $branchIds);
     }
 
     private function persistedOrder(WorkOrderStatus $status): WorkOrder
@@ -292,5 +516,46 @@ final class FixedWorkOrderNumberGenerator implements WorkOrderNumberGenerator
     public function next(int $companyId, int $year): WorkOrderNumber
     {
         return WorkOrderNumber::fromSequence($year, 1);
+    }
+}
+
+final class FixedWorkOrderServiceTypes implements WorkOrderServiceTypes
+{
+    public function __construct(private readonly ?int $id)
+    {
+    }
+
+    public function activeIdByCode(int $companyId, string $code): ?int
+    {
+        return $code === 'GOMERIA' ? $this->id : null;
+    }
+}
+
+final class FixedWorkOrderEquipmentDirectory implements WorkOrderEquipmentDirectory
+{
+    public function __construct(
+        private readonly int $companyId = 1,
+        private readonly int $branchId = 2,
+    ) {
+    }
+
+    public function find(int $equipmentId): ?array
+    {
+        if ($this->companyId === 0) {
+            return null;
+        }
+
+        return ['companyId' => $this->companyId, 'branchId' => $this->branchId];
+    }
+}
+
+final class InMemoryWorkOrderNeumaticLinks implements WorkOrderNeumaticLinks
+{
+    /** @var list<array{0:string,1:string,2:string,3:string,4:string}> */
+    public array $rows = [];
+
+    public function record(int $companyId, int $workOrderId, int $neumaticId, string $reason, int $actorUserId): void
+    {
+        $this->rows[] = [(string) $companyId, (string) $workOrderId, (string) $neumaticId, $reason, (string) $actorUserId];
     }
 }

@@ -15,6 +15,8 @@ const props = defineProps({
   emptyLabel: { type: String, default: 'Sin resultados' },
   searchUrl: { type: String, default: '' },
   allowCreate: { type: Boolean, default: false },
+  createLabel: { type: String, default: 'Dar de alta «:term»' },
+  id: { type: String, default: '' },
 })
 const emit = defineEmits(['update:modelValue', 'create'])
 
@@ -49,6 +51,18 @@ const filtered = computed(() => {
     .slice(0, 50)
 })
 const inputValue = computed(() => open.value ? query.value : displayText.value)
+
+// "Crear" solo se ofrece si el texto no coincide con una opción existente,
+// comparando sin distinguir mayúsculas ni espacios extremos. Así no se intenta
+// crear un duplicado ni se tapa la opción real.
+const normalized = (value) => String(value ?? '').trim().toLowerCase()
+const createTerm = computed(() => query.value.trim())
+const showCreate = computed(() => props.allowCreate
+  && !searching.value
+  && createTerm.value.length >= 2
+  && !filtered.value.some((option) => normalized(option.label) === normalized(createTerm.value)))
+const itemCount = computed(() => filtered.value.length + (showCreate.value ? 1 : 0))
+const createText = computed(() => props.createLabel.replace(':term', createTerm.value))
 
 const openList = () => {
   if (props.disabled) return
@@ -97,7 +111,7 @@ const onFocus = () => {
 const onInput = (event) => {
   open.value = true
   query.value = event.target.value
-  highlighted.value = filtered.value.length > 0 ? 0 : -1
+  highlighted.value = itemCount.value > 0 ? 0 : -1
   if (props.searchUrl) searchRemote(query.value)
 }
 const select = (option) => {
@@ -143,7 +157,7 @@ const onKeydown = (event) => {
   if (event.key === 'ArrowDown') {
     event.preventDefault()
     if (!open.value) openList()
-    else highlighted.value = Math.min(filtered.value.length - 1, highlighted.value + 1)
+    else highlighted.value = Math.min(itemCount.value - 1, highlighted.value + 1)
   } else if (event.key === 'ArrowUp') {
     event.preventDefault()
     highlighted.value = Math.max(0, highlighted.value - 1)
@@ -151,6 +165,7 @@ const onKeydown = (event) => {
     event.preventDefault()
     const option = filtered.value[highlighted.value]
     if (option) select(option)
+    else if (showCreate.value) createFromQuery()
   } else if (event.key === 'Escape') {
     event.preventDefault()
     closeList()
@@ -183,6 +198,7 @@ onBeforeUnmount(() => document.removeEventListener('mousedown', onClickOutside))
       -->
       <input
         ref="input"
+        :id="id || undefined"
         type="text"
         :value="inputValue"
         :placeholder="multiple && hasSelection ? '' : placeholder"
@@ -257,14 +273,18 @@ onBeforeUnmount(() => document.removeEventListener('mousedown', onClickOutside))
           <CheckIcon v-if="selectedValues.some((value) => same(value, option.value))" class="size-4 shrink-0 text-primary" aria-hidden="true" />
         </button>
       </li>
-      <li v-if="allowCreate && !searching && query.trim().length >= 2" class="border-t border-border-subtle">
+      <li v-if="showCreate" class="border-t border-border-subtle">
         <button
           type="button"
-          class="flex w-full items-center gap-2 px-3 py-2.5 text-left text-sm font-semibold text-primary hover:bg-primary-subtle"
+          class="flex w-full items-center gap-2 px-3 py-2.5 text-left text-sm font-semibold hover:bg-primary-subtle"
+          :class="highlighted === filtered.length ? 'bg-primary-subtle text-primary' : 'text-primary'"
+          role="option"
+          :aria-selected="highlighted === filtered.length"
           @mousedown.prevent="createFromQuery"
+          @mouseenter="highlighted = filtered.length"
         >
           <PlusIcon class="size-4 shrink-0" aria-hidden="true" />
-          <span class="min-w-0 truncate">Dar de alta «{{ query.trim() }}»</span>
+          <span class="min-w-0 truncate">{{ createText }}</span>
         </button>
       </li>
     </ul>

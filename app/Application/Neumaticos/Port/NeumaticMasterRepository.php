@@ -20,10 +20,14 @@ interface NeumaticMasterRepository
     public function list(string $catalog, int $companyId, ?array $branchIds): array;
 
     /**
-     * El nombre ya existe en la empresa, sin distinguir mayúsculas. Los modelos
-     * se comparan dentro de su marca.
+     * Si el nombre ya existe en la empresa, sin distinguir mayúsculas. Los
+     * modelos se comparan dentro de su marca.
+     *
+     * Devuelve `null` si el nombre está libre, `true` si el registro existente
+     * está activo y `false` si está inactivo: un nombre tomado por un registro
+     * inactivo no se reactiva solo, se informa para que lo activen.
      */
-    public function nameTaken(string $catalog, int $companyId, string $name, ?int $brandId, ?int $excludeId): bool;
+    public function nameConflict(string $catalog, int $companyId, string $name, ?int $brandId, ?int $excludeId): ?bool;
 
     /** @param array<string, mixed> $values */
     public function create(string $catalog, int $companyId, array $values): int;

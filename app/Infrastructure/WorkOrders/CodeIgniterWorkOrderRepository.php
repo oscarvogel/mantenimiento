@@ -97,6 +97,7 @@ final readonly class CodeIgniterWorkOrderRepository implements WorkOrderReposito
             $row['motivo_espera'] === null ? null : (string) $row['motivo_espera'],
             $row['motivo_cancelacion'] === null ? null : (string) $row['motivo_cancelacion'],
             $tasks,
+            $row['diagnostico'] === null ? null : (string) $row['diagnostico'],
         );
     }
 
@@ -171,6 +172,7 @@ final readonly class CodeIgniterWorkOrderRepository implements WorkOrderReposito
             'estado' => $workOrder->status()->value,
             'motivo_espera' => $workOrder->waitingReason(),
             'motivo_cancelacion' => $workOrder->cancellationReason(),
+            'diagnostico' => $workOrder->diagnosis(),
         ];
     }
 

@@ -38,6 +38,7 @@ final class WorkOrder
         private ?string $waitingReason,
         private ?string $cancellationReason,
         private array $tasks,
+        private readonly ?string $diagnosis = null,
     ) {
     }
 
@@ -108,6 +109,68 @@ final class WorkOrder
     }
 
     /**
+     * Abre la orden de trabajo que nace al enviar un neumático a gomería.
+     *
+     * La gomería se apoya en el agregado WorkOrder: no tiene ciclo de vida
+     * propio. El motivo del envío es el diagnóstico de la orden, el kilometraje
+     * del equipo es el de ingreso y no lleva plan, aviso ni tareas: el taller
+     * decide el trabajo al ejecutarla.
+     */
+    public static function createGomeria(
+        WorkOrderNumber $number,
+        int $companyId,
+        int $branchId,
+        int $equipmentId,
+        int $serviceTypeId,
+        ?int $responsibleUserId,
+        DateTimeImmutable $openedAt,
+        int $inputKilometres,
+        string $diagnosis,
+        int $actorUserId,
+    ): self {
+        foreach ([$companyId, $branchId, $equipmentId, $serviceTypeId, $actorUserId] as $id) {
+            if ($id <= 0) {
+                throw new DomainException('Las referencias de la OT de gomería deben ser válidas.');
+            }
+        }
+        if ($responsibleUserId !== null && $responsibleUserId <= 0) {
+            throw new DomainException('El responsable de la OT no es válido.');
+        }
+
+        self::assertUsageValue($inputKilometres, null, 'ingreso');
+        $diagnosis = self::requiredReason($diagnosis);
+
+        $order = new self(
+            null,
+            $number,
+            $companyId,
+            $branchId,
+            $equipmentId,
+            'GOMERIA',
+            null,
+            null,
+            $serviceTypeId,
+            'MEDIA',
+            $responsibleUserId,
+            $openedAt,
+            null,
+            null,
+            $inputKilometres,
+            null,
+            null,
+            null,
+            WorkOrderStatus::DRAFT,
+            null,
+            null,
+            [],
+            $diagnosis,
+        );
+        $order->stateChanges[] = new WorkOrderStateChange(null, WorkOrderStatus::DRAFT, $openedAt, $actorUserId, 'OT de gomería creada');
+
+        return $order;
+    }
+
+    /**
      * @param list<WorkOrderTask> $tasks
      */
     public static function reconstitute(
@@ -133,6 +196,7 @@ final class WorkOrder
         ?string $waitingReason,
         ?string $cancellationReason,
         array $tasks,
+        ?string $diagnosis = null,
     ): self {
         return new self(
             $id,
@@ -157,6 +221,7 @@ final class WorkOrder
             $waitingReason,
             $cancellationReason,
             $tasks,
+            $diagnosis,
         );
     }
 
@@ -332,6 +397,7 @@ final class WorkOrder
     public function status(): WorkOrderStatus { return $this->status; }
     public function waitingReason(): ?string { return $this->waitingReason; }
     public function cancellationReason(): ?string { return $this->cancellationReason; }
+    public function diagnosis(): ?string { return $this->diagnosis; }
 
     /** @return list<WorkOrderTask> */
     public function tasks(): array { return $this->tasks; }

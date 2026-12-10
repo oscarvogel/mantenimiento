@@ -48,7 +48,8 @@ seguir.
 | — (nuevo) | `NeumaticRegistryReadModel` | `app/Application/Neumaticos/Port/NeumaticRegistryReadModel.php` | Organización e Identidad (lectura) | **Implementado.** El padrón y la ficha leen el nombre de la sucursal (`sucursales`) y el del usuario de la bitácora (`usuarios`) para mostrarlos. Solo lectura, siempre con la empresa del actor. |
 | — (nuevo) | `NeumaticDepositReadModel` | `app/Application/Neumaticos/Port/NeumaticDepositReadModel.php` | Organización e Identidad (lectura) | **Implementado.** La pantalla del depósito lee el nombre de la sucursal del depósito y el del usuario de cada movimiento. Solo lectura, con la empresa y las sucursales del actor. |
 | `CostoOperativoPorEquipoQuery` | `OperationalCostByEquipmentQuery` | `app/Application/Trips/Port/OperationalCostByEquipmentQuery.php` | Viajes | **Contrato escrito. Falta adaptador.** |
-| `AbrirOrdenGomeriaCommand` | `GomeriaOrderLauncher` + `LaunchGomeriaOrderCommand` | `app/Application/Neumaticos/Port/GomeriaOrderLauncher.php` | WorkOrders | **Contrato escrito. Falta adaptador.** |
+| `AbrirOrdenGomeriaCommand` | `GomeriaOrderLauncher` + `LaunchGomeriaOrderCommand` | `app/Application/Neumaticos/Port/GomeriaOrderLauncher.php` | WorkOrders | **Implementado.** `CodeIgniterGomeriaOrderLauncher` traduce al caso de uso `OpenGomeriaWorkOrder`; la OT se crea con origen `GOMERIA` y el vínculo en `orden_neumaticos`. |
+| Consulta de OTs de gomería de un neumático | `GomeriaOrderHistory` | `app/Application/Neumaticos/Port/GomeriaOrderHistory.php` | WorkOrders (lectura) | **Implementado** por `CodeIgniterNeumaticGomeriaOrderHistory`. La ficha lee número, fecha y estado de las OT vinculadas, siempre con la empresa del actor. No escribe. |
 | Publicación de eventos de preventivo | `PreventiveNeumaticEventPublisher` | `app/Application/Neumaticos/Port/PreventiveNeumaticEventPublisher.php` | PreventiveMaintenance | **Contrato escrito. Falta adaptador.** |
 | `ArcaGateway` (especificación §5.14) | `ArcaGateway` | `app/Application/Facturacion/Port/ArcaGateway.php` | ARCA | **Contrato escrito. Falta adaptador.** |
 | `NotificarEvento` | `NotifiableEventPublisher` | `app/Application/Notifications/Port/NotifiableEventPublisher.php` | Notifications | **Ya existía. Implementado.** |
@@ -153,13 +154,22 @@ trabajo. Se informa por separado. `costPerKilometer` es `null` sin kilómetros v
 ### 4.5 `GomeriaOrderLauncher` — responde WorkOrders
 
 ```php
-public function launch(LaunchGomeriaOrderCommand $command): int;
-// devuelve el id de la orden creada
+public function launch(ActorContext $actor, LaunchGomeriaOrderCommand $command): GomeriaOrderResult;
+// GomeriaOrderResult: id y número de la orden creada
 ```
 
 `LaunchGomeriaOrderCommand` lleva empresa, sucursal, equipo, neumático, motivo, kilometraje,
-fecha y el empleado que reporta. El adaptador debe abrir una orden normal con origen
-`GOMERIA` y tipo de servicio de gomería, no un circuito paralelo.
+fecha y el empleado que reporta. El actor viaja aparte para que el comando siga siendo un DTO.
+El adaptador (`CodeIgniterGomeriaOrderLauncher`) abre una orden normal con origen `GOMERIA` y
+tipo de servicio de gomería, no un circuito paralelo, y registra el vínculo en
+`orden_neumaticos` dentro de la misma transacción. La sucursal de la OT la resuelve WorkOrders
+desde `equipos.sucursal_id` y valida que el equipo pertenezca a la empresa y al alcance del actor;
+la sucursal del comando no decide, para que el historial siga al equipo aunque el neumático se
+haya movido a un depósito de otra sucursal.
+
+La lectura complementaria es `GomeriaOrderHistory`: la ficha del neumático pide a WorkOrders las
+OT de gomería vinculadas (número, fecha y estado) en lugar de consultar `ordenes_trabajo` desde
+Neumáticos.
 
 ### 4.6 `PreventiveNeumaticEventPublisher` — responde PreventiveMaintenance
 
@@ -498,7 +508,7 @@ Reglas del contrato:
 |---|---|---|
 | `NeumaticReadingRecorder` → `RegisterReadingHandler` | Measurement | **Implementado** el 25/11/2026. D7 no lo bloquea: se coloca sobre los equipos que ya existen. |
 | `OperationalCostByEquipmentQuery` → read model de viajes | Viajes | D5 (una o cuatro empresas) |
-| `GomeriaOrderLauncher` → caso de uso de órdenes | WorkOrders | Fase 3 |
+| `GomeriaOrderLauncher` → caso de uso de órdenes | WorkOrders | **Implementado** el 9/12/2026 con `OpenGomeriaWorkOrder`. |
 | `PreventiveNeumaticEventPublisher` → plan preventivo | PreventiveMaintenance | Fase 3 |
 | `ArcaGateway` → WSAA/WSFEv1 | Facturación | **D1 (certificado ARCA)** |
 

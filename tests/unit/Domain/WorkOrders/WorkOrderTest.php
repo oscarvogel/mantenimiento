@@ -74,6 +74,75 @@ final class WorkOrderTest extends TestCase
         $order->resume($this->date('09:00'), 10);
     }
 
+    public function testCreatedGomeriaOrderStartsAsDraftWithItsDiagnosis(): void
+    {
+        $order = WorkOrder::createGomeria(
+            WorkOrderNumber::fromSequence(2026, 12),
+            1,
+            2,
+            3,
+            8,
+            null,
+            $this->date('08:00'),
+            150_000,
+            'Pinchadura en ruta',
+            10,
+        );
+
+        self::assertSame(WorkOrderStatus::DRAFT, $order->status());
+        self::assertSame('GOMERIA', $order->origin());
+        self::assertSame('MEDIA', $order->priority());
+        self::assertSame(8, $order->serviceTypeId());
+        self::assertNull($order->planId());
+        self::assertNull($order->preventiveNoticeId());
+        self::assertSame(150_000, $order->inputKilometres());
+        self::assertSame('Pinchadura en ruta', $order->diagnosis());
+        self::assertSame([], $order->tasks());
+        $changes = $order->releaseStateChanges();
+        self::assertCount(1, $changes);
+        self::assertNull($changes[0]->previous());
+        self::assertSame(WorkOrderStatus::DRAFT, $changes[0]->next());
+        self::assertSame('OT de gomería creada', $changes[0]->comment());
+    }
+
+    public function testGomeriaOrderRequiresAReason(): void
+    {
+        $this->expectException(DomainException::class);
+        $this->expectExceptionMessage('El motivo debe tener entre 5 y 255 caracteres.');
+
+        WorkOrder::createGomeria(
+            WorkOrderNumber::fromSequence(2026, 12),
+            1,
+            2,
+            3,
+            8,
+            null,
+            $this->date('08:00'),
+            150_000,
+            '   ',
+            10,
+        );
+    }
+
+    public function testGomeriaOrderRejectsInvalidReferences(): void
+    {
+        $this->expectException(DomainException::class);
+        $this->expectExceptionMessage('Las referencias de la OT de gomería deben ser válidas.');
+
+        WorkOrder::createGomeria(
+            WorkOrderNumber::fromSequence(2026, 12),
+            1,
+            2,
+            0,
+            8,
+            null,
+            $this->date('08:00'),
+            150_000,
+            'Pinchadura en ruta',
+            10,
+        );
+    }
+
     private function draftOrder(): WorkOrder
     {
         $task = WorkOrderTask::reconstitute(

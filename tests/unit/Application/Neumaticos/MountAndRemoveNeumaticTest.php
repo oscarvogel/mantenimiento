@@ -8,6 +8,7 @@ use App\Application\Assets\Port\EquipmentFleetCatalog;
 use App\Application\Identity\ActorContext;
 use App\Application\Neumaticos\MountNeumatic;
 use App\Application\Neumaticos\MountNeumaticCommand;
+use App\Application\Neumaticos\NeumaticDetachment;
 use App\Application\Neumaticos\Port\NeumaticReadingRecorder;
 use App\Application\Neumaticos\RegisterDepositMovement;
 use App\Application\Neumaticos\RegisterDepositMovementCommand;
@@ -182,7 +183,7 @@ final class MountAndRemoveNeumaticTest extends TestCase
 
     private function remove(): RemoveNeumatic
     {
-        return new RemoveNeumatic($this->store, $this->recorder(), $this->store, $this->store);
+        return new RemoveNeumatic($this->store, new NeumaticDetachment($this->recorder()), $this->store, $this->store);
     }
 
     private function catalog(): EquipmentFleetCatalog

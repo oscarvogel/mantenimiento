@@ -138,6 +138,26 @@ final class NeumaticRegistryTest extends TestCase
         self::assertCount(11, $options['statuses']);
     }
 
+    public function testSizesSuggestTheDistinctSizesOfTheCompanyWithinTheActorScope(): void
+    {
+        $this->register(1, 'TSA 1', size: ' 295/80 R22.5 ');
+        $this->register(1, 'TSA 2', size: '295/80 r22.5');
+        $this->register(2, 'TSA 3', size: '275/80');
+        $this->register(2, 'TSA 4', size: '   ');
+        $this->database->table('neumaticos')->insert([
+            'empresa_id' => 8, 'sucursal_id' => 9, 'numero' => 'AJENO', 'estado' => 'NUEVA', 'medida' => '315/80 R22.5',
+        ]);
+
+        $page = $this->registry()->execute($this->operator(), NeumaticRegistryFilters::fromQuery([]));
+        self::assertSame(['275/80', '295/80 R22.5'], $page['options']['sizes'], 'sin vacíos, sin duplicados por mayúsculas y sin medidas de otra empresa');
+
+        $scoped = new ActorContext(13, 7, false, false, [], ['neumaticos.ver'], [1]);
+        self::assertSame(['295/80 R22.5'], $this->registry()->execute($scoped, NeumaticRegistryFilters::fromQuery([]))['options']['sizes']);
+
+        $detail = $this->detail()->execute($this->operator(), $this->register(1, 'TSA 5'));
+        self::assertSame(['275/80', '295/80 R22.5'], $detail['options']['sizes']);
+    }
+
     public function testTheDetailShowsDataLogAndTheTransitionsTheDomainAllows(): void
     {
         $id = $this->register(1, 'TSA 1', 3, 5, 2, '295/80');
@@ -266,10 +286,16 @@ final class NeumaticRegistryTest extends TestCase
         self::assertTrue($detail['mounting']['canRemove']);
         self::assertFalse($detail['mounting']['canMount']);
         self::assertSame('AB123CD · M40', $detail['performance']['mountings'][0]['equipment_label']);
+        self::assertTrue($detail['gomeria']['canSend']);
+        self::assertTrue($detail['gomeria']['requiresKilometers']);
+        self::assertSame('AB123CD · M40', $detail['gomeria']['equipmentLabel']);
+        self::assertSame([], $detail['gomeria']['orders']);
 
         $freeDetail = $this->detail()->execute($this->operator(), $free);
         self::assertNull($freeDetail['location']);
         self::assertTrue($freeDetail['mounting']['canMount']);
+        self::assertFalse($freeDetail['gomeria']['canSend']);
+        self::assertSame('El neumático nunca estuvo colocado en un equipo: no hay a qué equipo asignar la orden de gomería.', $freeDetail['gomeria']['blockedReason']);
         self::assertSame(['AB123CD · M40'], array_column($freeDetail['mounting']['equipment'], 'label'), 'solo equipos activos');
         self::assertSame(['Izquierdo', 'Derecho'], array_column($freeDetail['mounting']['sides'], 'label'));
         self::assertSame(10, $freeDetail['mounting']['maxAxle']);
@@ -285,6 +311,8 @@ final class NeumaticRegistryTest extends TestCase
         self::assertFalse($detail['mounting']['canMount']);
         self::assertSame('Un neumático en estado "En reparación" no se puede colocar en un equipo.', $detail['mounting']['blockedReason']);
         self::assertSame([], $detail['mounting']['equipment']);
+        self::assertFalse($detail['gomeria']['canSend']);
+        self::assertSame('El neumático ya está en reparación.', $detail['gomeria']['blockedReason']);
     }
 
     private function detail(): GetNeumaticDetail
@@ -296,6 +324,7 @@ final class NeumaticRegistryTest extends TestCase
             new GetNeumaticPerformance(new CodeIgniterNeumaticRepository($this->database)),
             $fleet,
             $fleet,
+            new \App\Infrastructure\WorkOrders\CodeIgniterNeumaticGomeriaOrderHistory($this->database),
         );
     }
 

@@ -1,10 +1,12 @@
 <script setup>
 import { computed, ref } from 'vue'
-import { PencilSquareIcon } from '@heroicons/vue/24/outline'
+import { ArrowTopRightOnSquareIcon, PencilSquareIcon, WrenchScrewdriverIcon } from '@heroicons/vue/24/outline'
 import AutocompleteSelect from './components/AutocompleteSelect.vue'
 import CsrfInput from './components/CsrfInput.vue'
 import FormField from './components/FormField.vue'
 import PageHeading from './components/PageHeading.vue'
+import StatusBadge from './components/StatusBadge.vue'
+import TireCatalogFields from './components/TireCatalogFields.vue'
 import { fieldClass, formatKilometers, primaryButton, secondaryButton } from './helpers.js'
 import { formatDateTimeDmy, nowLocalMinutes, tireStatusTone } from './tireStatus.js'
 
@@ -22,12 +24,15 @@ const options = computed(() => props.data.options ?? { brands: [], models: [], c
 const nextStatuses = computed(() => props.data.nextStatuses ?? [])
 const log = computed(() => props.data.log ?? [])
 const performance = computed(() => props.data.performance ?? { mountings: [] })
+const gomeria = computed(() => props.data.gomeria ?? { canSend: false, blockedReason: null, requiresKilometers: false, equipmentLabel: null, kilometers: null, orders: [] })
 const now = nowLocalMinutes()
 
 const editing = ref(false)
 const form = ref({
   brand: tire.value.brandId ? String(tire.value.brandId) : '',
   model: tire.value.modelId ? String(tire.value.modelId) : '',
+  cover: tire.value.coverTypeId ? String(tire.value.coverTypeId) : '',
+  size: tire.value.size ?? '',
 })
 
 // Si la ficha ya usa una marca o un modelo que hoy está inactivo, se sigue
@@ -39,9 +44,9 @@ const brandOptions = computed(() => {
   }
   return list
 })
-const modelOptions = computed(() => {
-  const list = options.value.models.filter((model) => String(model.brandId) === form.value.brand)
-  if (tire.value.modelId && String(tire.value.brandId) === form.value.brand && !list.some((model) => model.id === tire.value.modelId)) {
+const catalogModels = computed(() => {
+  const list = [...options.value.models]
+  if (tire.value.modelId && !list.some((model) => model.id === tire.value.modelId)) {
     list.unshift({ id: tire.value.modelId, name: `${tire.value.modelName} (inactivo)`, brandId: tire.value.brandId })
   }
   return list
@@ -53,10 +58,6 @@ const coverOptions = computed(() => {
   }
   return list
 })
-
-const onBrandChange = () => {
-  if (!modelOptions.value.some((model) => String(model.id) === form.value.model)) form.value.model = ''
-}
 
 const facts = computed(() => [
   ['Marca', tire.value.brandName],
@@ -195,6 +196,66 @@ const facts = computed(() => [
       </template>
     </section>
 
+    <section id="gomeria" class="rounded-card bg-surface-raised p-4 sm:p-5 shadow-card" aria-labelledby="tire-detail-gomeria">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <h2 id="tire-detail-gomeria" class="text-base font-bold text-ink">Gomería</h2>
+        <span v-if="gomeria.orders.length" class="text-sm text-ink-muted">{{ gomeria.orders.length }} {{ gomeria.orders.length === 1 ? 'orden' : 'órdenes' }} de gomería</span>
+      </div>
+
+      <template v-if="data.canOperate">
+        <template v-if="gomeria.canSend">
+          <p class="mt-2 text-sm text-ink-muted">
+            <template v-if="gomeria.requiresKilometers">Se extrae ahora del equipo y se registra la lectura de km. </template>
+            <template v-else-if="gomeria.equipmentLabel">La orden se asigna a {{ gomeria.equipmentLabel }}, con los {{ formatKilometers(gomeria.kilometers) }} de la extracción. </template>
+            El neumático queda en reparación y se abre una orden de trabajo con origen Gomería.
+          </p>
+
+          <form id="enviar-gomeria" method="post" :action="data.urls.gomeria" class="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)_auto] lg:items-end">
+            <CsrfInput :csrf="data.csrf" />
+            <FormField label="Motivo" for-id="tire-gomeria-reason" hint="Queda en el historial del neumático y en el diagnóstico de la OT.">
+              <input id="tire-gomeria-reason" name="motivo" required maxlength="255" autocomplete="off" placeholder="Ej.: pinchadura, corte lateral" :class="fieldClass" />
+            </FormField>
+            <FormField v-if="gomeria.requiresKilometers" label="Km del equipo" for-id="tire-gomeria-km" hint="Si es menor al de colocación, el rendimiento queda sin datos suficientes.">
+              <input id="tire-gomeria-km" name="km" type="number" inputmode="numeric" min="0" step="1" required :class="fieldClass" />
+            </FormField>
+            <FormField v-else label="Km de la extracción" for-id="tire-gomeria-km" hint="Es el kilometraje con el que salió del último equipo.">
+              <input id="tire-gomeria-km" name="km" type="number" :value="gomeria.kilometers ?? ''" disabled :class="fieldClass" />
+            </FormField>
+            <FormField label="Fecha y hora" for-id="tire-gomeria-date">
+              <input id="tire-gomeria-date" name="fecha" type="datetime-local" required :max="now" :value="now" :class="fieldClass" />
+            </FormField>
+            <div>
+              <button type="submit" :class="primaryButton"><WrenchScrewdriverIcon class="mr-1.5 size-4" aria-hidden="true" />Enviar a gomería</button>
+            </div>
+          </form>
+        </template>
+
+        <template v-else>
+          <p class="mt-2 text-sm text-ink-muted">{{ gomeria.blockedReason || 'No se puede enviar el neumático a gomería.' }}</p>
+          <button type="button" disabled class="mt-4 inline-flex min-h-11 cursor-not-allowed items-center justify-center gap-2 rounded-md bg-surface-muted px-4 text-sm font-semibold text-ink-muted">
+            <WrenchScrewdriverIcon class="size-4" aria-hidden="true" />
+            Enviar a gomería
+          </button>
+        </template>
+      </template>
+
+      <div class="mt-5 border-t border-border-subtle pt-4">
+        <h3 class="text-sm font-semibold text-ink">Órdenes de gomería</h3>
+        <p v-if="gomeria.orders.length === 0" class="mt-1 text-sm text-ink-muted">Todavía no tiene órdenes de gomería.</p>
+        <ul v-else class="mt-2 divide-y divide-border-subtle">
+          <li v-for="order in gomeria.orders" :key="order.id" class="flex flex-wrap items-center gap-x-3 gap-y-1 py-2 text-sm">
+            <span class="font-semibold text-ink">{{ order.number }}</span>
+            <StatusBadge :status="order.status" />
+            <span class="text-ink-muted">{{ formatDateTimeDmy(order.openedAt) }}</span>
+            <a :href="order.url" target="_blank" rel="noopener" class="ml-auto inline-flex min-h-9 items-center font-semibold text-primary hover:text-primary-hover">
+              Ver OT
+              <ArrowTopRightOnSquareIcon class="ml-1 size-4" aria-hidden="true" />
+            </a>
+          </li>
+        </ul>
+      </div>
+    </section>
+
     <section class="rounded-card bg-surface-raised p-4 sm:p-5 shadow-card" aria-labelledby="tire-detail-performance">
       <h2 id="tire-detail-performance" class="text-base font-bold text-ink">Rendimiento</h2>
       <p class="mt-2 text-sm text-ink">
@@ -237,27 +298,20 @@ const facts = computed(() => [
           </header>
           <form method="post" :action="data.urls.update" class="grid gap-4 p-6 sm:grid-cols-2">
             <CsrfInput :csrf="data.csrf" />
-            <FormField label="Marca" for-id="tire-edit-brand">
-              <select id="tire-edit-brand" v-model="form.brand" name="marca_id" :class="fieldClass" @change="onBrandChange">
-                <option value="">Sin marca</option>
-                <option v-for="brand in brandOptions" :key="brand.id" :value="String(brand.id)">{{ brand.name }}</option>
-              </select>
-            </FormField>
-            <FormField label="Modelo" for-id="tire-edit-model">
-              <select id="tire-edit-model" v-model="form.model" name="modelo_id" :disabled="!form.brand" :class="fieldClass">
-                <option value="">Sin modelo</option>
-                <option v-for="model in modelOptions" :key="model.id" :value="String(model.id)">{{ model.name }}</option>
-              </select>
-            </FormField>
-            <FormField label="Tipo de cubierta" for-id="tire-edit-cover">
-              <select id="tire-edit-cover" name="tipo_cubierta_id" :class="fieldClass">
-                <option value="">Sin tipo</option>
-                <option v-for="cover in coverOptions" :key="cover.id" :value="cover.id" :selected="cover.id === tire.coverTypeId">{{ cover.name }}</option>
-              </select>
-            </FormField>
-            <FormField label="Medida" for-id="tire-edit-size">
-              <input id="tire-edit-size" name="medida" maxlength="30" autocomplete="off" :value="tire.size" :class="fieldClass" />
-            </FormField>
+            <TireCatalogFields
+              id-prefix="tire-edit"
+              :brands="brandOptions"
+              :models="catalogModels"
+              :cover-types="coverOptions"
+              :sizes="options.sizes ?? []"
+              :can-create="Boolean(data.canOperate)"
+              :quick-create-url="data.urls.quickCreate ?? ''"
+              :csrf="data.csrf"
+              v-model:brand="form.brand"
+              v-model:model="form.model"
+              v-model:cover="form.cover"
+              v-model:size="form.size"
+            />
             <FormField label="Año de fabricación" for-id="tire-edit-year">
               <input id="tire-edit-year" name="anio_fabricacion" type="number" inputmode="numeric" min="1900" :max="new Date().getFullYear()" :value="tire.year ?? ''" :class="fieldClass" />
             </FormField>
