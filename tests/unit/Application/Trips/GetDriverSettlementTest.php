@@ -467,6 +467,11 @@ final class DriverSettlementReadModelFake implements OperationalTripReadModel
     {
         return [];
     }
+
+    public function driverOptions(int $companyId, ?array $branchIds): array
+    {
+        return [];
+    }
 }
 
 final class CapturingDriverSettlementRenderer implements DriverSettlementPdfRenderer

@@ -62,6 +62,36 @@ const data = () => ({
   }],
 })
 
+const closedTrip = (overrides = {}) => ({
+  id: 21,
+  numero: 21,
+  estado: 'FINALIZADO',
+  estado_label: 'Finalizado',
+  sucursal: 'Argentina',
+  fecha_salida: '2026-10-10 08:00:00',
+  fecha_salida_planificada: '2026-10-10 08:00:00',
+  fecha_regreso_planificada: '2026-10-11 18:00:00',
+  fecha_regreso: '2026-10-11 18:00:00',
+  tractor: 'AA111AA · T01',
+  choferes: ['Juan Pérez'],
+  origen: 'Córdoba',
+  destino: 'Mendoza',
+  paradas: 2,
+  tramos: 1,
+  url: '/mantenimiento/viajes/operativos/21',
+  liquidacion_pagada: true,
+  ...overrides,
+})
+
+const withClosedTrips = (trips, total, extra = {}) => {
+  const payload = data()
+  payload.filters = { ...payload.filters, driverId: 11 }
+  payload.links = { ...payload.links, driverTrips: '/mantenimiento/viajes/operativos?chofer=11&desde=2026-10-01&hasta=2026-10-31' }
+  payload.closedTrips = trips
+  payload.closedTripsTotal = total
+  return { ...payload, ...extra }
+}
+
 describe('tablero de viajes operativos', () => {
   it('muestra los viajes actuales con indicadores y gráficos del período', () => {
     const wrapper = mount(TripOperationsDashboardPage, { props: { data: data() } })
@@ -185,6 +215,72 @@ describe('tablero de viajes operativos', () => {
     expect(visible.some((text) => text.includes('AA111AA · T01'))).toBe(true)
     expect(visible.some((text) => text.includes('BB222BB · T02'))).toBe(false)
     expect(wrapper.find('form[data-dashboard-filters]').attributes('action')).toBe('/mantenimiento/viajes/operativos/dashboard')
+    wrapper.unmount()
+  })
+
+  it('muestra los viajes cerrados del chofer filtrado con el pago de la liquidación', () => {
+    window.history.replaceState({}, '', '/viajes/operativos/dashboard?chofer=11&desde=2026-10-01&hasta=2026-10-31')
+    const payload = withClosedTrips([
+      closedTrip(),
+      closedTrip({ id: 20, numero: 20, url: '/mantenimiento/viajes/operativos/20', liquidacion_pagada: false, fecha_regreso: '2026-10-09 18:00:00' }),
+    ], 13)
+    const wrapper = mount(TripOperationsDashboardPage, { props: { data: payload } })
+
+    const panel = wrapper.get('[data-testid="closed-driver-trips"]')
+    expect(panel.text()).toContain('Viajes cerrados de Juan Pérez')
+    expect(wrapper.findAll('[data-closed-trip]')).toHaveLength(2)
+    expect(panel.text()).toContain('Finalizado')
+    expect(panel.text()).toContain('Liquidación pagada')
+    expect(panel.text()).toContain('Pendiente de pago')
+    expect(panel.text()).toContain('Regreso')
+    expect(panel.text()).toContain('11/10/2026')
+    expect(panel.text()).toContain('Mostrando los 10 más recientes de 13')
+
+    const numberLink = panel.findAll('a').find((link) => link.text() === '#21')
+    const url = new URL(numberLink.attributes('href'), 'http://localhost')
+    expect(url.pathname).toBe('/mantenimiento/viajes/operativos/21')
+    expect(url.searchParams.get('volver')).toBe('/viajes/operativos/dashboard?chofer=11&desde=2026-10-01&hasta=2026-10-31')
+
+    const all = panel.findAll('a').find((link) => link.text() === 'Ver todos los viajes de este chofer')
+    expect(all.attributes('href')).toBe('/mantenimiento/viajes/operativos?chofer=11&desde=2026-10-01&hasta=2026-10-31')
+    expect(wrapper.findAll('[data-testid="settlement-paid-badge"]')).toHaveLength(1)
+    expect(wrapper.findAll('[data-testid="settlement-pending-badge"]')).toHaveLength(1)
+    wrapper.unmount()
+  })
+
+  it('oculta el panel de cerrados cuando no hay un chofer filtrado', () => {
+    const payload = data()
+    payload.closedTrips = [closedTrip()]
+    payload.closedTripsTotal = 1
+    payload.links = { ...payload.links, driverTrips: null }
+    const wrapper = mount(TripOperationsDashboardPage, { props: { data: payload } })
+
+    expect(wrapper.find('[data-testid="closed-driver-trips"]').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('Viajes cerrados de')
+    wrapper.unmount()
+  })
+
+  it('enlaza a todos los viajes del chofer también cuando son diez o menos', () => {
+    const payload = withClosedTrips([closedTrip()], 1, { filters: { ...data().filters, driverId: 99 } })
+    delete payload.links.driverTrips
+    const wrapper = mount(TripOperationsDashboardPage, { props: { data: payload } })
+
+    // El chofer 99 no está en las opciones: el título no inventa un nombre.
+    expect(wrapper.get('[data-testid="closed-driver-trips"]').text()).toContain('Viajes cerrados del chofer')
+    expect(wrapper.text()).not.toContain('Mostrando los 10 más recientes')
+    const all = wrapper.findAll('a').find((link) => link.text() === 'Ver todos los viajes de este chofer')
+    expect(all.attributes('href')).toBe('/mantenimiento/viajes/operativos?chofer=99&desde=2026-10-01&hasta=2026-10-31')
+    wrapper.unmount()
+  })
+
+  it('avisa cuando el chofer filtrado no tiene viajes cerrados en el período', () => {
+    const payload = withClosedTrips([], 0)
+    const wrapper = mount(TripOperationsDashboardPage, { props: { data: payload } })
+
+    const panel = wrapper.get('[data-testid="closed-driver-trips"]')
+    expect(panel.text()).toContain('Este chofer todavía no tiene viajes cerrados')
+    expect(panel.text()).toContain('en el período filtrado')
+    expect(wrapper.findAll('[data-closed-trip]')).toHaveLength(0)
     wrapper.unmount()
   })
 

@@ -395,6 +395,48 @@ final class CodeIgniterOperationalTripReadModelTest extends TestCase
         self::assertSame(0, $porNumero[77]['tramos_cerrados']);
     }
 
+    public function testDriverOptionsListsDriversOfTripsInScopeOrderedBySurname(): void
+    {
+        $this->database->table('empleados')->insertBatch([
+            ['id' => 12, 'empresa_id' => 5, 'nombre' => 'Ana', 'apellido' => 'Gómez', 'deleted_at' => null],
+            ['id' => 13, 'empresa_id' => 5, 'nombre' => 'Zoe', 'apellido' => 'Alvarez', 'deleted_at' => null],
+            ['id' => 14, 'empresa_id' => 5, 'nombre' => 'Pedro', 'apellido' => 'Zamora', 'deleted_at' => null],
+            ['id' => 99, 'empresa_id' => 6, 'nombre' => 'Otro', 'apellido' => 'García', 'deleted_at' => null],
+        ]);
+        $this->database->table('viajes_operativos')->insertBatch([
+            ['id' => 2, 'empresa_id' => 5, 'sucursal_id' => 10, 'numero' => 43, 'estado' => 'FINALIZADO', 'fecha_salida_planificada' => '2026-10-01 08:00:00'],
+            ['id' => 3, 'empresa_id' => 5, 'sucursal_id' => 20, 'numero' => 44, 'estado' => 'FINALIZADO', 'fecha_salida_planificada' => '2026-10-02 08:00:00'],
+            ['id' => 4, 'empresa_id' => 5, 'sucursal_id' => 10, 'numero' => 45, 'estado' => 'FINALIZADO', 'fecha_salida_planificada' => '2026-10-03 08:00:00'],
+            ['id' => 5, 'empresa_id' => 6, 'sucursal_id' => 10, 'numero' => 46, 'estado' => 'FINALIZADO', 'fecha_salida_planificada' => '2026-10-04 08:00:00'],
+        ]);
+        $assignment = static fn (int $id, int $viajeId, int $empresaId, int $sucursalId, int $empleadoId): array => [
+            'id' => $id, 'viaje_id' => $viajeId, 'empresa_id' => $empresaId, 'sucursal_id' => $sucursalId,
+            'rol' => 'CHOFER', 'equipo_id' => null, 'empleado_id' => $empleadoId,
+            'desde' => '2026-10-01 08:00:00', 'hasta' => null, 'motivo' => null, 'porcentaje_liquidacion' => null,
+        ];
+        $this->database->table('viaje_operativo_asignaciones')->insertBatch([
+            $assignment(10, 2, 5, 10, 12),
+            $assignment(11, 3, 5, 20, 13),
+            $assignment(12, 4, 5, 10, 14),
+            $assignment(13, 5, 6, 10, 99),
+        ]);
+
+        $readModel = new CodeIgniterOperationalTripReadModel($this->database);
+
+        // El viaje 1 de la sucursal 10 ya trae a Juan Pérez (11).
+        self::assertSame([
+            ['id' => 12, 'label' => 'Ana Gómez'],
+            ['id' => 11, 'label' => 'Juan Pérez'],
+            ['id' => 14, 'label' => 'Pedro Zamora'],
+        ], $readModel->driverOptions(5, [10]));
+        // Zoe maneja en la sucursal 20: fuera del alcance [10], adentro scope null.
+        self::assertSame([['id' => 13, 'label' => 'Zoe Alvarez']], $readModel->driverOptions(5, [20]));
+        self::assertSame([13, 12, 11, 14], array_column($readModel->driverOptions(5, null), 'id'));
+        self::assertSame([], $readModel->driverOptions(5, []));
+        // El chofer de la empresa 6 nunca aparece para la 5, y viceversa.
+        self::assertSame([['id' => 99, 'label' => 'Otro García']], $readModel->driverOptions(6, null));
+    }
+
     public function testEquipmentOptionsReturnsThePlatesOfTheFleet(): void
     {
         $options = (new CodeIgniterOperationalTripReadModel($this->database))->equipmentOptions(5, [10]);

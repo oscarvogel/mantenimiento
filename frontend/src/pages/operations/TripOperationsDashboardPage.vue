@@ -35,16 +35,39 @@ const statusBreakdown = computed(() => props.data.statusBreakdown ?? [])
 const monthly = computed(() => props.data.monthly ?? [])
 const branches = computed(() => props.data.branches ?? [])
 const currentTrips = computed(() => props.data.currentTrips ?? [])
+const closedTrips = computed(() => props.data.closedTrips ?? [])
+const closedTripsTotal = computed(() => Number(props.data.closedTripsTotal ?? 0))
+const CLOSED_TRIPS_LIMIT = 10
+const showClosedTrips = computed(() => filters.value.driverId !== null && filters.value.driverId !== undefined && filters.value.driverId !== '')
+const filteredDriver = computed(() => (options.value.drivers ?? []).find((driver) => String(driver.id) === String(filters.value.driverId ?? '')))
+const closedPanelTitle = computed(() => (filteredDriver.value ? `Viajes cerrados de ${filteredDriver.value.label}` : 'Viajes cerrados del chofer'))
+const hasPeriod = computed(() => Boolean(filters.value.from || filters.value.to))
 const links = computed(() => props.data.links ?? {
   index: '/viajes/operativos/dashboard',
   list: '/viajes/operativos',
   create: '/viajes/operativos/nuevo',
   history: '/viajes',
 })
+// El detalle vuelve al tablero tal como está filtrado ahora, igual que el listado.
+const detailUrl = (trip) => {
+  const base = trip.url ?? `${links.value.list}/${trip.id}`
+  const volver = `${window.location.pathname}${window.location.search}`
+  return `${base}?${new URLSearchParams({ volver })}`
+}
+// El enlace a todos los viajes del chofer lo arma el backend; si un payload
+// anterior no lo trae, se reconstruye desde el listado con los mismos filtros.
+const driverTripsLink = computed(() => {
+  if (!showClosedTrips.value) return null
+  if (links.value.driverTrips) return links.value.driverTrips
+  const query = new URLSearchParams({ chofer: String(filters.value.driverId) })
+  if (filters.value.from) query.set('desde', filters.value.from)
+  if (filters.value.to) query.set('hasta', filters.value.to)
+  return `${links.value.list}?${query}`
+})
 
 const isFiltered = computed(() => ['from', 'to', 'branchId', 'equipmentId', 'customerId', 'driverId']
   .some((key) => filters.value[key] !== null && filters.value[key] !== undefined && filters.value[key] !== ''))
-const hasData = computed(() => Number(summary.value.total) > 0 || Number(summary.value.active_total) > 0)
+const hasData = computed(() => Number(summary.value.total) > 0 || Number(summary.value.active_total) > 0 || closedTripsTotal.value > 0)
 const consumptionAvailable = computed(() => summary.value.liters_per_100 !== null && summary.value.liters_per_100 !== undefined)
 const directResult = computed(() => Number(summary.value.billing_ars || 0) - Number(summary.value.fuel_cost_ars || 0) - Number(summary.value.expenses_ars || 0))
 const chamberFuelHint = computed(() => {
@@ -229,6 +252,65 @@ const bar = (value, max) => {
         <div class="mt-4 border-t border-border-subtle pt-4">
           <a :href="links.list" :class="secondaryButton">Ver todos los viajes operativos</a>
         </div>
+      </PanelCard>
+
+      <PanelCard v-if="showClosedTrips" :title="closedPanelTitle" :count="closedTripsTotal" class="mb-5" data-testid="closed-driver-trips">
+        <EmptyState
+          v-if="closedTripsTotal === 0"
+          compact
+          title="Este chofer todavía no tiene viajes cerrados"
+          :description="hasPeriod ? 'No hay viajes cerrados de este chofer en el período filtrado.' : 'Cuando cierre un viaje, va a aparecer acá con su fecha de regreso y el estado de pago de la liquidación.'"
+        />
+        <template v-else>
+          <div class="overflow-x-auto">
+            <table class="ui-table w-full min-w-[64rem] text-left text-sm">
+              <thead class="text-xs font-semibold text-ink-subtle">
+                <tr>
+                  <th class="px-4 py-3">Viaje</th>
+                  <th class="px-4 py-3">Estado</th>
+                  <th class="px-4 py-3">Salida</th>
+                  <th class="px-4 py-3">Regreso</th>
+                  <th class="px-4 py-3">Recorrido</th>
+                  <th class="px-4 py-3">Tractor</th>
+                  <th class="px-4 py-3">Choferes</th>
+                  <th class="px-4 py-3 text-right">Detalle</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-border-subtle">
+                <tr v-for="trip in closedTrips" :key="trip.id" data-closed-trip>
+                  <td class="whitespace-nowrap px-4 py-3">
+                    <a :href="detailUrl(trip)" class="font-semibold text-primary hover:text-primary-hover">#{{ trip.numero }}</a>
+                    <span v-if="trip.sucursal" class="mt-0.5 block text-xs text-ink-muted">{{ trip.sucursal }}</span>
+                  </td>
+                  <td class="px-4 py-3">
+                    <span class="inline-flex rounded-full px-2.5 py-1 text-xs font-semibold" :class="statusBadge[trip.estado] ?? 'bg-surface-muted text-ink-muted'">{{ trip.estado_label }}</span>
+                    <span v-if="trip.liquidacion_pagada" class="mt-1 block" data-testid="settlement-paid-badge">
+                      <span class="inline-flex rounded-full bg-success-subtle px-2.5 py-1 text-xs font-semibold text-success-strong">Liquidación pagada</span>
+                    </span>
+                    <span v-else class="mt-1 block" data-testid="settlement-pending-badge">
+                      <span class="inline-flex rounded-full bg-warning-subtle px-2.5 py-1 text-xs font-semibold text-warning-strong">Pendiente de pago</span>
+                    </span>
+                  </td>
+                  <td class="whitespace-nowrap px-4 py-3 text-ink-muted">{{ fmtDateTime(trip.fecha_salida) }}</td>
+                  <td class="whitespace-nowrap px-4 py-3 text-ink-muted">{{ fmtDateTime(trip.fecha_regreso) }}</td>
+                  <td class="px-4 py-3">
+                    <p class="font-semibold text-ink">{{ tripRouteLabel(trip) }}</p>
+                    <p class="mt-0.5 text-xs text-ink-muted">{{ tripRouteCounts(trip) }}</p>
+                  </td>
+                  <td class="px-4 py-3 text-ink-muted">{{ trip.tractor ?? 'Sin tractor' }}</td>
+                  <td class="px-4 py-3 text-ink-muted">{{ (trip.choferes ?? []).join(' · ') || 'Sin chofer' }}</td>
+                  <td class="px-4 py-3 text-right">
+                    <a :href="detailUrl(trip)" class="font-semibold text-primary hover:text-primary-hover">Ver viaje</a>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="mt-4 flex flex-wrap items-center gap-3 border-t border-border-subtle pt-4">
+            <p v-if="closedTripsTotal > CLOSED_TRIPS_LIMIT" class="text-sm text-ink-muted">Mostrando los {{ CLOSED_TRIPS_LIMIT }} más recientes de {{ fmt(closedTripsTotal) }}</p>
+            <a v-if="driverTripsLink" :href="driverTripsLink" :class="secondaryButton">Ver todos los viajes de este chofer</a>
+          </div>
+        </template>
       </PanelCard>
 
       <div class="mb-5 grid gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)]">

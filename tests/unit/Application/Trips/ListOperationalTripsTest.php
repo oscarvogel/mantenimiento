@@ -101,6 +101,34 @@ final class ListOperationalTripsTest extends TestCase
         );
     }
 
+    public function testExposesTheDriverOptionsScopedToTheActor(): void
+    {
+        $readModel = new ListTripsReadModelFake();
+        $payload = (new ListOperationalTrips($readModel))->execute(
+            new ActorContext(1, 5, false, false, [], ['viajes.ver'], [10, 20]),
+            new OperationalTripFilters(driverId: 11),
+        );
+
+        self::assertSame([5, [10, 20]], $readModel->driverOptionsQuery);
+        self::assertSame(
+            [['id' => 12, 'label' => 'Ana Gómez'], ['id' => 11, 'label' => 'Juan Pérez']],
+            $payload['options']['drivers'],
+        );
+        self::assertSame(11, $payload['filters']['driverId']);
+    }
+
+    public function testDriverOptionsAreEmptyWhenActorHasNoBranches(): void
+    {
+        $readModel = new ListTripsReadModelFake();
+        $payload = (new ListOperationalTrips($readModel))->execute(
+            new ActorContext(1, 5, false, false, [], ['viajes.ver'], []),
+            new OperationalTripFilters(driverId: 11),
+        );
+
+        self::assertSame([], $payload['options']['drivers']);
+        self::assertSame([], $readModel->driverOptionsQuery);
+    }
+
     public function testReturnsEmptyPayloadWhenActorHasNoBranches(): void
     {
         $readModel = new ListTripsReadModelFake();
@@ -131,6 +159,8 @@ final class ListTripsReadModelFake implements OperationalTripReadModel
 
     /** @var list<array{int,int}> */
     public array $pageRequests = [];
+
+    public array $driverOptionsQuery = [];
 
     public function __construct(private readonly int $total = 25)
     {
@@ -163,4 +193,13 @@ final class ListTripsReadModelFake implements OperationalTripReadModel
         return null;
     }
     public function equipmentOptions(int $companyId, ?array $branchIds): array { return []; }
+    public function driverOptions(int $companyId, ?array $branchIds): array
+    {
+        $this->driverOptionsQuery = [$companyId, $branchIds];
+
+        return [
+            ['id' => 12, 'label' => 'Ana Gómez'],
+            ['id' => 11, 'label' => 'Juan Pérez'],
+        ];
+    }
 }

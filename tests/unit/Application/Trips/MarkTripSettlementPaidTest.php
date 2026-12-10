@@ -395,4 +395,9 @@ final class SettlementDetailReadModelFake implements OperationalTripReadModel
     {
         return [];
     }
+
+    public function driverOptions(int $companyId, ?array $branchIds): array
+    {
+        return [];
+    }
 }

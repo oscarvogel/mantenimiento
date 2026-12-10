@@ -20,6 +20,14 @@ interface OperationalTripReadModel
     public function equipmentOptions(int $companyId, ?array $branchIds): array;
 
     /**
+     * Choferes que aparecen en viajes del alcance, ordenados por apellido y nombre.
+     *
+     * @param list<int>|null $branchIds
+     * @return list<array{id:int,label:string}>
+     */
+    public function driverOptions(int $companyId, ?array $branchIds): array;
+
+    /**
      * @param list<int>|null $branchIds
      * @return array{items:list<array<string,mixed>>,total:int}
      */

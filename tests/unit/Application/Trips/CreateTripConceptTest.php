@@ -221,6 +221,11 @@ final class CreateTripConceptTest extends TestCase
                 return [];
             }
 
+            public function driverOptions(int $companyId, ?array $branchIds): array
+            {
+                return [];
+            }
+
             public function list(int $companyId, ?array $branchIds, OperationalTripFilters $filters, int $page, int $perPage): array
             {
                 return ['items' => [], 'total' => 0];

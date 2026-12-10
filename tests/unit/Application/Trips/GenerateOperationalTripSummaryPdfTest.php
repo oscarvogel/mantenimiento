@@ -123,6 +123,7 @@ final class SummaryPdfReadModelFake implements OperationalTripReadModel
         ];
     }
     public function equipmentOptions(int $companyId, ?array $branchIds): array { return []; }
+    public function driverOptions(int $companyId, ?array $branchIds): array { return []; }
 }
 
 final class SummaryPdfRendererFake implements OperationalTripSummaryPdfRenderer

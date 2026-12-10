@@ -53,11 +53,12 @@ final class ListOperationalTrips
         $branchIds = $actor->hasAllCompanyBranches() ? null : $actor->branchIds();
         $canOperate = $actor->hasPermission('viajes.operar');
         if ($branchIds === []) {
-            return $this->payload($filters, [], [], [], 0, 1, $perPage, $canOperate);
+            return $this->payload($filters, [], [], [], [], 0, 1, $perPage, $canOperate);
         }
 
         $branches = $this->readModel->branches($companyId, $branchIds);
         $equipment = $this->readModel->equipmentOptions($companyId, $branchIds);
+        $drivers = $this->readModel->driverOptions($companyId, $branchIds);
         $result = $this->readModel->list($companyId, $branchIds, $filters, $page, $perPage);
 
         // Una página posterior a la última (por ejemplo, un enlace guardado
@@ -69,12 +70,13 @@ final class ListOperationalTrips
             $result = $this->readModel->list($companyId, $branchIds, $filters, $page, $perPage);
         }
 
-        return $this->payload($filters, $branches, $equipment, $result['items'], $result['total'], $page, $perPage, $canOperate);
+        return $this->payload($filters, $branches, $equipment, $drivers, $result['items'], $result['total'], $page, $perPage, $canOperate);
     }
 
     /**
      * @param list<array{id:int,code:string,name:string}> $branches
      * @param list<array{value:string,label:string,hint:string}> $equipment
+     * @param list<array{id:int,label:string}> $drivers
      * @param list<array<string,mixed>> $rows
      * @return array<string,mixed>
      */
@@ -82,6 +84,7 @@ final class ListOperationalTrips
         OperationalTripFilters $filters,
         array $branches,
         array $equipment,
+        array $drivers,
         array $rows,
         int $total,
         int $page,
@@ -98,6 +101,7 @@ final class ListOperationalTrips
             'options' => [
                 'branches' => $branches,
                 'equipment' => $equipment,
+                'drivers' => $drivers,
                 'statuses' => array_map(
                     static fn (string $key, string $label): array => ['value' => $key, 'label' => $label],
                     array_keys(self::STATUS_LABELS + self::DERIVED_STATUS_LABELS),

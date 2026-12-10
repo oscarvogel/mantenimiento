@@ -130,15 +130,6 @@ final class CodeIgniterOperationalTripDashboardReadModel implements OperationalT
             ->whereIn('a.viaje_id', $tripIds)
             ->get()->getResultArray();
 
-        $drivers = $this->db->table('viaje_operativo_asignaciones a')
-            ->distinct()
-            ->select('emp.id, emp.nombre, emp.apellido')
-            ->join('empleados emp', 'emp.id = a.empleado_id AND emp.empresa_id = a.empresa_id')
-            ->where('a.empresa_id', $companyId)
-            ->where('a.rol', 'CHOFER')
-            ->whereIn('a.viaje_id', $tripIds)
-            ->get()->getResultArray();
-
         $customers = $this->db->table('viaje_operativo_tramos t')
             ->distinct()
             ->select('c.id, c.nombre')
@@ -157,10 +148,7 @@ final class CodeIgniterOperationalTripDashboardReadModel implements OperationalT
                 'id' => (int) $row['id'],
                 'label' => trim((string) $row['nombre']),
             ], $customers)),
-            'drivers' => $this->sortedOptions(array_map(static fn (array $row): array => [
-                'id' => (int) $row['id'],
-                'label' => trim((string) ($row['nombre'] ?? '') . ' ' . (string) ($row['apellido'] ?? '')),
-            ], $drivers)),
+            'drivers' => OperationalTripDriverOptions::for($this->db, $companyId, $branchIds),
         ];
     }
 
@@ -270,6 +258,35 @@ final class CodeIgniterOperationalTripDashboardReadModel implements OperationalT
         }
 
         return $details;
+    }
+
+    public function paidSettlementTripIds(int $companyId, array $tripIds): array
+    {
+        if ($tripIds === []) {
+            return [];
+        }
+
+        $rows = $this->db->table('viaje_operativo_liquidaciones')
+            ->select('viaje_id')
+            ->where('empresa_id', $companyId)
+            ->where('anulado_at', null)
+            ->whereIn('viaje_id', $tripIds)
+            ->get()->getResultArray();
+
+        $paid = [];
+        foreach ($rows as $row) {
+            $paid[(int) $row['viaje_id']] = true;
+        }
+
+        $ids = [];
+        foreach ($tripIds as $tripId) {
+            $tripId = (int) $tripId;
+            if (isset($paid[$tripId]) && ! in_array($tripId, $ids, true)) {
+                $ids[] = $tripId;
+            }
+        }
+
+        return $ids;
     }
 
     /** @param array<string,mixed> $row */
