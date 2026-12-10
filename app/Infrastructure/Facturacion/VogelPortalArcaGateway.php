@@ -1,0 +1,507 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Infrastructure\Facturacion;
+
+use App\Application\Facturacion\ArcaConfigurationException;
+use App\Application\Facturacion\ArcaUnavailableException;
+use App\Application\Facturacion\AutorizacionResult;
+use App\Application\Facturacion\ComprobanteParaAutorizar;
+use App\Application\Facturacion\FacturacionConnection;
+use App\Application\Facturacion\Port\ArcaGateway;
+use App\Application\Facturacion\Port\FacturacionConnectionStore;
+use CodeIgniter\HTTP\CURLRequest;
+use DateTimeImmutable;
+use Throwable;
+
+/**
+ * Adaptador de `ArcaGateway` sobre la API de facturacion del Portal Vogel
+ * (`automatizaciones_arca`), que a su vez habla con ARCA por WSFEv1.
+ *
+ * Mantenimiento nunca habla con ARCA directamente: el certificado vive en el
+ * portal. Este adaptador solo traduce el contrato del puerto al contrato
+ * HTTP del portal (`POST /api/v1/facturacion/emitir` y
+ * `GET /api/v1/facturacion/por-referencia/{referencia}`) y de vuelta.
+ *
+ * La API key de la empresa viaja unicamente en el header `X-API-Key`: nunca
+ * en el body, nunca en un mensaje de excepcion ni en un resultado.
+ */
+final class VogelPortalArcaGateway implements ArcaGateway
+{
+    public function __construct(
+        private readonly FacturacionConnectionStore $connections,
+        private readonly ?CURLRequest $httpClient = null,
+    ) {
+    }
+
+    public function authorize(ComprobanteParaAutorizar $comprobante): AutorizacionResult
+    {
+        $connection = $this->connectionFor($comprobante->companyId);
+        $url = rtrim($connection->baseUrl, '/') . '/api/v1/facturacion/emitir';
+
+        try {
+            $response = $this->client()->post($url, [
+                'timeout' => max(1, $connection->timeoutSegundos),
+                'http_errors' => false,
+                'headers' => [
+                    'Content-Type' => 'application/json',
+                    'Accept' => 'application/json',
+                    'X-API-Key' => $connection->apiKey,
+                    'Idempotency-Key' => $comprobante->externalReference,
+                ],
+                'json' => $this->payload($comprobante, $connection),
+            ]);
+        } catch (Throwable $exception) {
+            throw new ArcaUnavailableException(
+                'No se pudo contactar el portal de facturacion. Consultá el estado por la referencia externa antes de reintentar.',
+                0,
+                $exception,
+            );
+        }
+
+        $statusCode = $response->getStatusCode();
+        $body = $this->decode((string) $response->getBody());
+
+        if ($statusCode === 200) {
+            return $this->resultFromOkBody($body, $comprobante->externalReference, $connection->apiKey);
+        }
+
+        if ($statusCode === 422) {
+            return $this->rechazado($body, $comprobante->externalReference, $connection->apiKey);
+        }
+
+        if ($statusCode === 409) {
+            return $this->pendiente(
+                $body,
+                $comprobante->externalReference,
+                $connection->apiKey,
+                'El portal ya esta procesando un comprobante con esta referencia. Consultá el estado por la referencia externa.',
+            );
+        }
+
+        if (in_array($statusCode, [400, 401, 403], true)) {
+            throw new ArcaConfigurationException($this->configMessage($statusCode, $body, $connection->apiKey));
+        }
+
+        throw new ArcaUnavailableException($this->unavailableMessage($statusCode));
+    }
+
+    public function statusByReference(int $companyId, string $externalReference): AutorizacionResult
+    {
+        $connection = $this->connectionFor($companyId);
+        $url = rtrim($connection->baseUrl, '/') . '/api/v1/facturacion/por-referencia/' . rawurlencode($externalReference);
+
+        try {
+            $response = $this->client()->get($url, [
+                'timeout' => max(1, $connection->timeoutSegundos),
+                'http_errors' => false,
+                'headers' => [
+                    'Accept' => 'application/json',
+                    'X-API-Key' => $connection->apiKey,
+                ],
+            ]);
+        } catch (Throwable $exception) {
+            throw new ArcaUnavailableException(
+                'No se pudo contactar el portal de facturacion para consultar el estado.',
+                0,
+                $exception,
+            );
+        }
+
+        $statusCode = $response->getStatusCode();
+        $body = $this->decode((string) $response->getBody());
+
+        if ($statusCode === 404) {
+            // La emision pudo no haber llegado: no es un error, es "pendiente
+            // de que exista" y el caller decide si reintenta con la misma
+            // referencia.
+            return new AutorizacionResult(
+                false,
+                null,
+                null,
+                null,
+                'El portal no tiene un comprobante con esa referencia.',
+                AutorizacionResult::ESTADO_PENDIENTE,
+                null,
+                $externalReference,
+                [],
+            );
+        }
+
+        if ($statusCode === 409) {
+            return $this->pendiente(
+                $body,
+                $externalReference,
+                $connection->apiKey,
+                'El portal todavia esta procesando el comprobante de esta referencia.',
+            );
+        }
+
+        if (in_array($statusCode, [400, 401, 403], true)) {
+            throw new ArcaConfigurationException($this->configMessage($statusCode, $body, $connection->apiKey));
+        }
+
+        if ($statusCode !== 200) {
+            throw new ArcaUnavailableException($this->unavailableMessage($statusCode));
+        }
+
+        return $this->resultFromOkBody($body, $externalReference, $connection->apiKey);
+    }
+
+    private function client(): CURLRequest
+    {
+        return $this->httpClient ?? service('curlrequest');
+    }
+
+    private function connectionFor(int $companyId): FacturacionConnection
+    {
+        $connection = $this->connections->forCompany($companyId);
+
+        if ($connection === null) {
+            throw new ArcaConfigurationException(
+                'La empresa no tiene configurada la conexion de facturacion electronica.'
+            );
+        }
+
+        return $connection;
+    }
+
+    /**
+     * Body de emision, segun el contrato del portal. La API key nunca entra
+     * aca: viaja solo en el header `X-API-Key`.
+     *
+     * @return array<string, mixed>
+     */
+    private function payload(ComprobanteParaAutorizar $comprobante, FacturacionConnection $connection): array
+    {
+        // La condicion de IVA del receptor es obligatoria en WSFEv1
+        // (RG 5616): el DTO la exige y aca viaja siempre.
+        $cliente = [
+            'nombre' => $comprobante->clienteNombre,
+            'condicion_iva_receptor_id' => $comprobante->condicionIvaReceptorId,
+        ];
+
+        $payload = [
+            'environment' => $connection->ambiente,
+            'pto_vta' => $comprobante->puntoVenta,
+            'cbte_tipo' => $comprobante->tipoComprobante,
+            'concepto' => $comprobante->concepto,
+            'doc_tipo' => $comprobante->docTipo,
+            'doc_nro' => $comprobante->docNro,
+            'cbte_fch' => $comprobante->fecha->format('Ymd'),
+            'mon_id' => $comprobante->moneda,
+            'mon_cotiz' => $comprobante->cotizacion,
+            'external_reference' => $comprobante->externalReference,
+            'cliente' => $cliente,
+            'importes' => [
+                'imp_total' => $comprobante->impTotal,
+                'imp_tot_conc' => $comprobante->impTotConc,
+                'imp_neto' => $comprobante->impNeto,
+                'imp_op_ex' => $comprobante->impOpEx,
+                'imp_iva' => $comprobante->impIva,
+                'imp_trib' => $comprobante->impTrib,
+            ],
+            'iva' => array_map(
+                static fn (array $alicuota): array => [
+                    'id' => (int) $alicuota['id'],
+                    'base_imp' => (string) $alicuota['baseImponible'],
+                    'importe' => (string) $alicuota['importe'],
+                ],
+                $comprobante->alicuotasIva,
+            ),
+            'tributos' => array_map(
+                static fn (array $tributo): array => [
+                    'id' => (int) $tributo['id'],
+                    'desc' => (string) $tributo['descripcion'],
+                    'base_imp' => (string) $tributo['baseImponible'],
+                    'alic' => (string) $tributo['alicuota'],
+                    'importe' => (string) $tributo['importe'],
+                ],
+                $comprobante->tributos,
+            ),
+            'metadata' => (object) [],
+        ];
+
+        if ($comprobante->comprobantesAsociados !== []) {
+            $payload['CbtesAsoc'] = array_map(
+                static function ($asociado): array {
+                    $item = [
+                        'Tipo' => $asociado->tipo,
+                        'PtoVta' => $asociado->puntoVenta,
+                        'Nro' => $asociado->numero,
+                    ];
+
+                    if ($asociado->cuit !== null && trim($asociado->cuit) !== '') {
+                        $item['Cuit'] = $asociado->cuit;
+                    }
+
+                    if ($asociado->fecha !== null) {
+                        $item['CbteFch'] = $asociado->fecha->format('Ymd');
+                    }
+
+                    return $item;
+                },
+                $comprobante->comprobantesAsociados,
+            );
+        }
+
+        return $payload;
+    }
+
+    /** @return array<string, mixed>|null */
+    private function decode(string $body): ?array
+    {
+        $decoded = json_decode($body, true);
+
+        return is_array($decoded) ? $decoded : null;
+    }
+
+    /**
+     * Mapeo de un HTTP 200 por `body.status`, compartido por `authorize()` y
+     * por `statusByReference()`.
+     *
+     * El portal responde 200 tambien cuando la referencia ya existe con
+     * estado `rechazada` o `error` (`ok: false`): eso no es una caida, es el
+     * resultado definitivo de esa referencia. Por eso el 200 no se lee por
+     * `ok` sino por `status`: `autorizada` exige CAE y numero; `rechazada`,
+     * `error` y `pendiente` son resultados, no excepciones. Un body
+     * ilegible, sin `status` o con un `status` desconocido si es una falla
+     * de transporte (`ArcaUnavailableException`).
+     *
+     * @param array<string, mixed>|null $body
+     */
+    private function resultFromOkBody(?array $body, string $referenciaExterna, string $apiKey): AutorizacionResult
+    {
+        if ($body === null) {
+            throw new ArcaUnavailableException('El portal de facturacion devolvio una respuesta ilegible.');
+        }
+
+        $portalStatus = strtolower(trim((string) ($body['status'] ?? '')));
+
+        return match ($portalStatus) {
+            'autorizada' => isset($body['ok']) && ! $body['ok']
+                ? throw new ArcaUnavailableException('El portal de facturacion respondio sin una autorizacion valida.')
+                : $this->autorizado($body, $referenciaExterna, $apiKey),
+            'rechazada' => $this->rechazado($body, $referenciaExterna, $apiKey),
+            'pendiente' => $this->pendiente($body, $referenciaExterna, $apiKey),
+            'error' => $this->errorResult($body, $referenciaExterna, $apiKey),
+            default => throw new ArcaUnavailableException('El portal de facturacion devolvio un estado desconocido.'),
+        };
+    }
+
+    /**
+     * Respuesta autorizada: exige CAE y numero, porque sin ellos no hay
+     * comprobante. Un 200 sin CAE es ilegible, no autorizado.
+     *
+     * @param array<string, mixed> $body
+     */
+    private function autorizado(array $body, string $referenciaExterna, string $apiKey): AutorizacionResult
+    {
+        $cae = isset($body['cae']) ? trim((string) $body['cae']) : '';
+        $numero = $body['cbte_nro'] ?? null;
+
+        if ($cae === '' || ! is_numeric($numero)) {
+            throw new ArcaUnavailableException('El portal de facturacion respondio sin CAE ni numero de comprobante.');
+        }
+
+        return new AutorizacionResult(
+            true,
+            $cae,
+            $this->caeVencimiento($body['cae_vencimiento'] ?? null),
+            null,
+            null,
+            AutorizacionResult::ESTADO_AUTORIZADO,
+            (int) $numero,
+            isset($body['external_reference']) && trim((string) $body['external_reference']) !== ''
+                ? (string) $body['external_reference']
+                : $referenciaExterna,
+            $this->observaciones($body, $apiKey),
+        );
+    }
+
+    /** @param array<string, mixed>|null $body */
+    private function rechazado(?array $body, string $referenciaExterna, string $apiKey): AutorizacionResult
+    {
+        $body ??= [];
+
+        return new AutorizacionResult(
+            false,
+            null,
+            null,
+            $this->portalCode($body, $apiKey),
+            $this->portalMessage($body, $apiKey) ?? 'ARCA rechazo el comprobante.',
+            AutorizacionResult::ESTADO_RECHAZADO,
+            null,
+            $referenciaExterna,
+            $this->observaciones($body, $apiKey),
+        );
+    }
+
+    /** @param array<string, mixed>|null $body */
+    private function pendiente(?array $body, string $referenciaExterna, string $apiKey, ?string $mensaje = null): AutorizacionResult
+    {
+        $body ??= [];
+
+        return new AutorizacionResult(
+            false,
+            null,
+            null,
+            $this->portalCode($body, $apiKey),
+            $this->portalMessage($body, $apiKey) ?? $mensaje ?? 'El comprobante esta pendiente de procesamiento.',
+            AutorizacionResult::ESTADO_PENDIENTE,
+            null,
+            $referenciaExterna,
+            $this->observaciones($body, $apiKey),
+        );
+    }
+
+    /**
+     * Error del portal sin CAE (`status: "error"`, p. ej. `AFIP_NO_DISPONIBLE`):
+     * es un resultado con certeza de que esa referencia no emitio nada. No
+     * se distingue de una caida en el transporte conservandolo como
+     * excepcion: como resultado, el caller sabe que puede emitir de nuevo
+     * con una referencia nueva porque no hay CAE.
+     *
+     * @param array<string, mixed>|null $body
+     */
+    private function errorResult(?array $body, string $referenciaExterna, string $apiKey): AutorizacionResult
+    {
+        $body ??= [];
+
+        return new AutorizacionResult(
+            false,
+            null,
+            null,
+            $this->portalCode($body, $apiKey),
+            $this->portalMessage($body, $apiKey) ?? 'El portal informo un error al procesar el comprobante de esta referencia.',
+            AutorizacionResult::ESTADO_ERROR,
+            null,
+            $referenciaExterna,
+            $this->observaciones($body, $apiKey),
+        );
+    }
+
+    /** @param array<string, mixed>|null $body */
+    private function configMessage(int $statusCode, ?array $body, string $apiKey): string
+    {
+        if ($statusCode === 401) {
+            return 'La clave de facturacion de la empresa fue rechazada por el portal.';
+        }
+
+        if ($statusCode === 403) {
+            return 'La clave de facturacion de la empresa no tiene permiso para emitir comprobantes en el portal.';
+        }
+
+        $detail = $body !== null ? $this->portalMessage($body, $apiKey) : null;
+
+        return 'El portal rechazo la solicitud por datos invalidos.'
+            . ($detail === null || $detail === '' ? '' : ' Detalle: ' . $detail);
+    }
+
+    private function unavailableMessage(int $statusCode): string
+    {
+        if ($statusCode === 503) {
+            return 'El portal de facturacion no pudo comunicarse con ARCA. Intentá de nuevo en unos minutos.';
+        }
+
+        return 'El portal de facturacion respondio de forma inesperada (HTTP ' . $statusCode . '). Consultá el estado por la referencia externa antes de reintentar.';
+    }
+
+    private function caeVencimiento(mixed $valor): ?DateTimeImmutable
+    {
+        if ($valor === null || trim((string) $valor) === '') {
+            return null;
+        }
+
+        $texto = trim((string) $valor);
+        $fecha = DateTimeImmutable::createFromFormat('!Ymd', $texto);
+
+        if ($fecha === false || $fecha->format('Ymd') !== $texto) {
+            throw new ArcaUnavailableException('El portal de facturacion devolvio una fecha de vencimiento de CAE invalida.');
+        }
+
+        return $fecha;
+    }
+
+    /** @param array<string, mixed> $body */
+    private function portalCode(array $body, string $apiKey): ?string
+    {
+        foreach (['error_code', 'codigo', 'code'] as $key) {
+            if (isset($body[$key]) && trim((string) $body[$key]) !== '') {
+                return $this->sanitize((string) $body[$key], $apiKey);
+            }
+        }
+
+        return null;
+    }
+
+    /** @param array<string, mixed> $body */
+    private function portalMessage(array $body, string $apiKey): ?string
+    {
+        foreach (['error_message', 'mensaje', 'message', 'detail', 'error'] as $key) {
+            if (isset($body[$key]) && is_string($body[$key]) && trim($body[$key]) !== '') {
+                return $this->sanitize($body[$key], $apiKey);
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Observaciones del portal/ARCA como lista de textos: acepta strings
+     * sueltos y objetos con codigo/mensaje.
+     *
+     * @param  array<string, mixed> $body
+     * @return list<string>
+     */
+    private function observaciones(array $body, string $apiKey): array
+    {
+        $observaciones = [];
+
+        foreach (['observaciones', 'observaciones_arca', 'errors', 'errores'] as $key) {
+            if (! isset($body[$key]) || ! is_array($body[$key])) {
+                continue;
+            }
+
+            foreach ($body[$key] as $item) {
+                if (is_string($item) && trim($item) !== '') {
+                    $observaciones[] = $this->sanitize($item, $apiKey);
+                    continue;
+                }
+
+                if (is_array($item)) {
+                    $mensaje = null;
+                    foreach (['mensaje', 'message', 'descripcion', 'detail', 'error'] as $campo) {
+                        if (isset($item[$campo]) && is_string($item[$campo]) && trim($item[$campo]) !== '') {
+                            $mensaje = trim($item[$campo]);
+                            break;
+                        }
+                    }
+
+                    $codigo = isset($item['codigo']) && trim((string) $item['codigo']) !== ''
+                        ? trim((string) $item['codigo'])
+                        : (isset($item['code']) ? trim((string) $item['code']) : '');
+
+                    $texto = trim($codigo . ($codigo !== '' && $mensaje !== null ? ': ' : '') . ($mensaje ?? ''));
+
+                    if ($texto !== '') {
+                        $observaciones[] = $this->sanitize($texto, $apiKey);
+                    }
+                }
+            }
+        }
+
+        return $observaciones;
+    }
+
+    /** La API key nunca sale en mensajes: si el portal la repitiera, se tapa. */
+    private function sanitize(string $texto, string $apiKey): string
+    {
+        if ($apiKey !== '') {
+            $texto = str_replace($apiKey, '***', $texto);
+        }
+
+        return mb_substr(trim($texto), 0, 500);
+    }
+}

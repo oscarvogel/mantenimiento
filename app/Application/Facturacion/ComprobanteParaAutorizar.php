@@ -5,32 +5,141 @@ declare(strict_types=1);
 namespace App\Application\Facturacion;
 
 use DateTimeImmutable;
+use InvalidArgumentException;
 
 /**
- * Comprobante que se presenta ante ARCA para su autorizacion.
+ * Comprobante que se presenta para su autorizacion.
  *
- * Los importes se envian ya calculados: el calculo de netos es del contexto y
- * ARCA no recalcula. Los renglones usan el mismo criterio que en la
- * especificacion: bonificacion, IVA y retenciones aplicadas antes del total.
+ * ARCA es la fuente de verdad de la numeracion: este DTO no lleva numero. El
+ * numero se recibe en la respuesta de la autorizacion (`AutorizacionResult`)
+ * y el comprobante lo guarda al persistirse, donde un indice unico por
+ * empresa, tipo y punto de venta garantiza la unicidad.
+ *
+ * Todos los importes viajan como string decimal con dos decimales
+ * (`"1210.00"`), nunca como `float`: en facturacion el redondeo es parte de la
+ * regla y el punto flotante la rompe en silencio. El constructor valida el
+ * formato y rechaza negativos o valores con mas de dos decimales.
+ *
+ * Los importes llegan ya calculados: el calculo de netos es del contexto y
+ * ARCA no recalcula. Las alicuotas de IVA y los tributos son el desglose que
+ * respalda `impIva` e `impTrib`.
  */
 final readonly class ComprobanteParaAutorizar
 {
     /**
-     * @param array<int,array{descripcion:string,cantidad:float,precioUnitario:float,importe:float,iva:float}> $items
+     * @param list<array{id:int, baseImponible:string, importe:string}> $alicuotasIva
+     * @param list<array{id:int, descripcion:string, baseImponible:string, alicuota:string, importe:string}> $tributos
+     * @param list<ComprobanteAsociado> $comprobantesAsociados
      */
     public function __construct(
         public int $companyId,
-        public string $tipoComprobante,
+        public int $tipoComprobante,
         public int $puntoVenta,
-        public int $numero,
         public DateTimeImmutable $fecha,
-        public string $clienteCuit,
-        public array $items,
-        public float $subtotal,
-        public float $bonificacion,
-        public float $iva,
-        public float $impuestos,
-        public float $total,
+        public string $externalReference,
+        public string $clienteNombre,
+        public int $condicionIvaReceptorId,
+        public string $impTotal,
+        public string $impNeto,
+        public int $concepto = 1,
+        public int $docTipo = 99,
+        public string $docNro = '0',
+        public string $moneda = 'PES',
+        public string $cotizacion = '1.00',
+        public string $impTotConc = '0.00',
+        public string $impOpEx = '0.00',
+        public string $impIva = '0.00',
+        public string $impTrib = '0.00',
+        public array $alicuotasIva = [],
+        public array $tributos = [],
+        public array $comprobantesAsociados = [],
     ) {
+        if ($companyId <= 0) {
+            throw new InvalidArgumentException('La empresa del comprobante debe ser valida.');
+        }
+
+        if ($tipoComprobante <= 0) {
+            throw new InvalidArgumentException('El tipo de comprobante debe ser valido.');
+        }
+
+        if ($puntoVenta < 1 || $puntoVenta > 9999) {
+            throw new InvalidArgumentException('El punto de venta debe estar entre 1 y 9999.');
+        }
+
+        if (trim($externalReference) === '') {
+            throw new InvalidArgumentException('La referencia externa del comprobante es obligatoria.');
+        }
+
+        if (! in_array($concepto, [1, 2, 3], true)) {
+            throw new InvalidArgumentException('El concepto debe ser 1 (productos), 2 (servicios) o 3 (productos y servicios).');
+        }
+
+        if ($docTipo <= 0) {
+            throw new InvalidArgumentException('El tipo de documento del cliente debe ser valido.');
+        }
+
+        if (trim($docNro) === '' || preg_match('/^\d{1,20}$/', $docNro) !== 1) {
+            throw new InvalidArgumentException('El numero de documento del cliente debe tener solo digitos.');
+        }
+
+        if (trim($clienteNombre) === '') {
+            throw new InvalidArgumentException('El nombre del cliente es obligatorio.');
+        }
+
+        if ($condicionIvaReceptorId <= 0) {
+            throw new InvalidArgumentException('La condicion de IVA del receptor es obligatoria y debe ser valida.');
+        }
+
+        if (preg_match('/^[A-Za-z0-9]{1,10}$/', $moneda) !== 1) {
+            throw new InvalidArgumentException('La moneda debe ser un codigo valido (por ejemplo PES o DOL).');
+        }
+
+        self::assertImporte('impTotal', $impTotal);
+        self::assertImporte('impNeto', $impNeto);
+        self::assertImporte('impTotConc', $impTotConc);
+        self::assertImporte('impOpEx', $impOpEx);
+        self::assertImporte('impIva', $impIva);
+        self::assertImporte('impTrib', $impTrib);
+        self::assertCotizacion($cotizacion);
+
+        foreach ($alicuotasIva as $alicuota) {
+            if (! isset($alicuota['id'], $alicuota['baseImponible'], $alicuota['importe'])) {
+                throw new InvalidArgumentException('Cada alicuota de IVA debe traer id, baseImponible e importe.');
+            }
+
+            self::assertImporte('baseImponible de la alicuota de IVA', (string) $alicuota['baseImponible']);
+            self::assertImporte('importe de la alicuota de IVA', (string) $alicuota['importe']);
+        }
+
+        foreach ($tributos as $tributo) {
+            if (! isset($tributo['id'], $tributo['descripcion'], $tributo['baseImponible'], $tributo['alicuota'], $tributo['importe'])) {
+                throw new InvalidArgumentException('Cada tributo debe traer id, descripcion, baseImponible, alicuota e importe.');
+            }
+
+            self::assertImporte('baseImponible del tributo', (string) $tributo['baseImponible']);
+            self::assertImporte('importe del tributo', (string) $tributo['importe']);
+            self::assertCotizacion((string) $tributo['alicuota']);
+        }
+    }
+
+    /**
+     * Importe monetario: string decimal con exactamente dos decimales, sin
+     * signo. `"12.3"`, `"12.345"`, `"abc"` y `"-1.00"` son invalidos.
+     */
+    private static function assertImporte(string $campo, string $valor): void
+    {
+        if (preg_match('/^\d+\.\d{2}$/', $valor) !== 1) {
+            throw new InvalidArgumentException(
+                'El importe ' . $campo . ' debe ser un string decimal con dos decimales y sin signo.'
+            );
+        }
+    }
+
+    /** Cotizacion o alicuota: string decimal positivo, sin exigir dos decimales. */
+    private static function assertCotizacion(string $valor): void
+    {
+        if (preg_match('/^\d+(\.\d{1,6})?$/', $valor) !== 1 || preg_match('/^0+(\.0+)?$/', $valor) === 1) {
+            throw new InvalidArgumentException('La cotizacion debe ser un string decimal positivo.');
+        }
     }
 }

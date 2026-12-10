@@ -66,7 +66,7 @@ La solución debe admitir varias sucursales y aproximadamente cinco o seis usuar
 25. Identificación del equipo mediante código QR como facilidad de acceso, sin requerir una aplicación nativa.
 26. Neumáticos como activo con ciclo de vida propio, ubicación por posición, gomería y depósito.
 27. Viajes por unidad con odómetro, tramos, combustible y gastos, que actualizan la lectura del equipo de forma automática.
-28. Facturación electrónica de ventas con numeración transaccional, autorización ante ARCA e ingresos por unidad.
+28. Facturación electrónica de ventas con autorización ante ARCA —el número lo asigna ARCA y se guarda al autorizar, con unicidad por empresa, tipo y punto de venta— e ingresos por unidad.
 29. Costo operativo por equipo y costo de mantenimiento por equipo, en la misma consulta.
 
 ### 2.2 Fuera de alcance
@@ -796,20 +796,25 @@ Incluye camiones con mantenimiento y sin viajes cerrados.
 | `facturacion_formas_pago` | Formas de pago. | id, descripcion, porcentaje, estado |
 | `facturacion_bonificaciones` | Bonificaciones por cliente. | id, descripcion, porcentaje, sobre_precio_base, activo |
 | `facturacion_retenciones` | Retenciones aplicadas, incluida DGR. | id, descripcion, porcentaje, aplica, activo |
-| `facturacion_numeraciones` | Numeración vigente por empresa, tipo y punto de venta. | id, empresa_id, tipo_comprobante, punto_venta, ultimo_numero, version, actualizado_at |
+| `facturacion_numeraciones` | Numeración vigente por empresa, tipo y punto de venta. **Dejó de ser obligatoria:** la numeración la asigna ARCA al autorizar (ver abajo); la fila se conserva como referencia histórica del diseño anterior. | id, empresa_id, tipo_comprobante, punto_venta, ultimo_numero, version, actualizado_at |
+| `facturacion_conexiones` | Conexión de cada empresa con la API de facturación del Portal Vogel: URL base, ambiente y API key cifrada. Una fila por empresa. | id, empresa_id (único), base_url, ambiente, api_key_cifrada, timeout_segundos, activo, created_at, updated_at |
 | `facturacion_clientes` | Clientes del circuito de facturación. | id, empresa_id, codigo, nombre, cuit, email, condicion, limite_credito, saldo, activo |
 | `comprobantes_venta` | Encabezado del comprobante y su estado. | id, empresa_id, cliente_id, tipo_comprobante, punto_venta, numero, fecha, forma_pago_id, bonificacion_id, subtotal, bonificacion, iva, impuestos, dgr, total, estado, cae, cae_vencimiento, fecha_vencimiento_pago, observaciones, anulado, anulacion_motivo, created_at, updated_at |
 | `comprobantes_venta_detalle` | Renglones del comprobante. | id, comprobante_id, secuencia, descripcion, cantidad, precio_unitario, descuento, importe, equipo_id, origen_descripcion |
 | `comprobantes_venta_estados` | Historial de estados y consultas a ARCA. | id, comprobante_id, estado, fecha, detalle |
 
-**Motivo del diseño:** la numeración se separa del comprobante porque son cosas distintas. El comprobante es un
-hecho contable; la numeración es un recurso que se consume y puede bloquearse. Sin la tabla de numeración no se
-puede garantizar que dos emisiones simultáneas no obtengan el mismo número.
+**Motivo del diseño:** ARCA es la fuente de verdad de la numeración. Mantenimiento no reserva ni envía número:
+lo recibe en la respuesta de la autorización y lo guarda al persistir el comprobante, donde un índice único
+por empresa, tipo y punto de venta garantiza que dos emisiones simultáneas no obtengan el mismo número. Por
+eso `facturacion_numeraciones` dejó de ser obligatoria: ya no hay un recurso de numeración que consumir ni
+bloquear del lado de Mantenimiento.
 
 **La autorización ante ARCA va por puerto.** El dominio y los casos de uso no conocen el protocolo ni el certificado:
-definen un puerto `ArcaGateway` con las operaciones de autorizar, consultar estado y anular, y el adaptador
-correspondiente vive en infraestructura. Esto permite probar el circuito completo de facturación sin llamar a la
-autoridad de aplicación.
+definen un puerto `ArcaGateway` con las operaciones de autorizar y de consultar el estado por referencia
+externa, y el adaptador (`VogelPortalArcaGateway`) vive en infraestructura y habla con la API de facturación
+del Portal Vogel, que a su vez habla con ARCA. Esto permite probar el circuito completo de facturación sin
+llamar a la autoridad de aplicación. No existe una operación de anulación: un comprobante con CAE se revierte
+emitiendo una nota de crédito con el comprobante asociado, que se autoriza con el mismo `authorize()`.
 
 **Importes en `DECIMAL`, nunca en punto flotante.** En el módulo de facturación el redondeo es parte de la regla: los
 importes se guardan con dos decimales y los cálculos intermedios con cuatro, redondeando una sola vez al resultado.
@@ -1063,7 +1068,7 @@ flowchart TD
 22. Un neumático tiene una sola ubicación activa.
 23. La fecha de extracción no puede ser anterior a la de colocación, y el rendimiento solo se informa si ambos kilometrajes son válidos.
 24. La gomería se registra siempre como orden de trabajo, nunca como un registro suelto.
-25. El número de comprobante es único por empresa, tipo y punto de venta, y se asigna dentro de una transacción.
+25. El número de comprobante lo asigna ARCA al autorizar y se guarda al persistir el comprobante, con unicidad por empresa, tipo y punto de venta garantizada por un índice único.
 26. Un comprobante autorizado con CAE no se modifica ni se anula: se emite una nota de crédito.
 27. Un comprobante con CAE vencido no se reimprime sin autorización vigente.
 28. Un viaje `PLANIFICADO` o `EN_CURSO` se puede editar. Al cerrarlo, todos sus tramos deben tener flete de
@@ -1180,7 +1185,7 @@ El programador deberá cubrir, al menos, los siguientes casos:
 35. El rendimiento no se informa si la extracción es anterior a la colocación.
 36. La entrada al depósito no puede dejar existencias negativas.
 37. Una gomería crea una orden de trabajo con origen `GOMERIA` y queda en el historial del equipo.
-38. Dos emisiones concurrentes de comprobante no obtienen el mismo número.
+38. El número asignado por ARCA al autorizar se guarda al persistir el comprobante: dos emisiones concurrentes no obtienen el mismo número (unicidad por empresa, tipo y punto de venta).
 39. Un comprobante con CAE no puede modificarse ni anularse; requiere nota de crédito.
 40. Un comprobante con CAE vencido no se reimprime.
 41. El cálculo de netos con bonificación, IVA y retención redondea una sola vez al resultado.
@@ -1272,7 +1277,7 @@ haberes, liquidación del chofer y margen por viaje y por tramo— está en
 ### Etapa 8 - Facturación electrónica
 
 - Comprobantes, detalle y cálculo de netos.
-- Numeración transaccional.
+- Número asignado por ARCA al autorizar, guardado al persistir el comprobante con unicidad por empresa, tipo y punto de venta.
 - Puerto de autorización ante ARCA e integración con el certificado.
 - Ingresos por unidad y margen por unidad.
 
