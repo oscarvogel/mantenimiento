@@ -14,6 +14,7 @@ import json
 import os
 import pathlib
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -335,22 +336,61 @@ def run_frontend_checks_and_build() -> None:
         raise RuntimeError("Falló el build frontend.")
 
 
-def run_php_tests() -> None:
+def resolve_php() -> str | None:
     candidates = [
         pathlib.Path(r"C:\xampp\php\php.exe"),
         shutil.which("php"),
     ]
-    php = next((str(p) for p in candidates if p and pathlib.Path(p).exists()), None)
-    if not php:
-        raise RuntimeError("No se encontró PHP local para ejecutar PHPUnit.")
+    return next((str(path) for path in candidates if path and pathlib.Path(path).exists()), None)
 
-    cmd = [php]
+
+def phpunit_command(php: str, root: pathlib.PurePath = ROOT) -> list[str]:
+    """Comando de PHPUnit con la configuración versionada, igual que CI.
+
+    Se pasa `-c phpunit.dist.xml` de forma explícita para no depender de un
+    `phpunit.xml` local que puede estar desactualizado o corrupto.
+    """
+    command = [php]
     if "xampp" in php.lower():
-        cmd += ["-d", "extension=gd", "-d", "extension=zip"]
-    cmd += [str(ROOT / "vendor" / "bin" / "phpunit"), "--no-coverage"]
+        command += ["-d", "extension=gd", "-d", "extension=zip"]
+    command += [
+        str(root / "vendor" / "bin" / "phpunit"),
+        "-c",
+        str(root / "phpunit.dist.xml"),
+        "--no-coverage",
+    ]
+    return command
 
-    print("PHPUNIT=RUNNING")
-    result = subprocess.run(cmd, cwd=str(ROOT), text=True)
+
+def wsl_posix_path(root: pathlib.PurePath = ROOT) -> str:
+    """Traduce una ruta de Windows (`C:\\...`) a su equivalente en WSL (`/mnt/c/...`)."""
+    drive = root.drive.rstrip(":").lower()
+    relative = root.as_posix().split(":", 1)[1]
+    return f"/mnt/{drive}{relative}"
+
+
+def wsl_phpunit_command(root: pathlib.PurePath = ROOT) -> list[str]:
+    script = (
+        f"cd {shlex.quote(wsl_posix_path(root))} && "
+        "php vendor/bin/phpunit -c phpunit.dist.xml --no-coverage"
+    )
+    return ["wsl.exe", "bash", "-lc", script]
+
+
+def run_php_tests() -> None:
+    php = resolve_php()
+    if php:
+        command = phpunit_command(php)
+        cwd: str | None = str(ROOT)
+        print("PHPUNIT=RUNNING")
+    elif os.name == "nt" and shutil.which("wsl.exe"):
+        command = wsl_phpunit_command(ROOT)
+        cwd = None
+        print("PHPUNIT=RUNNING_WSL")
+    else:
+        raise RuntimeError("No se encontró PHP local ni WSL para ejecutar PHPUnit.")
+
+    result = subprocess.run(command, cwd=cwd, text=True)
     if result.returncode != 0:
         raise RuntimeError("Falló PHPUnit.")
 

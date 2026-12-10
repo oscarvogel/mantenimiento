@@ -93,6 +93,12 @@ capturas ni archivos fuente de imagen.
 1. Ejecutar tests, construir Vue y preparar un directorio de staging con
    dependencias sin paquetes de desarrollo.
 
+   `scripts/deploy-ferozo.py` corre PHPUnit antes de subir. Si el equipo no
+   tiene PHP en el `PATH` de Windows, usa WSL (`wsl.exe`) con la configuracion
+   versionada: `php vendor/bin/phpunit -c phpunit.dist.xml --no-coverage`. El
+   `-c` es explicito a proposito: un `phpunit.xml` local corrupto no debe
+   invalidar el gate del deploy.
+
 2. Construir el ZIP con rutas POSIX reproducibles:
 
    ```bash

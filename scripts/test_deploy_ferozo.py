@@ -253,5 +253,98 @@ class DeployPreflightTests(unittest.TestCase):
         self.assertIn("sigue accesible", str(caught.exception))
 
 
+class PhpUnitRunnerTests(unittest.TestCase):
+    """Resolución del runner de PHPUnit: PHP de Windows, WSL o error explícito."""
+
+    def test_phpunit_command_uses_committed_configuration(self) -> None:
+        root = pathlib.PureWindowsPath(r"C:\repo")
+        command = deploy.phpunit_command("php", root)
+
+        self.assertEqual(command[0], "php")
+        self.assertIn("-c", command)
+        self.assertEqual(
+            command[command.index("-c") + 1],
+            str(root / "phpunit.dist.xml"),
+        )
+        self.assertIn("--no-coverage", command)
+
+    def test_phpunit_command_enables_extensions_for_xampp(self) -> None:
+        command = deploy.phpunit_command(
+            r"C:\xampp\php\php.exe", pathlib.PureWindowsPath(r"C:\repo")
+        )
+
+        self.assertEqual(
+            command[:5],
+            [r"C:\xampp\php\php.exe", "-d", "extension=gd", "-d", "extension=zip"],
+        )
+
+    def test_wsl_posix_path_maps_windows_drive(self) -> None:
+        self.assertEqual(
+            deploy.wsl_posix_path(pathlib.PureWindowsPath(r"C:\Programacion\mantenimiento")),
+            "/mnt/c/Programacion/mantenimiento",
+        )
+
+    def test_wsl_phpunit_command_quotes_path_with_spaces(self) -> None:
+        command = deploy.wsl_phpunit_command(
+            pathlib.PureWindowsPath(r"C:\Mi Carpeta\repo")
+        )
+
+        self.assertEqual(command[:3], ["wsl.exe", "bash", "-lc"])
+        self.assertIn("'/mnt/c/Mi Carpeta/repo'", command[3])
+        self.assertIn("-c phpunit.dist.xml", command[3])
+        self.assertIn("--no-coverage", command[3])
+
+    def test_run_php_tests_prefers_local_php(self) -> None:
+        with contextlib.ExitStack() as stack:
+            output = stack.enter_context(contextlib.redirect_stdout(io.StringIO()))
+            stack.enter_context(mock.patch.object(deploy, "resolve_php", return_value="php"))
+            run = stack.enter_context(
+                mock.patch.object(deploy.subprocess, "run", return_value=mock.Mock(returncode=0))
+            )
+            deploy.run_php_tests()
+
+        self.assertEqual(run.call_args.args[0][0], "php")
+        self.assertEqual(run.call_args.kwargs["cwd"], str(deploy.ROOT))
+        self.assertIn("PHPUNIT=RUNNING", output.getvalue())
+
+    def test_run_php_tests_falls_back_to_wsl_without_windows_php(self) -> None:
+        with contextlib.ExitStack() as stack:
+            output = stack.enter_context(contextlib.redirect_stdout(io.StringIO()))
+            stack.enter_context(mock.patch.object(deploy, "resolve_php", return_value=None))
+            stack.enter_context(
+                mock.patch.object(deploy, "ROOT", pathlib.PureWindowsPath(r"C:\repo"))
+            )
+            stack.enter_context(mock.patch.object(deploy.os, "name", "nt"))
+            stack.enter_context(
+                mock.patch.object(
+                    deploy.shutil, "which", return_value=r"C:\Windows\System32\wsl.exe"
+                )
+            )
+            run = stack.enter_context(
+                mock.patch.object(deploy.subprocess, "run", return_value=mock.Mock(returncode=0))
+            )
+            deploy.run_php_tests()
+
+        command = run.call_args.args[0]
+        self.assertEqual(command[:3], ["wsl.exe", "bash", "-lc"])
+        self.assertIsNone(run.call_args.kwargs["cwd"])
+        self.assertIn("PHPUNIT=RUNNING_WSL", output.getvalue())
+
+    def test_run_php_tests_fails_without_php_or_wsl(self) -> None:
+        with contextlib.ExitStack() as stack:
+            stack.enter_context(mock.patch.object(deploy, "resolve_php", return_value=None))
+            stack.enter_context(mock.patch.object(deploy.os, "name", "posix"))
+            stack.enter_context(
+                mock.patch.object(deploy.shutil, "which", return_value=None)
+            )
+            run = stack.enter_context(mock.patch.object(deploy.subprocess, "run"))
+
+            with self.assertRaises(RuntimeError) as caught:
+                deploy.run_php_tests()
+
+        run.assert_not_called()
+        self.assertIn("WSL", str(caught.exception))
+
+
 if __name__ == "__main__":
     unittest.main()
