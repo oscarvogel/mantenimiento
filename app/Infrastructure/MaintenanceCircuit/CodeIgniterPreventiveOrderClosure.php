@@ -9,8 +9,11 @@ use App\Application\MaintenanceCircuit\Port\PreventiveOrderClosurePort;
 use App\Application\Measurement\RegisterReadingCommand;
 use App\Application\Measurement\RegisterReadingHandler;
 use App\Application\PreventiveMaintenance\RecalcularPlanTrasCierre;
+use App\Application\WorkOrders\OrderCostLinesResolver;
 use App\Application\WorkOrders\PreparePreventiveWorkOrderClosure;
 use App\Application\WorkOrders\PreparePreventiveWorkOrderClosureCommand;
+use App\Domain\WorkOrders\OrderCostBreakdown;
+use App\Domain\WorkOrders\OrderCostLine;
 use App\Infrastructure\Assets\CodeIgniterEquipmentRepository;
 use App\Infrastructure\Measurement\CodeIgniterReadingRepository;
 use App\Infrastructure\Measurement\CodeIgniterUnitOfWork;
@@ -18,6 +21,7 @@ use App\Infrastructure\PreventiveMaintenance\CodeIgniterMaintenanceNoticeReposit
 use App\Infrastructure\PreventiveMaintenance\CodeIgniterPlanMantenimientoRepository;
 use App\Infrastructure\PreventiveMaintenance\CodeIgniterServiceTypeGateway;
 use App\Infrastructure\PreventiveMaintenance\DecimalHours;
+use App\Infrastructure\WorkOrders\CodeIgniterCostConceptCatalog;
 use App\Infrastructure\WorkOrders\CodeIgniterWorkOrderRepository;
 use App\Infrastructure\WorkOrders\CodeIgniterWorkOrderTransaction;
 use App\Infrastructure\WorkOrders\SystemClock;
@@ -133,7 +137,18 @@ final class CodeIgniterPreventiveOrderClosure implements PreventiveOrderClosureP
                 $actorUserId,
             );
             $repository->save($prepared->workOrder, $actorUserId);
-            $this->persistCosts($companyId, $orderId, $closure, $actorUserId);
+            $costLines = (new OrderCostLinesResolver(new CodeIgniterCostConceptCatalog($this->database)))
+                ->resolve($companyId, is_array($closure['costos'] ?? null) ? $closure['costos'] : []);
+            $totals = $costLines === []
+                ? [
+                    'costo_mano_obra' => (string) $closure['costo_mano_obra'],
+                    'costo_repuestos' => (string) $closure['costo_repuestos'],
+                    'otros_costos' => (string) $closure['otros_costos'],
+                    'costo_total' => (string) $closure['costo_total'],
+                ]
+                : OrderCostBreakdown::totals($costLines);
+            $this->persistCosts($companyId, $orderId, $totals, $closure['costo_sin_monto_motivo'] ?? null, $actorUserId);
+            $this->persistCostLines($companyId, $orderId, $costLines, $actorUserId);
             $this->persistParts($companyId, $orderId, $closure['repuestos'] ?? [], $actorUserId);
 
             foreach ($deferredResults as $taskId => $result) {
@@ -157,28 +172,47 @@ final class CodeIgniterPreventiveOrderClosure implements PreventiveOrderClosureP
                     ? null
                     : number_format($next['proximas_horas_decimas'] / 10, 1, '.', ''),
                 'proxima_fecha' => $next['proxima_fecha'],
-                'costo_total' => $closure['costo_total'],
+                'costo_total' => $totals['costo_total'],
             ];
         });
     }
 
-    /** @param array<string,mixed> $closure */
-    private function persistCosts(int $companyId, int $orderId, array $closure, int $actorUserId): void
+    /**
+     * @param array{costo_mano_obra:string,costo_repuestos:string,otros_costos:string,costo_total:string} $totals
+     */
+    private function persistCosts(int $companyId, int $orderId, array $totals, ?string $withoutAmountReason, int $actorUserId): void
     {
         $updated = $this->database->table('ordenes_trabajo')
             ->where('empresa_id', $companyId)
             ->where('id', $orderId)
             ->update([
-                'costo_mano_obra' => $closure['costo_mano_obra'],
-                'costo_repuestos' => $closure['costo_repuestos'],
-                'otros_costos' => $closure['otros_costos'],
-                'costo_total' => $closure['costo_total'],
+                'costo_mano_obra' => $totals['costo_mano_obra'],
+                'costo_repuestos' => $totals['costo_repuestos'],
+                'otros_costos' => $totals['otros_costos'],
+                'costo_total' => $totals['costo_total'],
+                'costo_sin_monto_motivo' => $withoutAmountReason,
                 'updated_at' => date('Y-m-d H:i:s'),
                 'updated_by' => $actorUserId,
             ]);
 
         if (! $updated) {
             throw new DomainException('No se pudieron guardar los costos de la orden de trabajo.');
+        }
+    }
+
+    /** @param list<OrderCostLine> $lines */
+    private function persistCostLines(int $companyId, int $orderId, array $lines, int $actorUserId): void
+    {
+        $this->database->table('orden_costos')->where('empresa_id', $companyId)->where('orden_id', $orderId)->delete();
+
+        foreach ($lines as $line) {
+            $this->database->table('orden_costos')->insert([
+                'empresa_id' => $companyId,
+                'orden_id' => $orderId,
+                ...$line->toRow(),
+                'created_at' => date('Y-m-d H:i:s'),
+                'created_by' => $actorUserId,
+            ]);
         }
     }
 

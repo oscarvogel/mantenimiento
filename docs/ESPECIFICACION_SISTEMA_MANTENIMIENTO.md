@@ -429,7 +429,10 @@ flowchart TD
 
 | Tabla | Finalidad | Campos esenciales |
 |---|---|---|
-| `ordenes_trabajo` | Encabezado y estado de cada intervención. | id, numero, empresa_id, sucursal_id, equipo_id, origen, plan_id, prioridad, criticidad, responsable_usuario_id, fecha_apertura, fecha_objetivo, fecha_programada, fecha_inicio, fecha_finalizacion, tipo_taller, taller_propio_id, proveedor_id, chofer_momento, km_ingreso, horas_ingreso, km_salida, horas_salida, falla_informada, diagnostico, causa_codigo, resultado_codigo, estado, motivo_espera, equipo_fuera_servicio, inicio_detencion, fin_detencion, costo_mano_obra, costo_repuestos, otros_costos, costo_total, observaciones |
+| `ordenes_trabajo` | Encabezado y estado de cada intervención. | id, numero, empresa_id, sucursal_id, equipo_id, origen, plan_id, prioridad, criticidad, responsable_usuario_id, fecha_apertura, fecha_objetivo, fecha_programada, fecha_inicio, fecha_finalizacion, tipo_taller, taller_propio_id, proveedor_id, chofer_momento, km_ingreso, horas_ingreso, km_salida, horas_salida, falla_informada, diagnostico, causa_codigo, resultado_codigo, estado, motivo_espera, equipo_fuera_servicio, inicio_detencion, fin_detencion, costo_mano_obra, costo_repuestos, otros_costos, costo_total, costo_sin_monto_motivo, observaciones |
+| `costos_conceptos` | Catálogo de conceptos de costo de la empresa, con su importe de lista. | id, empresa_id, nombre, categoria, unidad, importe_unitario, permite_editar_importe, activo, created_at, created_by, updated_at, updated_by |
+| `tipo_servicio_costos_conceptos` | Plantilla de conceptos que llega precargada al cierre de cada tipo de servicio. | id, empresa_id, tipo_servicio_id, concepto_id, cantidad, orden |
+| `orden_costos` | Snapshot de los costos aplicados a una orden: no se reescribe si el catálogo cambia. | id, empresa_id, orden_id, concepto_id, categoria, nombre, cantidad, importe_unitario, importe, origen_precio, created_at, created_by |
 | `orden_solicitudes` | Vincula una orden con una o varias solicitudes o avisos que serán atendidos juntos. | orden_id, solicitud_id, es_principal |
 | `orden_tareas` | Trabajos solicitados y resultado de cada tarea. | id, orden_id, tarea_id, descripcion_solicitada, trabajo_realizado, estado, responsable, fecha_inicio, fecha_fin, observaciones |
 | `orden_repuestos` | Repuestos utilizados en la intervención. | id, orden_id, orden_tarea_id, codigo, descripcion, marca, numero_serie_lote, cantidad, precio_unitario, proveedor_id, comprobante, fecha_colocacion, garantia_fecha, garantia_km, garantia_horas, repuesto_retirado, observaciones |
@@ -486,6 +489,29 @@ Reglas:
 - El estado de espera exige un motivo: repuesto, proveedor, autorización, disponibilidad del equipo u otro.
 - Cuando el equipo quede detenido, se deben guardar inicio y fin de detención para no inferir indisponibilidad a partir de datos incompletos.
 - Una orden puede resolver varias solicitudes del mismo equipo, pero no puede cerrar solicitudes ajenas sin dejar el vínculo y el resultado.
+
+#### Valorización del costo (07/12/2026)
+
+Un costo de `0.00` no puede ser ambiguo: o la orden salió sin costo, o nadie lo informó. Para que
+el gasto por camión se pueda valorizar, el costo se carga por **conceptos**:
+
+- Cada empresa mantiene un **catálogo de conceptos** con nombre, categoría (`MANO_OBRA`,
+  `REPUESTO`, `OTRO`), unidad e importe unitario de lista. Un concepto se inactiva, no se borra.
+- Cada **tipo de servicio** tiene una plantilla de conceptos con su cantidad, que llega precargada
+  al cierre para que la carga sea breve.
+- Al cerrar, la orden guarda un **snapshot** por línea: concepto, nombre, categoría, cantidad,
+  importe unitario, importe y `origen_precio` (`LISTA`, `AJUSTADO` o `INFORMADO`). Cambiar el
+  catálogo después no modifica las órdenes ya cerradas.
+- El nombre, la categoría y el importe de lista salen siempre del catálogo; el operador solo elige
+  concepto, cantidad y —si el concepto lo permite— el importe unitario. El servidor recalcula el
+  total y no acepta un `costo_total` enviado por el cliente.
+- El importe se calcula con aritmética entera y se redondea una sola vez, al centavo.
+- Con el catálogo habilitado, cerrar sin conceptos, sin importes y sin motivo **se rechaza**: el
+  motivo queda en `ordenes_trabajo.costo_sin_monto_motivo`.
+- La regla del cierre sin costo es única y la comparten el cierre preventivo y el correctivo.
+- La moneda es ARS en la primera versión; no hay conversión.
+- Todo el circuito exige `costos_conceptos.ver`; las escrituras, `costos_conceptos.editar`. Los
+  permisos se crean sin asignar a ningún rol: sin ellos, el cierre se comporta como siempre.
 
 #### Origen y autorización de una orden
 
@@ -1279,8 +1305,8 @@ Estas definiciones no impiden iniciar el proyecto, pero deben confirmarse durant
 6. Destinatarios y anticipaciones iniciales de los correos.
 7. Plazo para considerar una lectura como desactualizada.
 8. Plazo para considerar una orden como demorada.
-9. Moneda de los costos; inicialmente se asumirá ARS.
-10. Si los costos son obligatorios u opcionales al finalizar.
+9. Moneda de los costos; inicialmente se asumirá ARS. **Confirmado el 07/12/2026:** ARS en la primera versión, sin conversión.
+10. Si los costos son obligatorios u opcionales al finalizar. **Cerrado el 07/12/2026:** son obligatorios por concepto; cerrar sin costo exige motivo escrito (`costo_sin_monto_motivo`). Ver §5.8, «Valorización del costo».
 11. Política de conservación y tamaño máximo de adjuntos.
 12. Credenciales SMTP y dominio/subdominio de despliegue.
 

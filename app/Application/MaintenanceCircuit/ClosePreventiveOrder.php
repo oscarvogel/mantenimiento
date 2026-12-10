@@ -6,6 +6,7 @@ namespace App\Application\MaintenanceCircuit;
 
 use App\Application\Identity\ActorContext;
 use App\Application\MaintenanceCircuit\Port\PreventiveOrderClosurePort;
+use App\Domain\WorkOrders\OrderCostClosureInput;
 use DateTimeImmutable;
 use DomainException;
 
@@ -50,6 +51,15 @@ final class ClosePreventiveOrder
         $laborCost = $this->nonNegativeMoney($input['costo_mano_obra'] ?? null, 'costo de mano de obra');
         $partsCost = $this->nonNegativeMoney($input['costo_repuestos'] ?? null, 'costo de repuestos');
         $otherCosts = $this->nonNegativeMoney($input['otros_costos'] ?? null, 'otros costos');
+        $usesConcepts = $actor->hasPermission('costos_conceptos.ver');
+        $costRows = OrderCostClosureInput::normalizeRows($input['costos'] ?? null, $usesConcepts);
+        $withoutAmountReason = OrderCostClosureInput::withoutAmountReason($input['costo_sin_monto_motivo'] ?? null);
+        OrderCostClosureInput::assertNotSilentlyZero(
+            $usesConcepts,
+            $costRows !== [],
+            $this->hasAnyAmount($laborCost, $partsCost, $otherCosts),
+            $withoutAmountReason,
+        );
 
         $closure = [
             'trabajo_realizado' => $performedWork,
@@ -62,6 +72,8 @@ final class ClosePreventiveOrder
             'costo_repuestos'    => $partsCost,
             'otros_costos'       => $otherCosts,
             'costo_total'        => $this->sumMoney($laborCost, $partsCost, $otherCosts),
+            'costos'             => $costRows,
+            'costo_sin_monto_motivo' => $withoutAmountReason,
             'repuestos'          => $this->normalizeParts($input['repuestos'] ?? null),
         ];
 
@@ -193,6 +205,17 @@ final class ClosePreventiveOrder
         $value = trim((string) $value);
 
         return $value === '' ? null : $value;
+    }
+
+    private function hasAnyAmount(string ...$amounts): bool
+    {
+        foreach ($amounts as $amount) {
+            if ($amount !== '0.00') {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /** @return list<array<string,mixed>> */

@@ -91,6 +91,13 @@ const closeStateFor = (order) => {
       costo_mano_obra: '0',
       costo_repuestos: '0',
       otros_costos: '0',
+      // Conceptos que el tipo de servicio de la orden trae precargados.
+      costos: (order.costTemplate ?? []).map((line) => ({
+        concepto_id: String(line.conceptId),
+        cantidad: String(line.quantity),
+        importe_unitario: String(line.unitPrice),
+      })),
+      costo_sin_monto_motivo: '',
       repuestos: [],
       tasks: {},
     }
@@ -277,6 +284,8 @@ const sections = computed(() => (myWork ? groupMyWork(props.data.orders) : [{ ti
       :order="{ ...activeCloseOrder, closeUrl: activeCloseOrder.routes.close }"
       :csrf="data.csrf"
       :form-state="closeStateFor(activeCloseOrder)"
+      :cost-concepts="data.costConcepts ?? []"
+      :use-cost-concepts="Boolean(data.can?.useCostConcepts)"
       @close="closeCloseModal"
       @update:form-state="updateCloseForm"
     />

@@ -291,6 +291,15 @@ $routes->get('telemetria', 'Telemetria::flota', ['filter' => 'permission:equipos
     $routes->post('servicios/(:num)/materiales/(:num)', 'MaintenanceServices::updateMaterial/$1/$2', ['filter' => 'permission:planes.editar']);
     $routes->post('servicios/(:num)/materiales/(:num)/estado', 'MaintenanceServices::materialStatus/$1/$2', ['filter' => 'permission:planes.editar']);
 
+    // Catálogo de conceptos de costo. Los permisos se crean sin asignar a ningún rol:
+    // hasta que el administrador los habilite, estas rutas responden 403 y el cierre de
+    // órdenes se comporta como siempre.
+    $routes->get('conceptos-costo', 'CostConcepts::index', ['filter' => 'permission:costos_conceptos.ver']);
+    $routes->post('conceptos-costo', 'CostConcepts::create', ['filter' => 'permission:costos_conceptos.editar']);
+    $routes->post('conceptos-costo/plantilla', 'CostConcepts::template', ['filter' => 'permission:costos_conceptos.editar']);
+    $routes->post('conceptos-costo/(:num)', 'CostConcepts::update/$1', ['filter' => 'permission:costos_conceptos.editar']);
+    $routes->post('conceptos-costo/(:num)/estado', 'CostConcepts::status/$1', ['filter' => 'permission:costos_conceptos.editar']);
+
     $routes->get('planes', 'PreventivePlans::index', ['filter' => 'permission:planes.ver']);
     $routes->post('planes', 'PreventivePlans::create', ['filter' => 'permission:planes.editar']);
     $routes->post('planes/desde-plantilla', 'PreventivePlans::createFromTemplates', ['filter' => 'permission:planes.editar']);

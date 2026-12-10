@@ -310,6 +310,7 @@ final class CodeIgniterWorkOrderDashboardReadModelTest extends TestCase
                 km_ingreso TEXT NULL, horas_ingreso TEXT NULL,
                 diagnostico TEXT NULL, trabajo_realizado TEXT NULL, observaciones TEXT NULL,
                 costo_mano_obra TEXT, costo_repuestos TEXT, otros_costos TEXT, costo_total TEXT,
+                costo_sin_monto_motivo TEXT NULL,
                 moneda_original TEXT, importe_original TEXT, tipo_cambio_ars TEXT,
                 fecha_tipo_cambio TEXT NULL, origen_tipo_cambio TEXT NULL, importe_ars TEXT
             )'

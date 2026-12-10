@@ -10,6 +10,7 @@ use App\Application\Identity\ActorContext;
 use App\Application\WorkOrders\ListWorkOrdersDashboard;
 use App\Infrastructure\Identity\SessionActorContext;
 use App\Infrastructure\WorkOrders\CodeIgniterWorkOrderDashboardReadModel;
+use App\Presentation\OrderCostContext;
 use App\Presentation\WorkOrdersPayload;
 use DomainException;
 
@@ -40,7 +41,7 @@ final class WorkOrders extends BaseController
             (new WorkOrdersPayload())->build($data, $filters, [
                 'editOrder' => $actor->hasPermission('ordenes.editar'),
                 'closeOrder' => $actor->hasPermission('ordenes.cerrar'),
-            ]),
+            ], (new OrderCostContext())->forOrders($actor, $data['items'] ?? [])),
         );
     }
 

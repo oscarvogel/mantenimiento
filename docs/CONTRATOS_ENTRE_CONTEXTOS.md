@@ -69,6 +69,7 @@ seguir.
 | Elegibilidad de destinatarios chofer (#594) | `DriverNotificationEligibilityReader` | `app/Application/Notifications/Port/DriverNotificationEligibilityReader.php` | Employees + Assets + Organization (lectura) | **Implementado.** Notifications lo usa al generar y al despachar cualquier mensaje al chofer. El criterio único vive en `DriverNotificationEligibilityPolicy`; ningún adaptador replica el predicado. |
 | Destinatario del resumen diario por usuario | `UserNotificationEmailPolicy` + `NotificationDeliveryQueue::schedule(..., ?string $deliveryEmail = null)` | `app/Application/Notifications/UserNotificationEmailPolicy.php` y `app/Application/Notifications/Port/NotificationDeliveryQueue.php` | Notifications → Organization (lectura directa preexistente de `usuarios.email_notificaciones` bajo `NotificationRecipientResolver`, sin nuevo puerto de Organization) y Presentation (ABM tenant) | **Implementado.** La política resuelve la precedencia `email_notificaciones → email`; el resolver de infraestructura lee esos campos directamente bajo el contrato `NotificationRecipientResolver` (sin nuevo puerto de Organization). La cola guarda el efectivo en `notificacion_entregas.destinatario`. `usuarios.email` sigue siendo exclusivamente la credencial de ingreso. |
 | Resultado de viajes con mantenimiento (#630) | `MaintenanceCostReadModel` | `app/Application/Gerencial/Port/MaintenanceCostReadModel.php` | WorkOrders (lectura) | **Implementado.** Gerencial lee las OT finalizadas por fecha y equipo con sus costos y snapshot histórico; no calcula márgenes ni repuestos. El dominio de WorkOrders clasifica monto, moneda y desglose. No escribe en Viajes ni en OT. |
+| Conceptos de costo del cierre (07/12/2026) | `CostConceptCatalog` | `app/Application/WorkOrders/Port/CostConceptCatalog.php` | WorkOrders (lectura y escritura, mismo contexto) | **Implementado** por `CodeIgniterCostConceptCatalog`. Lo consumen el cierre preventivo (`CodeIgniterPreventiveOrderClosure`, del circuito de mantenimiento), el cierre correctivo y la pantalla de catálogo. Scopeado por empresa: un concepto de otra empresa se responde como inexistente. |
 
 ---
 
@@ -451,6 +452,55 @@ Reglas del contrato:
 El caso de uso `GetTripsResultWithMaintenance` conserva el margen de viajes existente y
 agrega `margin_after_maintenance`. En una vista filtrada por cliente o chofer no resta el
 mantenimiento del camión al margen filtrado: lo publica como dato informativo.
+
+### 4.18 `CostConceptCatalog` — responde WorkOrders (07/12/2026)
+
+```php
+/** @return list<array{id:int,nombre:string,categoria:string,unidad:string,importe_unitario:string,permite_editar_importe:bool,activo:bool}> */
+public function list(int $companyId, bool $onlyActive = true): array;
+
+public function find(int $companyId, int $conceptId): ?array;
+
+/** @param list<int> $conceptIds @return array<int,array<string,mixed>> */
+public function findMany(int $companyId, array $conceptIds): array;
+
+/** @param array<string,mixed> $data */
+public function create(int $companyId, int $actorUserId, array $data): int;
+
+/** @param array<string,mixed> $data */
+public function update(int $companyId, int $conceptId, int $actorUserId, array $data): void;
+
+public function setActive(int $companyId, int $conceptId, int $actorUserId, bool $active): void;
+
+/** @return list<array{concepto_id:int,nombre:string,categoria:string,unidad:string,importe_unitario:string,cantidad:string,permite_editar_importe:bool,activo:bool}> */
+public function template(int $companyId, int $serviceTypeId): array;
+
+/** @param list<array{concepto_id:int,cantidad:string}> $lines */
+public function replaceTemplate(int $companyId, int $serviceTypeId, array $lines): void;
+```
+
+Contrato del proveedor, en `Application/WorkOrders/Port`; adaptador
+`App\Infrastructure\WorkOrders\CodeIgniterCostConceptCatalog`.
+
+Reglas del contrato:
+
+- Todo acceso está scopeado por `empresa_id`. Un concepto de otra empresa se responde como
+  inexistente, nunca como un error.
+- El catálogo se inactiva, no se borra: `setActive(false)` conserva la fila y el snapshot de las
+  órdenes ya cerradas.
+- `template()` devuelve los conceptos de un tipo de servicio en el orden en que se definieron, con
+  el nombre y el importe **vigentes** del catálogo. Lo que se congela al cerrar es otra cosa:
+  `orden_costos` guarda su propio nombre, importe unitario e importe.
+- Quien traduce filas del formulario a líneas de dominio es `OrderCostLinesResolver`, no el
+  adaptador: un concepto inexistente, inactivo o que no admite cambio de importe se rechaza antes
+  de llegar a la orden.
+- El cierre preventivo lo consume desde `CodeIgniterPreventiveOrderClosure` (circuito de
+  mantenimiento) y el correctivo desde `CorrectiveWorkOrders`. Ninguno lee `costos_conceptos` ni
+  `tipo_servicio_costos_conceptos` por su cuenta.
+- Los importes viajan como cadena con escala (`DECIMAL`), no como punto flotante. La aritmética
+  vive en `App\Domain\WorkOrders\OrderCostLine`.
+- Todo el circuito exige `costos_conceptos.ver`; las escrituras, `costos_conceptos.editar`. Los
+  permisos se crean sin asignar a ningún rol.
 
 ## 5. Lo que falta implementar
 

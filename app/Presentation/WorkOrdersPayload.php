@@ -6,8 +6,8 @@ namespace App\Presentation;
 
 final class WorkOrdersPayload
 {
-    /** @param array<string,mixed> $source @param array<string,mixed> $filters @param array<string,bool> $can */
-    public function build(array $source, array $filters, array $can): array
+    /** @param array<string,mixed> $source @param array<string,mixed> $filters @param array<string,bool> $can @param array<string,mixed> $costs */
+    public function build(array $source, array $filters, array $can, array $costs = []): array
     {
         $base = base_url('mantenimiento/ordenes');
         $query = array_filter([
@@ -19,7 +19,9 @@ final class WorkOrdersPayload
             'per_page' => $source['perPage'] ?? 25,
         ], static fn (mixed $value): bool => $value !== null && $value !== '');
 
-        $items = array_map(static function (array $row): array {
+        $templates = $costs['templates'] ?? [];
+
+        $items = array_map(static function (array $row) use ($templates): array {
             $id = (int) $row['id'];
             return [
                 'id' => $id,
@@ -63,6 +65,8 @@ final class WorkOrdersPayload
                     'status' => (string) $task['estado'],
                     'workPerformed' => $task['trabajo_realizado'] ?: null,
                 ], $row['tareas'] ?? []),
+                // Conceptos de costo que el tipo de servicio de esta orden trae precargados.
+                'costTemplate' => $templates[$id] ?? [],
                 'parts' => array_map(static fn (array $part): array => [
                     'id' => (int) $part['id'],
                     'code' => $part['codigo'] ?: null,
@@ -100,7 +104,8 @@ final class WorkOrdersPayload
                 'ownerId' => $filters['owner_id'] ?? '',
                 'attention' => $filters['attention'] ?? '',
             ],
-            'can' => $can,
+            'can' => $can + ['useCostConcepts' => (bool) ($costs['enabled'] ?? false)],
+            'costConcepts' => $costs['concepts'] ?? [],
             'csrf' => ['name' => csrf_token(), 'hash' => csrf_hash()],
             'kpis' => $source['kpis'] ?? [],
             'delayDays' => (int) ($source['delayDays'] ?? 0),

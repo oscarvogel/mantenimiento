@@ -13,6 +13,7 @@ import ExpirationsIndexPage from './ExpirationsIndexPage.vue'
 import ImportsIndexPage from './ImportsIndexPage.vue'
 import ImportsShowPage from './ImportsShowPage.vue'
 import MaintenanceOverviewPage from './MaintenanceOverviewPage.vue'
+import CostConceptsPage from './CostConceptsPage.vue'
 import MaintenanceServicesPage from './MaintenanceServicesPage.vue'
 import PreventiveLibraryPage from './PreventiveLibraryPage.vue'
 import PreventivePlansPage from './PreventivePlansPage.vue'
@@ -62,6 +63,7 @@ export {
   ImportsIndexPage,
   ImportsShowPage,
   MaintenanceOverviewPage,
+  CostConceptsPage,
   MaintenanceServicesPage,
   PreventiveLibraryPage,
   PreventivePlansPage,
@@ -98,6 +100,7 @@ export {
 
 export const operationPageComponents = Object.freeze({
   'maintenance-overview': MaintenanceOverviewPage,
+  'cost-concepts': CostConceptsPage,
   'maintenance-services': MaintenanceServicesPage,
   'preventive-plans': PreventivePlansPage,
   'equipment-detail': EquipmentDetailPage,

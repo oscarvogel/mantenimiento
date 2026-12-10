@@ -28,6 +28,7 @@ use App\Infrastructure\WorkOrders\CodeIgniterWorkOrderPrintReadModel;
 use App\Infrastructure\WorkOrders\CodeIgniterWorkOrderRepository;
 use App\Infrastructure\WorkOrders\CodeIgniterWorkOrderTransaction;
 use App\Infrastructure\WorkOrders\SystemClock as WorkOrderClock;
+use App\Presentation\OrderCostContext;
 use CodeIgniter\HTTP\RedirectResponse;
 use CodeIgniter\HTTP\ResponseInterface;
 use DateTimeImmutable;
@@ -63,6 +64,10 @@ final class MaintenanceCircuit extends BaseController
         $data['primaryPhotos'] = $actor->hasPermission('equipos.ver')
             ? $this->primaryPhotos()->execute($actor, array_values(array_unique($photoEquipmentIds)))
             : [];
+        $costContext = (new OrderCostContext())->forOrders($actor, $data['orders'] ?? []);
+        $data['costConceptsEnabled'] = $costContext['enabled'];
+        $data['costConcepts'] = $costContext['concepts'];
+        $data['costTemplates'] = $costContext['templates'];
 
         $payload = service('operationsPayload')->maintenance($data);
         $payload['correctiveEquipments'] = $data['can']['editOrder']
@@ -219,6 +224,8 @@ final class MaintenanceCircuit extends BaseController
                 'costo_mano_obra' => $this->request->getPost('costo_mano_obra'),
                 'costo_repuestos' => $this->request->getPost('costo_repuestos'),
                 'otros_costos' => $this->request->getPost('otros_costos'),
+                'costos' => $this->request->getPost('costos'),
+                'costo_sin_monto_motivo' => $this->request->getPost('costo_sin_monto_motivo'),
                 'repuestos' => $this->request->getPost('repuestos'),
             ]);
 
