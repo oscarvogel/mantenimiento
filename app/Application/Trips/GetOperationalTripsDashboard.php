@@ -13,6 +13,9 @@ use DomainException;
 
 final class GetOperationalTripsDashboard
 {
+    /** Viajes cerrados que se listan en el tablero cuando hay un chofer filtrado. */
+    public const CLOSED_TRIPS_LIMIT = 10;
+
     private const MONTHS = 6;
 
     private const EMPTY_OPTIONS = ['equipment' => [], 'customers' => [], 'drivers' => []];
@@ -49,7 +52,7 @@ final class GetOperationalTripsDashboard
         $canOperate = $actor->hasPermission('viajes.operar');
         $canSeeEconomics = $actor->hasPermission('viajes.economico.ver');
         if ($branchIds === []) {
-            return $this->payload($filters, [], self::EMPTY_OPTIONS, $this->emptySummary(), [], [], [], [], $canOperate, $canSeeEconomics);
+            return $this->payload($filters, [], self::EMPTY_OPTIONS, $this->emptySummary(), [], [], [], [], [], 0, $canOperate, $canSeeEconomics);
         }
 
         $branches = $this->readModel->branches($companyId, $branchIds);
@@ -58,12 +61,21 @@ final class GetOperationalTripsDashboard
 
         $currentRows = [];
         $periodRows = [];
+        $closedRows = [];
+        $hasPeriod = $filters->from !== null || $filters->to !== null;
         foreach ($rows as $row) {
             if (in_array($row['estado'], [Trip::EN_CURSO, Trip::PLANIFICADO], true)) {
                 $currentRows[] = $row;
             }
             if ($this->inPeriod($row, $filters)) {
                 $periodRows[] = $row;
+            }
+            // Los viajes cerrados solo se muestran con un chofer filtrado y
+            // respetan el período con la misma regla que los indicadores.
+            if ($filters->driverId !== null
+                && $row['estado'] === Trip::FINALIZADO
+                && (! $hasPeriod || $this->inPeriod($row, $filters))) {
+                $closedRows[] = $row;
             }
         }
 
@@ -80,15 +92,36 @@ final class GetOperationalTripsDashboard
             );
         });
 
+        usort($closedRows, static function (array $a, array $b): int {
+            foreach (['fecha_regreso_real', 'fecha_salida_real', 'fecha_salida_planificada'] as $field) {
+                $byDate = strcmp((string) ($b[$field] ?? ''), (string) ($a[$field] ?? ''));
+                if ($byDate !== 0) {
+                    return $byDate;
+                }
+            }
+
+            return ((int) $b['id']) <=> ((int) $a['id']);
+        });
+        $closedTotal = count($closedRows);
+        $closedRows = array_slice($closedRows, 0, self::CLOSED_TRIPS_LIMIT);
+
         $branchNames = [];
         foreach ($branches as $branch) {
             $branchNames[$branch['id']] = $branch['name'];
         }
 
-        $currentDetails = $this->readModel->details(
-            $companyId,
+        $detailIds = array_merge(
             array_map(static fn (array $row): int => (int) $row['id'], $currentRows),
+            array_map(static fn (array $row): int => (int) $row['id'], $closedRows),
         );
+        $details = $this->readModel->details($companyId, $detailIds);
+
+        $paidSettlementIds = $closedRows === []
+            ? []
+            : $this->readModel->paidSettlementTripIds(
+                $companyId,
+                array_map(static fn (array $row): int => (int) $row['id'], $closedRows),
+            );
 
         $summary = $this->summary($rows, $periodRows, $currentRows);
 
@@ -100,7 +133,9 @@ final class GetOperationalTripsDashboard
             $this->statusBreakdown($summary),
             $this->monthly($periodRows),
             $this->byBranch($branches, $periodRows, $currentRows),
-            $this->currentTrips($currentRows, $currentDetails, $branchNames),
+            $this->tripItems($currentRows, $details, $branchNames),
+            $this->closedTrips($closedRows, $details, $branchNames, $paidSettlementIds),
+            $closedTotal,
             $canOperate,
             $canSeeEconomics,
         );
@@ -290,15 +325,20 @@ final class GetOperationalTripsDashboard
      * @param list<array<string,mixed>> $rows
      * @param array<int,array{tractor:?string,choferes:list<string>,origen:?string,destino:?string,paradas:int,tramos:int}> $details
      * @param array<int,string> $branchNames
+     * @param list<int>|null $paidSettlementIds Cuando no es null, el ítem suma
+     *                                          fecha de regreso y pago de la liquidación.
      * @return list<array<string,mixed>>
      */
-    private function currentTrips(array $rows, array $details, array $branchNames): array
+    private function tripItems(array $rows, array $details, array $branchNames, ?array $paidSettlementIds = null): array
     {
+        $paidSettlementIds = $paidSettlementIds === null
+            ? null
+            : array_map(static fn (mixed $id): int => (int) $id, $paidSettlementIds);
         $items = [];
         foreach ($rows as $row) {
             $id = (int) $row['id'];
             $detail = $details[$id] ?? ['tractor' => null, 'choferes' => [], 'origen' => null, 'destino' => null, 'paradas' => 0, 'tramos' => 0];
-            $items[] = [
+            $item = [
                 'id' => $id,
                 'numero' => (int) $row['numero'],
                 'estado' => (string) $row['estado'],
@@ -315,9 +355,26 @@ final class GetOperationalTripsDashboard
                 'tramos' => (int) ($detail['tramos'] ?? 0),
                 'url' => base_url('viajes/operativos/' . $id),
             ];
+            if ($paidSettlementIds !== null) {
+                $item['fecha_regreso'] = $row['fecha_regreso_real'] ?? null;
+                $item['liquidacion_pagada'] = in_array($id, $paidSettlementIds, true);
+            }
+            $items[] = $item;
         }
 
         return $items;
+    }
+
+    /**
+     * @param list<array<string,mixed>> $rows
+     * @param array<int,array{tractor:?string,choferes:list<string>,origen:?string,destino:?string,paradas:int,tramos:int}> $details
+     * @param array<int,string> $branchNames
+     * @param list<int> $paidSettlementIds
+     * @return list<array<string,mixed>>
+     */
+    private function closedTrips(array $rows, array $details, array $branchNames, array $paidSettlementIds): array
+    {
+        return $this->tripItems($rows, $details, $branchNames, $paidSettlementIds);
     }
 
     /** @param array<string,mixed> $row */
@@ -353,6 +410,7 @@ final class GetOperationalTripsDashboard
      * @param list<array<string,mixed>> $monthly
      * @param list<array<string,mixed>> $byBranch
      * @param list<array<string,mixed>> $currentTrips
+     * @param list<array<string,mixed>> $closedTrips
      * @return array<string,mixed>
      */
     private function payload(
@@ -364,8 +422,10 @@ final class GetOperationalTripsDashboard
         array $monthly,
         array $byBranch,
         array $currentTrips,
-        bool $canOperate,
-        bool $canSeeEconomics,
+        array $closedTrips = [],
+        int $closedTripsTotal = 0,
+        bool $canOperate = false,
+        bool $canSeeEconomics = false,
     ): array {
         if (! $canSeeEconomics) {
             $summary['billing_ars'] = null;
@@ -385,15 +445,36 @@ final class GetOperationalTripsDashboard
             'monthly' => $monthly,
             'branches' => $byBranch,
             'currentTrips' => $currentTrips,
+            'closedTrips' => $closedTrips,
+            'closedTripsTotal' => $closedTripsTotal,
             'links' => [
                 'index' => base_url('viajes/operativos/dashboard'),
                 'list' => base_url('viajes/operativos'),
                 'create' => base_url('viajes/operativos/nuevo'),
                 'history' => base_url('viajes'),
+                'driverTrips' => $this->driverTripsLink($filters),
             ],
             'canOperate' => $canOperate,
             'canSeeEconomics' => $canSeeEconomics,
         ];
+    }
+
+    /** Listado de todos los viajes del chofer filtrado, con el período si está cargado. */
+    private function driverTripsLink(OperationalTripFilters $filters): ?string
+    {
+        if ($filters->driverId === null) {
+            return null;
+        }
+
+        $query = ['chofer' => $filters->driverId];
+        if ($filters->from !== null) {
+            $query['desde'] = $filters->from;
+        }
+        if ($filters->to !== null) {
+            $query['hasta'] = $filters->to;
+        }
+
+        return base_url('viajes/operativos') . '?' . http_build_query($query);
     }
 
     /** @param list<array{id:int,code:string,name:string}> $branches */

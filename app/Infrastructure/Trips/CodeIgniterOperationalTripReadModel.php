@@ -88,6 +88,17 @@ final class CodeIgniterOperationalTripReadModel implements OperationalTripReadMo
         return $options;
     }
 
+    /**
+     * Choferes que aparecen en viajes del alcance, para filtrar el listado.
+     *
+     * @param list<int>|null $branchIds
+     * @return list<array{id:int,label:string}>
+     */
+    public function driverOptions(int $companyId, ?array $branchIds): array
+    {
+        return OperationalTripDriverOptions::for($this->db, $companyId, $branchIds);
+    }
+
     public function list(int $companyId, ?array $branchIds, OperationalTripFilters $filters, int $page, int $perPage): array
 
     {

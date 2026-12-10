@@ -449,6 +449,7 @@ final class GetOperationalTripReadModelFake implements OperationalTripReadModel
         ], $this->data);
     }
     public function equipmentOptions(int $companyId, ?array $branchIds): array { return []; }
+    public function driverOptions(int $companyId, ?array $branchIds): array { return []; }
 }
 
 final class GetOperationalTripTelemetryFake implements TripOdometerTelemetry

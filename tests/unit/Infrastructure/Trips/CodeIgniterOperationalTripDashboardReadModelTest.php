@@ -51,6 +51,16 @@ final class CodeIgniterOperationalTripDashboardReadModelTest extends TestCase
         $this->database->query('CREATE TABLE viaje_operativo_paradas (
             id INTEGER PRIMARY KEY, viaje_id INTEGER, empresa_id INTEGER, orden INTEGER, ubicacion TEXT
         )');
+        // Tipos reales de la migración 2026-12-03 (INT / DECIMAL(18,4) / DATETIME).
+        $this->database->query('CREATE TABLE viaje_operativo_liquidaciones (
+            id INTEGER PRIMARY KEY, empresa_id INT NOT NULL, sucursal_id INT NOT NULL, viaje_id INT NOT NULL,
+            empleado_id INT NOT NULL, fecha_pago DATETIME NOT NULL, comision_ars DECIMAL(18,4) DEFAULT 0,
+            otros_haberes_ars DECIMAL(18,4) DEFAULT 0, gastos_chofer_ars DECIMAL(18,4) DEFAULT 0,
+            anticipos_ars DECIMAL(18,4) DEFAULT 0, caja_ars DECIMAL(18,4) DEFAULT 0, total_ars DECIMAL(18,4) DEFAULT 0,
+            medio_pago_id INT NULL, comprobante VARCHAR(80) NULL, observaciones VARCHAR(500) NULL,
+            pagado_por INT NOT NULL, created_at DATETIME NULL, updated_at DATETIME NULL,
+            anulado_at DATETIME NULL, anulado_por INT NULL, motivo_anulacion VARCHAR(500) NULL
+        )');
 
         $this->database->table('sucursales')->insertBatch([
             ['id' => 10, 'empresa_id' => 5, 'codigo' => 'AR', 'nombre' => 'Argentina', 'estado' => 1, 'deleted_at' => null],
@@ -225,6 +235,33 @@ final class CodeIgniterOperationalTripDashboardReadModelTest extends TestCase
         self::assertSame([], $readModel->trips(5, null, new OperationalTripFilters(equipmentId: 8, customerId: 3)));
         // El chofer no es un camión: el id 11 como equipo no trae nada.
         self::assertSame([], $readModel->trips(5, null, new OperationalTripFilters(equipmentId: 11)));
+    }
+
+    public function testPaidSettlementTripIdsKeepsOnlyActivePaymentsOfTheCompany(): void
+    {
+        $payment = static fn (int $id, int $empresaId, int $viajeId, ?string $anuladoAt): array => [
+            'id' => $id, 'empresa_id' => $empresaId, 'sucursal_id' => 10, 'viaje_id' => $viajeId,
+            'empleado_id' => 11, 'fecha_pago' => '2026-12-01 10:00:00', 'pagado_por' => 1,
+            'anulado_at' => $anuladoAt,
+        ];
+        $this->database->table('viaje_operativo_liquidaciones')->insertBatch([
+            $payment(1, 5, 1, null),
+            $payment(2, 5, 2, null),
+            // Segundo pago activo del mismo viaje (otro chofer): no duplica el id.
+            $payment(3, 5, 2, null),
+            // Pagada y luego revertida: pendiente de pago.
+            $payment(4, 5, 3, '2026-12-02 10:00:00'),
+            // Pago activo pero de otra empresa: no cuenta para la 5.
+            $payment(5, 6, 4, null),
+        ]);
+
+        $readModel = new CodeIgniterOperationalTripDashboardReadModel($this->database);
+
+        self::assertSame([1, 2], $readModel->paidSettlementTripIds(5, [1, 2, 3, 4]));
+        self::assertSame([2, 1], $readModel->paidSettlementTripIds(5, [2, 1]));
+        self::assertSame([], $readModel->paidSettlementTripIds(5, [3, 4]));
+        self::assertSame([4], $readModel->paidSettlementTripIds(6, [4]));
+        self::assertSame([], $readModel->paidSettlementTripIds(5, []));
     }
 
     public function testFilterOptionsListOnlyWhatAppearsInTripsOfTheScope(): void

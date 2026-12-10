@@ -56,4 +56,13 @@ interface OperationalTripDashboardReadModel
      * @return array<int,array{tractor:?string,choferes:list<string>,origen:?string,destino:?string,paradas:int}>
      */
     public function details(int $companyId, array $tripIds): array;
+
+    /**
+     * Viajes del lote con un pago de liquidación activo (`anulado_at IS NULL`),
+     * acotados a la empresa. Conserva el orden de los ids recibidos.
+     *
+     * @param list<int> $tripIds
+     * @return list<int>
+     */
+    public function paidSettlementTripIds(int $companyId, array $tripIds): array;
 }

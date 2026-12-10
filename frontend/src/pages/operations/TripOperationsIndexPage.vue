@@ -11,7 +11,7 @@ import { fieldClass, primaryButton, secondaryButton, tripRouteCounts, tripRouteL
 const props = defineProps({ data: { type: Object, required: true } })
 
 const filters = computed(() => props.data.filters ?? {})
-const options = computed(() => props.data.options ?? { branches: [], statuses: [], equipment: [], settlements: [] })
+const options = computed(() => props.data.options ?? { branches: [], statuses: [], equipment: [], settlements: [], drivers: [] })
 const trips = computed(() => props.data.trips ?? [])
 const pagination = computed(() => ({
   page: 1,
@@ -39,6 +39,8 @@ const statusTone = {
 // El filtro de patente y el orden viajan en la URL: el formulario es GET.
 const plate = ref(props.data.filters?.plate ?? '')
 const order = ref(props.data.filters?.order ?? 'desc')
+const driver = ref(props.data.filters?.driverId ? String(props.data.filters.driverId) : '')
+const driverSelectOptions = computed(() => (options.value.drivers ?? []).map((item) => ({ value: String(item.id), label: item.label })))
 
 const fmtDate = (value) => format.formatDate(value)
 // Filtros, orden y tamaño viajan en la URL: navegar entre páginas los conserva
@@ -117,6 +119,10 @@ const detailUrl = (id) => {
           <AutocompleteSelect v-model="plate" name="patente" :options="options.equipment ?? []" placeholder="Elegí tractor o acoplado" />
           <span class="mt-1 block text-xs text-ink-muted">Trae todos los viajes del equipo, del más nuevo al más viejo.</span>
         </label>
+        <div class="block">
+          <span class="mb-1.5 block text-sm font-semibold text-ink">Chofer</span>
+          <AutocompleteSelect v-model="driver" name="chofer" :options="driverSelectOptions" placeholder="Todos los choferes" />
+        </div>
         <label class="block">
           <span class="mb-1.5 block text-sm font-semibold text-ink">Orden</span>
           <select name="orden" :class="fieldClass">
@@ -137,7 +143,7 @@ const detailUrl = (id) => {
     </PanelCard>
 
     <PanelCard v-if="trips.length === 0 && data.hasActiveFilters" title="Viajes">
-      <EmptyState title="Ningún viaje cumple estos filtros" description="Probá con otro período, estado o patente, o limpiá los filtros para ver todos los viajes." />
+      <EmptyState title="Ningún viaje cumple estos filtros" description="Probá con otro período, estado, patente o chofer, o limpiá los filtros para ver todos los viajes." />
       <div class="mt-2 text-center">
         <a :href="links.index" :class="secondaryButton">Limpiar filtros</a>
       </div>

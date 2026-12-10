@@ -49,6 +49,9 @@ final class GetOperationalTripsDashboardTest extends TestCase
         self::assertSame(1, $payload['currentTrips'][0]['tramos']);
         self::assertSame(2, $payload['currentTrips'][0]['paradas']);
         self::assertSame('Argentina', $payload['currentTrips'][0]['sucursal']);
+        self::assertSame([], $payload['closedTrips']);
+        self::assertSame(0, $payload['closedTripsTotal']);
+        self::assertNull($payload['links']['driverTrips']);
         self::assertSame([1, 2], $readModel->detailIds);
         self::assertSame([1, 1, 1, 1], array_map(static fn (array $item): int => $item['value'], $payload['statusBreakdown']));
         self::assertTrue($payload['canOperate']);
@@ -104,6 +107,118 @@ final class GetOperationalTripsDashboardTest extends TestCase
         self::assertSame(0, $payload['summary']['finalizados']);
         self::assertSame(2, $payload['summary']['active_total']);
         self::assertCount(2, $payload['currentTrips']);
+    }
+
+    public function testShowsClosedTripsOfTheFilteredDriverWithSettlementStatus(): void
+    {
+        $readModel = new DashboardReadModelFake();
+        $readModel->paidSettlementIds = [3];
+
+        $payload = (new GetOperationalTripsDashboard($readModel))->execute(
+            new ActorContext(1, 5, false, false, [], ['viajes.ver'], [10]),
+            new OperationalTripFilters(driverId: 11),
+        );
+
+        self::assertSame([3, 5], array_map(static fn (array $trip): int => $trip['id'], $payload['closedTrips']));
+        self::assertSame(2, $payload['closedTripsTotal']);
+        self::assertSame('Finalizado', $payload['closedTrips'][0]['estado_label']);
+        self::assertSame('2026-10-11 18:00:00', $payload['closedTrips'][0]['fecha_regreso']);
+        self::assertTrue($payload['closedTrips'][0]['liquidacion_pagada']);
+        self::assertFalse($payload['closedTrips'][1]['liquidacion_pagada']);
+        self::assertSame(base_url('viajes/operativos/3'), $payload['closedTrips'][0]['url']);
+        self::assertSame(base_url('viajes/operativos') . '?chofer=11', $payload['links']['driverTrips']);
+        // Una sola llamada a details() para los viajes en curso y los cerrados.
+        self::assertSame([1, 2, 3, 5], $readModel->detailIds);
+        self::assertSame([5, [3, 5]], $readModel->paidSettlementQuery);
+        // Sin permiso económico el panel se ve igual: no viajan importes.
+        self::assertFalse($payload['canSeeEconomics']);
+        self::assertArrayNotHasKey('billing_ars', $payload['closedTrips'][0]);
+    }
+
+    public function testClosedTripsRespectThePeriodAndTheLinkCarriesIt(): void
+    {
+        $payload = (new GetOperationalTripsDashboard(new DashboardReadModelFake()))->execute(
+            new ActorContext(1, 5, false, false, [], ['viajes.ver'], [10]),
+            new OperationalTripFilters(from: '2026-10-01', to: '2026-10-31', driverId: 11),
+        );
+
+        // El viaje 5 salió el 20/09: queda fuera del período.
+        self::assertSame([3], array_map(static fn (array $trip): int => $trip['id'], $payload['closedTrips']));
+        self::assertSame(1, $payload['closedTripsTotal']);
+        self::assertSame(
+            base_url('viajes/operativos') . '?chofer=11&desde=2026-10-01&hasta=2026-10-31',
+            $payload['links']['driverTrips'],
+        );
+
+        $empty = (new GetOperationalTripsDashboard(new DashboardReadModelFake()))->execute(
+            new ActorContext(1, 5, false, false, [], ['viajes.ver'], [10]),
+            new OperationalTripFilters(from: '2026-12-01', to: '2026-12-31', driverId: 11),
+        );
+
+        self::assertSame([], $empty['closedTrips']);
+        self::assertSame(0, $empty['closedTripsTotal']);
+    }
+
+    public function testClosedTripsAreLimitedToTheTenMostRecentOnes(): void
+    {
+        $readModel = new DashboardReadModelFake();
+        $readModel->rows = [];
+        $readModel->paidSettlementIds = [111];
+        for ($id = 100; $id <= 111; $id++) {
+            $day = $id - 99;
+            $readModel->rows[] = $this->finalizedRow($id, sprintf('2026-01-%02d 08:00:00', $day), sprintf('2026-01-%02d 18:00:00', $day));
+        }
+
+        $payload = (new GetOperationalTripsDashboard($readModel))->execute(
+            new ActorContext(1, 5, false, false, [], ['viajes.ver'], [10]),
+            new OperationalTripFilters(driverId: 11),
+        );
+
+        self::assertSame(12, $payload['closedTripsTotal']);
+        self::assertCount(10, $payload['closedTrips']);
+        self::assertSame(
+            [111, 110, 109, 108, 107, 106, 105, 104, 103, 102],
+            array_map(static fn (array $trip): int => $trip['id'], $payload['closedTrips']),
+        );
+        self::assertTrue($payload['closedTrips'][0]['liquidacion_pagada']);
+        self::assertFalse($payload['closedTrips'][1]['liquidacion_pagada']);
+    }
+
+    public function testClosedTripsOrderBreaksTiesByDepartureAndId(): void
+    {
+        $readModel = new DashboardReadModelFake();
+        $readModel->rows = [
+            $this->finalizedRow(20, '2026-10-01 08:00:00', '2026-10-10 18:00:00', '2026-09-30 08:00:00'),
+            $this->finalizedRow(21, '2026-10-02 08:00:00', '2026-10-10 18:00:00', '2026-09-01 08:00:00'),
+            $this->finalizedRow(22, '2026-10-02 08:00:00', '2026-10-10 18:00:00', '2026-10-01 08:00:00'),
+            $this->finalizedRow(23, '2026-10-02 08:00:00', '2026-10-10 18:00:00', '2026-10-01 08:00:00'),
+            // Un cancelado con el regreso más nuevo no entra al panel.
+            array_merge($this->finalizedRow(24, '2026-10-03 08:00:00', '2026-10-12 18:00:00'), ['estado' => 'CANCELADO']),
+        ];
+
+        $payload = (new GetOperationalTripsDashboard($readModel))->execute(
+            new ActorContext(1, 5, false, false, [], ['viajes.ver'], [10]),
+            new OperationalTripFilters(driverId: 11),
+        );
+
+        self::assertSame(
+            [23, 22, 21, 20],
+            array_map(static fn (array $trip): int => $trip['id'], $payload['closedTrips']),
+        );
+        self::assertSame(4, $payload['closedTripsTotal']);
+    }
+
+    /** @return array<string,mixed> */
+    private function finalizedRow(int $id, ?string $salidaReal, ?string $regresoReal, ?string $salidaPlanificada = null): array
+    {
+        return [
+            'id' => $id, 'numero' => $id, 'estado' => 'FINALIZADO', 'sucursal_id' => 10,
+            'fecha_salida_planificada' => $salidaPlanificada ?? $salidaReal,
+            'fecha_regreso_planificada' => $regresoReal,
+            'fecha_salida_real' => $salidaReal, 'fecha_regreso_real' => $regresoReal,
+            'km_salida' => 1000, 'km_regreso' => 1600, 'litros' => 100.0,
+            'combustible_ars' => 100000.0, 'gastos_ars' => 0.0, 'flete_facturacion_ars' => 500000.0,
+        ];
     }
 
     public function testDoesNotInventConsumptionWithoutReliableKilometres(): void
@@ -258,7 +373,7 @@ final class DashboardReadModelFake implements OperationalTripDashboardReadModel
     {
         $this->detailIds = $tripIds;
 
-        return [
+        $known = [
             1 => [
                 'tractor' => 'AA111AA · T01',
                 'choferes' => ['Juan Pérez'],
@@ -276,5 +391,35 @@ final class DashboardReadModelFake implements OperationalTripDashboardReadModel
                 'tramos' => 2,
             ],
         ];
+        $generic = [
+            'tractor' => 'AA111AA · T01',
+            'choferes' => ['Juan Pérez'],
+            'origen' => 'Rosario',
+            'destino' => 'Córdoba',
+            'paradas' => 1,
+            'tramos' => 1,
+        ];
+
+        $details = [];
+        foreach ($tripIds as $tripId) {
+            $details[(int) $tripId] = $known[(int) $tripId] ?? $generic;
+        }
+
+        return $details;
+    }
+
+    /** @var list<int> */
+    public array $paidSettlementIds = [];
+
+    public array $paidSettlementQuery = [];
+
+    public function paidSettlementTripIds(int $companyId, array $tripIds): array
+    {
+        $this->paidSettlementQuery = [$companyId, $tripIds];
+
+        return array_values(array_filter(
+            $tripIds,
+            fn (int $tripId): bool => in_array($tripId, $this->paidSettlementIds, true),
+        ));
     }
 }

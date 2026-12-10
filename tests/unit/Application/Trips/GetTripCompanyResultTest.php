@@ -256,4 +256,9 @@ final class CompanyResultReadModelFake implements OperationalTripReadModel
     {
         return [];
     }
+
+    public function driverOptions(int $companyId, ?array $branchIds): array
+    {
+        return [];
+    }
 }

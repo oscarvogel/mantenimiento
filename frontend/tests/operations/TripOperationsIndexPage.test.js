@@ -75,6 +75,29 @@ describe('viajes operativos', () => {
     wrapper.unmount()
   })
 
+  it('filtra por chofer preseleccionado y Limpiar lo quita', () => {
+    const payload = {
+      ...data,
+      filters: { ...data.filters, driverId: 11 },
+      options: { ...data.options, drivers: [{ id: 11, label: 'Juan Pérez' }, { id: 12, label: 'Ana Gómez' }] },
+    }
+    const wrapper = mount(TripOperationsIndexPage, { props: { data: payload } })
+
+    expect(wrapper.text()).toContain('Chofer')
+    const driver = wrapper.findAllComponents(AutocompleteSelect).find((component) => component.props('name') === 'chofer')
+    expect(driver).toBeTruthy()
+    expect(driver.props('options')).toEqual([
+      { value: '11', label: 'Juan Pérez' },
+      { value: '12', label: 'Ana Gómez' },
+    ])
+    expect(driver.props('modelValue')).toBe('11')
+    expect(wrapper.find('input[type="hidden"][name="chofer"]').element.value).toBe('11')
+
+    const clear = wrapper.findAll('a').find((link) => link.text() === 'Limpiar')
+    expect(clear.attributes('href')).toBe(data.links.index)
+    wrapper.unmount()
+  })
+
   it('avisa que el recorrido termino y que falta cerrar el viaje', () => {
     const payload = {
       ...data,
@@ -217,6 +240,7 @@ describe('paginación de viajes operativos (#532)', () => {
 
     const filtered = mount(TripOperationsIndexPage, { props: { data: pagedData(empty, { trips: [], hasActiveFilters: true }) } })
     expect(filtered.text()).toContain('Ningún viaje cumple estos filtros')
+    expect(filtered.text()).toContain('chofer')
     expect(filtered.text()).not.toContain('Todavía no hay viajes operativos')
 
     const none = mount(TripOperationsIndexPage, { props: { data: pagedData(empty, { trips: [], hasActiveFilters: false }) } })
