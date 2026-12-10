@@ -49,6 +49,8 @@ final class OperationsPayload
             $overviewPagination[$list]['perPageOptions'] = [5, 10, 25];
         }
 
+        $costTemplates = $source['costTemplates'] ?? [];
+
         return [
             'currentDateTime' => date('Y-m-d H:i:s'),
             'old' => $this->old(['codigo', 'patente', 'fecha_alta', 'anio', 'chasis', 'motor', 'observaciones']),
@@ -56,7 +58,8 @@ final class OperationsPayload
                 'equipmentIndex' => base_url('mantenimiento/equipos'),
                 'createEquipment' => base_url('mantenimiento/equipos'),
             ],
-            'can' => $source['can'] ?? [],
+            'can' => ($source['can'] ?? []) + ['useCostConcepts' => (bool) ($source['costConceptsEnabled'] ?? false)],
+            'costConcepts' => $source['costConcepts'] ?? [],
             'pagination' => $overviewPagination,
             'catalogs' => [
                 'branches' => array_map(fn (array $row): array => ['id' => (int) $row['id'], 'code' => $row['codigo'], 'name' => $row['nombre']], $source['branches'] ?? []),
@@ -113,6 +116,7 @@ final class OperationsPayload
                 'photoUrl' => isset($primaryPhotos[(int) ($row['equipo_id'] ?? 0)]) ? base_url('mantenimiento/equipos/' . $row['equipo_id'] . '/foto-principal?miniatura=1') : null,
                 'startUrl' => base_url('mantenimiento/ordenes/' . $row['id'] . '/iniciar'),
                 'closeUrl' => base_url('mantenimiento/ordenes/' . $row['id'] . '/cerrar'),
+                'costTemplate' => $costTemplates[(int) $row['id']] ?? [],
                 'tasks' => array_map(fn (array $task): array => [
                     'id' => (int) $task['id'], 'description' => $task['descripcion_solicitada'], 'status' => $task['estado'],
                 ], $row['tasks'] ?? []),

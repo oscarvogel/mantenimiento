@@ -128,7 +128,12 @@ const selectedPlanDefault = (equipment) => defaultFor(equipment, stateFor(equipm
 const changePlanService = (equipment) => applyDefaultToState(stateFor(equipment), selectedPlanDefault(equipment))
 const closeStateFor = (order) => {
   if (!closeForms[order.id]) {
-    closeForms[order.id] = { kilometers: '', hours: '', currentKm: order.currentKm, currentHours: order.currentHours, trabajo_realizado_correctivo: '', costo_mano_obra: '0', costo_repuestos: '0', otros_costos: '0', repuestos: [], tasks: {} }
+    closeForms[order.id] = {
+      kilometers: '', hours: '', currentKm: order.currentKm, currentHours: order.currentHours, trabajo_realizado_correctivo: '', costo_mano_obra: '0', costo_repuestos: '0', otros_costos: '0', repuestos: [], tasks: {},
+      // Conceptos que el tipo de servicio de la orden trae precargados.
+      costos: (order.costTemplate ?? []).map((line) => ({ concepto_id: String(line.conceptId), cantidad: String(line.quantity), importe_unitario: String(line.unitPrice) })),
+      costo_sin_monto_motivo: '',
+    }
   }
   for (const task of order.tasks ?? []) {
     if (!closeForms[order.id].tasks[task.id]) closeForms[order.id].tasks[task.id] = { resultado: '', detalle: '' }
@@ -233,6 +238,6 @@ if (initialQuery.get('ot_correctiva') === '1') {
       </section>
     </div>
 
-    <WorkOrderClosureModal v-if="activeCloseOrder" :order="activeCloseOrder" :csrf="data.csrf" :form-state="closeStateFor(activeCloseOrder)" @close="closeCloseModal" @update:form-state="updateCloseForm" />
+    <WorkOrderClosureModal v-if="activeCloseOrder" :order="activeCloseOrder" :csrf="data.csrf" :form-state="closeStateFor(activeCloseOrder)" :cost-concepts="data.costConcepts ?? []" :use-cost-concepts="Boolean(data.can?.useCostConcepts)" @close="closeCloseModal" @update:form-state="updateCloseForm" />
   </div>
 </template>

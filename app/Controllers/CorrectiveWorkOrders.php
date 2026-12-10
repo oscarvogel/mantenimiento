@@ -9,9 +9,14 @@ use App\Application\Assets\Attachment\UploadEquipmentAttachmentHandler;
 use App\Application\Identity\ActorContext;
 use App\Application\MaintenanceCircuit\RegisterReadingAndReevaluate;
 use App\Application\Measurement\RegisterReadingCommand;
+use App\Application\WorkOrders\OrderCostLinesResolver;
 use App\Application\WorkOrders\WorkOrderActorScope;
 use App\Domain\Measurement\EquipmentReading;
+use App\Domain\WorkOrders\OrderCostBreakdown;
+use App\Domain\WorkOrders\OrderCostClosureInput;
+use App\Domain\WorkOrders\OrderCostLine;
 use App\Infrastructure\Identity\SessionActorContext;
+use App\Infrastructure\WorkOrders\CodeIgniterCostConceptCatalog;
 use App\Infrastructure\WorkOrders\CodeIgniterWorkOrderNumberGenerator;
 use CodeIgniter\HTTP\RedirectResponse;
 use DateTimeImmutable;
@@ -70,7 +75,7 @@ final class CorrectiveWorkOrders extends BaseController
             $labor = $this->money($this->request->getPost('costo_mano_obra'), 'El costo de mano de obra no es válido.');
             $parts = $this->money($this->request->getPost('costo_repuestos'), 'El costo de repuestos no es válido.');
             $other = $this->money($this->request->getPost('otros_costos'), 'El valor de otros costos no es válido.');
-            $total = round($labor + $parts + $other, 2);
+            $costs = $this->resolveCosts($database, $actor, $scope->companyId(), $labor, $parts, $other);
             $observations = $this->nullableString($this->request->getPost('observaciones'));
             $now = date('Y-m-d H:i:s');
 
@@ -101,10 +106,11 @@ final class CorrectiveWorkOrders extends BaseController
                 'horas_salida' => $outputHours,
                 'diagnostico' => $problem,
                 'trabajo_realizado' => $workPerformed,
-                'costo_mano_obra' => $labor,
-                'costo_repuestos' => $parts,
-                'otros_costos' => $other,
-                'costo_total' => $total,
+                'costo_mano_obra' => $costs['totals']['costo_mano_obra'],
+                'costo_repuestos' => $costs['totals']['costo_repuestos'],
+                'otros_costos' => $costs['totals']['otros_costos'],
+                'costo_total' => $costs['totals']['costo_total'],
+                'costo_sin_monto_motivo' => $costs['motivo'],
                 'observaciones' => $observations,
                 'estado' => 'FINALIZADA',
                 'created_at' => $now,
@@ -116,6 +122,7 @@ final class CorrectiveWorkOrders extends BaseController
             if ($orderId <= 0) {
                 throw new DomainException('No se pudo registrar la OT correctiva.');
             }
+            $this->persistCostLines($database, $scope->companyId(), $orderId, $costs['lines'], $actor->userId());
             $this->persistParts($database, $scope->companyId(), $orderId);
 
             $database->table('orden_estado_historial')->insert([
@@ -197,7 +204,7 @@ final class CorrectiveWorkOrders extends BaseController
             $labor = $this->money($this->request->getPost('costo_mano_obra'), 'El costo de mano de obra no es válido.');
             $parts = $this->money($this->request->getPost('costo_repuestos'), 'El costo de repuestos no es válido.');
             $other = $this->money($this->request->getPost('otros_costos'), 'El valor de otros costos no es válido.');
-            $total = round($labor + $parts + $other, 2);
+            $costs = $this->resolveCosts($database, $actor, $scope->companyId(), $labor, $parts, $other);
             $outputKm = $this->nullableNonNegativeInt($this->request->getPost('km_salida'), 'El kilometraje de salida no es válido.');
             $outputHours = $this->nullableDecimal($this->request->getPost('horas_salida'), 'El horómetro de salida no es válido.');
             $completedAt = new DateTimeImmutable((string) ($this->request->getPost('fecha_servicio') ?: 'now'));
@@ -227,16 +234,18 @@ final class CorrectiveWorkOrders extends BaseController
                     'diagnostico' => $diagnosis ?? $row['diagnostico'],
                     'km_salida' => $outputKm,
                     'horas_salida' => $outputHours,
-                    'costo_mano_obra' => $labor,
-                    'costo_repuestos' => $parts,
-                    'otros_costos' => $other,
-                    'costo_total' => $total,
+                    'costo_mano_obra' => $costs['totals']['costo_mano_obra'],
+                    'costo_repuestos' => $costs['totals']['costo_repuestos'],
+                    'otros_costos' => $costs['totals']['otros_costos'],
+                    'costo_total' => $costs['totals']['costo_total'],
+                    'costo_sin_monto_motivo' => $costs['motivo'],
                     'observaciones' => $observations,
                     'fecha_finalizacion' => $completedAt->format('Y-m-d 23:59:59'),
                     'estado' => 'FINALIZADA',
                     'updated_at' => $now,
                     'updated_by' => $actor->userId(),
                 ]);
+            $this->persistCostLines($database, $scope->companyId(), $orderId, $costs['lines'], $actor->userId());
             $this->persistParts($database, $scope->companyId(), $orderId);
             $database->table('orden_estado_historial')->insert([
                 'empresa_id' => $scope->companyId(),
@@ -367,6 +376,52 @@ final class CorrectiveWorkOrders extends BaseController
     {
         $value = trim((string) $value);
         return $value === '' ? null : $value;
+    }
+
+    /**
+     * Conceptos de costo del cierre correctivo.
+     *
+     * Las líneas del catálogo mandan sobre los tres importes sueltos: si hay conceptos, el
+     * costo de la orden es la suma de sus líneas. Sin conceptos, el cierre se comporta
+     * como siempre. Con el catálogo habilitado no se admite cerrar con un cero mudo.
+     *
+     * @return array{lines: list<OrderCostLine>, totals: array<string,string>, motivo: ?string}
+     */
+    private function resolveCosts(object $database, ActorContext $actor, int $companyId, float $labor, float $parts, float $other): array
+    {
+        $usesConcepts = $actor->hasPermission('costos_conceptos.ver');
+        $rows = OrderCostClosureInput::normalizeRows($this->request->getPost('costos'), $usesConcepts);
+        $reason = OrderCostClosureInput::withoutAmountReason($this->request->getPost('costo_sin_monto_motivo'));
+        $lines = (new OrderCostLinesResolver(new CodeIgniterCostConceptCatalog($database)))->resolve($companyId, $rows);
+
+        OrderCostClosureInput::assertNotSilentlyZero($usesConcepts, $lines !== [], ($labor + $parts + $other) > 0, $reason);
+
+        $totals = $lines === []
+            ? [
+                'costo_mano_obra' => number_format($labor, 2, '.', ''),
+                'costo_repuestos' => number_format($parts, 2, '.', ''),
+                'otros_costos' => number_format($other, 2, '.', ''),
+                'costo_total' => number_format(round($labor + $parts + $other, 2), 2, '.', ''),
+            ]
+            : OrderCostBreakdown::totals($lines);
+
+        return ['lines' => $lines, 'totals' => $totals, 'motivo' => $reason];
+    }
+
+    /** @param list<OrderCostLine> $lines */
+    private function persistCostLines(object $database, int $companyId, int $orderId, array $lines, int $actorUserId): void
+    {
+        $database->table('orden_costos')->where('empresa_id', $companyId)->where('orden_id', $orderId)->delete();
+
+        foreach ($lines as $line) {
+            $database->table('orden_costos')->insert([
+                'empresa_id' => $companyId,
+                'orden_id' => $orderId,
+                ...$line->toRow(),
+                'created_at' => date('Y-m-d H:i:s'),
+                'created_by' => $actorUserId,
+            ]);
+        }
     }
 
     private function persistParts(object $database, int $companyId, int $orderId): void

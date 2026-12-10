@@ -271,4 +271,139 @@ final class ClosePreventiveOrderTest extends CIUnitTestCase
         self::assertSame(15000, $port->closure['repuestos'][0]['garantia_km']);
         self::assertSame('250.5', $port->closure['repuestos'][0]['garantia_horas']);
     }
+
+    public function testReenviaLosConceptosDeCostoAlPuerto(): void
+    {
+        $port = new class implements PreventiveOrderClosurePort {
+            public array $closure = [];
+
+            public function close(int $companyId, ?array $branchIds, int $orderId, array $closure, int $actorUserId, bool $registerReading = true): array
+            {
+                $this->closure = $closure;
+
+                return ['numero' => 'OT-2026-000001'];
+            }
+        };
+        $actor = new ActorContext(9, 3, false, true, ['Administrador'], ['ordenes.cerrar', 'costos_conceptos.ver'], []);
+
+        (new ClosePreventiveOrder($port))->execute($actor, 12, [
+            'trabajo_realizado' => 'Cambio de filtros',
+            'fecha_servicio' => '2026-08-08',
+            'costos' => [
+                ['concepto_id' => '7', 'nombre' => 'Filtro', 'categoria' => 'REPUESTO', 'cantidad' => '2', 'importe_unitario' => '1500'],
+                ['concepto_id' => '', 'nombre' => '', 'cantidad' => '1', 'importe_unitario' => '0'],
+            ],
+        ]);
+
+        self::assertCount(1, $port->closure['costos'], 'La fila vacía del formulario no viaja al puerto.');
+        self::assertSame('7', $port->closure['costos'][0]['concepto_id']);
+        self::assertSame('2', $port->closure['costos'][0]['cantidad']);
+        self::assertNull($port->closure['costo_sin_monto_motivo']);
+    }
+
+    public function testRechazaConceptosDeCostoSinPermiso(): void
+    {
+        $port = new class implements PreventiveOrderClosurePort {
+            public function close(int $companyId, ?array $branchIds, int $orderId, array $closure, int $actorUserId, bool $registerReading = true): array
+            {
+                self::fail('The port must not be called.');
+            }
+        };
+        $actor = new ActorContext(9, 3, false, true, ['Administrador'], ['ordenes.cerrar'], []);
+
+        $this->expectException(DomainException::class);
+        $this->expectExceptionMessage('permiso');
+
+        (new ClosePreventiveOrder($port))->execute($actor, 12, [
+            'trabajo_realizado' => 'Cambio de filtros',
+            'fecha_servicio' => '2026-08-08',
+            'costos' => [['concepto_id' => '7', 'cantidad' => '1', 'importe_unitario' => '1500']],
+        ]);
+    }
+
+    public function testExigeMotivoCuandoSeCierraSinCostoConElCatalogoHabilitado(): void
+    {
+        $port = new class implements PreventiveOrderClosurePort {
+            public function close(int $companyId, ?array $branchIds, int $orderId, array $closure, int $actorUserId, bool $registerReading = true): array
+            {
+                self::fail('The port must not be called.');
+            }
+        };
+        $actor = new ActorContext(9, 3, false, true, ['Administrador'], ['ordenes.cerrar', 'costos_conceptos.ver'], []);
+
+        $this->expectException(DomainException::class);
+        $this->expectExceptionMessage('sin costo');
+
+        (new ClosePreventiveOrder($port))->execute($actor, 12, [
+            'trabajo_realizado' => 'Cambio de filtros',
+            'fecha_servicio' => '2026-08-08',
+        ]);
+    }
+
+    public function testAceptaElMotivoPorElQueSeCierraSinCosto(): void
+    {
+        $port = new class implements PreventiveOrderClosurePort {
+            public array $closure = [];
+
+            public function close(int $companyId, ?array $branchIds, int $orderId, array $closure, int $actorUserId, bool $registerReading = true): array
+            {
+                $this->closure = $closure;
+
+                return ['numero' => 'OT-2026-000001'];
+            }
+        };
+        $actor = new ActorContext(9, 3, false, true, ['Administrador'], ['ordenes.cerrar', 'costos_conceptos.ver'], []);
+
+        (new ClosePreventiveOrder($port))->execute($actor, 12, [
+            'trabajo_realizado' => 'Cambio de filtros',
+            'fecha_servicio' => '2026-08-08',
+            'costo_sin_monto_motivo' => ' Cubierto por garantía del proveedor ',
+        ]);
+
+        self::assertSame('Cubierto por garantía del proveedor', $port->closure['costo_sin_monto_motivo']);
+    }
+
+    public function testRechazaUnMotivoDemasiadoCorto(): void
+    {
+        $port = new class implements PreventiveOrderClosurePort {
+            public function close(int $companyId, ?array $branchIds, int $orderId, array $closure, int $actorUserId, bool $registerReading = true): array
+            {
+                self::fail('The port must not be called.');
+            }
+        };
+        $actor = new ActorContext(9, 3, false, true, ['Administrador'], ['ordenes.cerrar', 'costos_conceptos.ver'], []);
+
+        $this->expectException(DomainException::class);
+        $this->expectExceptionMessage('al menos 5 caracteres');
+
+        (new ClosePreventiveOrder($port))->execute($actor, 12, [
+            'trabajo_realizado' => 'Cambio de filtros',
+            'fecha_servicio' => '2026-08-08',
+            'costo_sin_monto_motivo' => 'nada',
+        ]);
+    }
+
+    public function testSinCatalogoElCierreSinCostoSigueSiendoValido(): void
+    {
+        $port = new class implements PreventiveOrderClosurePort {
+            public array $closure = [];
+
+            public function close(int $companyId, ?array $branchIds, int $orderId, array $closure, int $actorUserId, bool $registerReading = true): array
+            {
+                $this->closure = $closure;
+
+                return ['numero' => 'OT-2026-000001'];
+            }
+        };
+        $actor = new ActorContext(9, 3, false, true, ['Administrador'], ['ordenes.cerrar'], []);
+
+        (new ClosePreventiveOrder($port))->execute($actor, 12, [
+            'trabajo_realizado' => 'Cambio de filtros',
+            'fecha_servicio' => '2026-08-08',
+        ]);
+
+        self::assertSame('0.00', $port->closure['costo_total']);
+        self::assertSame([], $port->closure['costos']);
+        self::assertNull($port->closure['costo_sin_monto_motivo']);
+    }
 }

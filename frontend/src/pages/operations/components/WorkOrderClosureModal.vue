@@ -1,6 +1,7 @@
 <script setup>
 import * as uiLabels from '../../../ui/labels.js'
 import BaseDialog from '../../../ui/BaseDialog.vue'
+import ConceptPicker from './ConceptPicker.vue'
 import { computed } from 'vue'
 import CsrfInput from './CsrfInput.vue'
 import FormField from './FormField.vue'
@@ -11,6 +12,8 @@ const props = defineProps({
   order: { type: Object, required: true },
   csrf: { type: Object, required: true },
   formState: { type: Object, required: true },
+  costConcepts: { type: Array, default: () => [] },
+  useCostConcepts: { type: Boolean, default: false },
 })
 const emit = defineEmits(['close', 'update:formState'])
 
@@ -31,11 +34,42 @@ const numericCost = (value) => {
   const parsed = Number(normalized)
   return Number.isFinite(parsed) && parsed >= 0 ? parsed : 0
 }
-const costTotal = computed(() => (
-  numericCost(props.formState.costo_mano_obra)
-  + numericCost(props.formState.costo_repuestos)
-  + numericCost(props.formState.otros_costos)
-))
+
+// Conceptos de costo: llegan precargados del tipo de servicio y el operador confirma,
+// ajusta o quita. El importe de cada línea es cantidad × importe unitario, redondeado
+// una sola vez al centavo; el servidor recalcula el total y no acepta un importe propio.
+if (!Array.isArray(props.formState.costos)) props.formState.costos = []
+if (props.formState.costo_sin_monto_motivo === undefined) props.formState.costo_sin_monto_motivo = ''
+
+const conceptById = (id) => props.costConcepts.find((concept) => String(concept.id) === String(id)) ?? null
+const lineAmount = (line) => {
+  const quantity = numericCost(line.cantidad)
+  const unitPrice = numericCost(line.importe_unitario)
+  return Math.round(quantity * unitPrice * 100) / 100
+}
+const lineEditable = (line) => {
+  const concept = conceptById(line.concepto_id)
+  return concept ? concept.editable !== false : true
+}
+const originLabel = (line) => {
+  const concept = conceptById(line.concepto_id)
+  if (!concept) return 'Importe informado'
+  const samePrice = Number(String(line.importe_unitario ?? '').replace(',', '.')) === Number(concept.unitPrice)
+  return samePrice ? 'Precio de lista' : 'Importe ajustado'
+}
+const hasCostLines = computed(() => (props.formState.costos ?? []).some((line) => String(line.concepto_id ?? '') !== ''))
+const requiresReason = computed(() => props.useCostConcepts
+  && !hasCostLines.value
+  && numericCost(props.formState.costo_mano_obra) + numericCost(props.formState.costo_repuestos) + numericCost(props.formState.otros_costos) === 0)
+
+const addCost = () => { props.formState.costos.push({ concepto_id: '', cantidad: '1', importe_unitario: '0' }) }
+const removeCost = (index) => { props.formState.costos.splice(index, 1) }
+
+const costTotal = computed(() => (props.useCostConcepts
+  ? (props.formState.costos ?? []).reduce((total, line) => total + lineAmount(line), 0)
+  : numericCost(props.formState.costo_mano_obra)
+    + numericCost(props.formState.costo_repuestos)
+    + numericCost(props.formState.otros_costos)))
 const formattedCostTotal = computed(() => costTotal.value.toLocaleString('es-AR', {
   minimumFractionDigits: 2,
   maximumFractionDigits: 2,
@@ -130,7 +164,51 @@ const removePart = (index) => { props.formState.repuestos?.splice(index, 1) }
           </div>
         </div>
 
-        <fieldset class="grid gap-4 rounded-2xl bg-surface-subtle p-4">
+        <fieldset v-if="useCostConcepts" class="grid gap-4 rounded-2xl bg-surface-subtle p-4">
+          <div>
+            <legend class="text-base font-bold text-ink">Conceptos del servicio</legend>
+            <p class="mt-1 text-sm text-ink-muted">Llegaron precargados los del tipo de servicio. Confirmá, ajustá el importe o quitá lo que no corresponda: el total se calcula solo.</p>
+          </div>
+
+          <div v-if="formState.costos?.length" class="grid gap-3">
+            <article v-for="(line, index) in formState.costos" :key="index" class="grid gap-3 rounded-card bg-surface-raised p-3 sm:grid-cols-2 lg:grid-cols-4 shadow-card">
+              <FormField label="Concepto *" :for-id="`order-${order.id}-cost-${index}-concept`" class="sm:col-span-2">
+                <ConceptPicker
+                  v-model="line.concepto_id"
+                  :concepts="costConcepts"
+                  :input-id="`order-${order.id}-cost-${index}-concept`"
+                  :name="`costos[${index}][concepto_id]`"
+                />
+              </FormField>
+              <FormField label="Cantidad" :for-id="`order-${order.id}-cost-${index}-quantity`">
+                <input :id="`order-${order.id}-cost-${index}-quantity`" v-model="line.cantidad" type="number" min="0.001" step="0.001" :name="`costos[${index}][cantidad]`" :class="fieldClass" />
+              </FormField>
+              <FormField label="Importe unitario" :for-id="`order-${order.id}-cost-${index}-price`" :hint="lineEditable(line) ? '' : 'Este concepto no admite cambio de importe.'">
+                <input :id="`order-${order.id}-cost-${index}-price`" v-model="line.importe_unitario" type="number" min="0" step="0.01" :name="`costos[${index}][importe_unitario]`" :disabled="!lineEditable(line)" :class="fieldClass" />
+              </FormField>
+              <div class="flex flex-wrap items-center justify-between gap-2 sm:col-span-2 lg:col-span-4">
+                <p class="text-sm text-ink-muted">Importe: <strong class="text-ink">$ {{ lineAmount(line).toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) }}</strong> · {{ originLabel(line) }}</p>
+                <button type="button" class="text-sm font-semibold text-danger-strong hover:text-danger" @click="removeCost(index)">Quitar concepto</button>
+              </div>
+            </article>
+          </div>
+          <p v-else class="text-sm text-ink-muted">Esta orden se cierra sin conceptos de costo.</p>
+
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <button type="button" :class="secondaryButton" @click="addCost">Agregar concepto</button>
+            <div class="rounded-lg border border-primary/20 bg-primary-subtle px-4 py-3" data-testid="work-order-cost-total">
+              <p class="text-xs font-bold uppercase tracking-wide text-primary">Total</p>
+              <p class="mt-1 text-xl font-bold text-ink">$ {{ formattedCostTotal }}</p>
+            </div>
+          </div>
+
+          <FormField v-if="requiresReason" label="Motivo por el que se cierra sin costo *" :for-id="`order-${order.id}-cost-reason`" hint="Mínimo 5 caracteres. Queda asentado en la orden.">
+            <input :id="`order-${order.id}-cost-reason`" v-model="formState.costo_sin_monto_motivo" type="text" name="costo_sin_monto_motivo" minlength="5" maxlength="255" required :class="fieldClass" placeholder="Ej.: trabajo cubierto por garantía" />
+          </FormField>
+          <p class="text-xs text-ink-muted">El total definitivo se recalcula en el servidor a partir de los conceptos.</p>
+        </fieldset>
+
+        <fieldset v-else class="grid gap-4 rounded-2xl bg-surface-subtle p-4">
           <div>
             <legend class="text-base font-bold text-ink">Costos del servicio</legend>
             <p class="mt-1 text-sm text-ink-muted">Informá los montos del cierre. Si un concepto no tuvo costo, dejalo en 0.</p>
