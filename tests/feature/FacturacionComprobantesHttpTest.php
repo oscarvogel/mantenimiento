@@ -12,8 +12,10 @@ use App\Application\Facturacion\ConsultarEstadoComprobante;
 use App\Application\Facturacion\EmitirComprobante;
 use App\Application\Facturacion\GetComprobanteFicha;
 use App\Application\Facturacion\GetComprobanteForm;
+use App\Application\Facturacion\GenerateComprobantePdf;
 use App\Application\Facturacion\ListComprobantes;
 use App\Application\Facturacion\Port\ArcaGateway;
+use App\Application\Facturacion\Port\ComprobantePdfRenderer;
 use App\Application\Facturacion\PrepararEmisionComprobante;
 use App\Infrastructure\Facturacion\CodeIgniterClienteFiscalReader;
 use App\Infrastructure\Facturacion\CodeIgniterComprobanteRepository;
@@ -41,6 +43,7 @@ final class FacturacionComprobantesHttpTest extends CIUnitTestCase
     private \CodeIgniter\Database\BaseConnection $database;
     private FacturacionFakeArcaGateway $gateway;
     private FacturacionPayloadCapturingRenderer $renderer;
+    private FacturacionPdfRendererFake $pdfRenderer;
     private string $originalPrefix = '';
 
     protected function setUp(): void
@@ -73,6 +76,7 @@ final class FacturacionComprobantesHttpTest extends CIUnitTestCase
             new AplicadorResultadoArca(),
         ));
         Services::injectMock('renderer', $this->renderer = new FacturacionPayloadCapturingRenderer());
+        Services::injectMock('comprobantePdfRenderer', $this->pdfRenderer = new FacturacionPdfRendererFake());
     }
 
     protected function tearDown(): void
@@ -93,6 +97,7 @@ final class FacturacionComprobantesHttpTest extends CIUnitTestCase
         self::assertInstanceOf(GetComprobanteForm::class, service('getFacturacionComprobanteForm'));
         self::assertInstanceOf(BuscarClientesFacturacion::class, service('buscarClientesFacturacion'));
         self::assertInstanceOf(PrepararEmisionComprobante::class, service('prepararEmisionComprobante'));
+        self::assertInstanceOf(GenerateComprobantePdf::class, service('generateComprobantePdf'));
     }
 
     public function testAnonymousIsSentToLogin(): void
@@ -101,6 +106,7 @@ final class FacturacionComprobantesHttpTest extends CIUnitTestCase
         $this->get('mantenimiento/facturacion/emitir')->assertRedirect();
         $this->get('mantenimiento/facturacion/clientes?q=Acme')->assertRedirect();
         $this->get('mantenimiento/facturacion/1')->assertRedirect();
+        $this->get('mantenimiento/facturacion/1/imprimir')->assertRedirect();
     }
 
     public function testEveryRouteRequiresItsPermission(): void
@@ -112,6 +118,7 @@ final class FacturacionComprobantesHttpTest extends CIUnitTestCase
             "get('facturacion/clientes'" => 'facturacion.emitir',
             "post('facturacion'" => 'facturacion.emitir',
             "post('facturacion/(:num)/consultar'" => 'facturacion.emitir',
+            "get('facturacion/(:num)/imprimir'" => 'facturacion.imprimir',
             "get('facturacion/(:num)'" => 'facturacion.ver',
         ];
 
@@ -281,6 +288,57 @@ final class FacturacionComprobantesHttpTest extends CIUnitTestCase
 
         $this->actingAs(13)->get('mantenimiento/facturacion/501')->assertRedirectTo(base_url('mantenimiento/facturacion'));
         self::assertStringContainsString('no existe o no pertenece', (string) session()->getFlashdata('error'));
+    }
+
+    public function testAuthorizedComprobanteIsPrintedAsPdfForOperator(): void
+    {
+        $this->insertComprobante(600, 7, 10, 'AUTORIZADO', 'fact-pdf');
+
+        $response = $this->actingAs(12)->get('mantenimiento/facturacion/600/imprimir');
+
+        $response->assertStatus(200);
+        self::assertStringContainsString('application/pdf', (string) $response->response()->getHeaderLine('Content-Type'));
+        self::assertStringContainsString('inline;', (string) $response->response()->getHeaderLine('Content-Disposition'));
+        self::assertStringStartsWith('%PDF-1.4 prueba', (string) $response->response()->getBody());
+        self::assertSame('74000000000001', $this->pdfRenderer->recibidoComprobante['comprobante']['cae'] ?? null);
+    }
+
+    public function testPrintingWithoutThePrintPermissionIsForbidden(): void
+    {
+        $this->insertComprobante(600, 7, 10, 'AUTORIZADO', 'fact-pdf');
+
+        $this->actingAs(13)->get('mantenimiento/facturacion/600/imprimir')->assertStatus(403);
+    }
+
+    public function testPrintingAnotherTenantComprobanteIsNotAllowed(): void
+    {
+        $this->insertComprobante(601, 8, 12, 'AUTORIZADO', 'fact-ajena-pdf');
+
+        $response = $this->actingAs(12)->get('mantenimiento/facturacion/601/imprimir');
+
+        $response->assertRedirectTo(base_url('mantenimiento/facturacion/601'));
+        self::assertStringContainsString('no existe o no pertenece', (string) session()->getFlashdata('error'));
+    }
+
+    public function testFichaOnlyOffersReprintForAnAuthorizedComprobante(): void
+    {
+        $this->insertComprobante(600, 7, 10, 'AUTORIZADO', 'fact-pdf');
+        $this->insertComprobante(602, 7, 10, 'RECHAZADO', 'fact-no-pdf');
+
+        $this->actingAs(12)->get('mantenimiento/facturacion/600')->assertStatus(200);
+        $autorizado = $this->payload()['data'];
+        self::assertTrue($autorizado['reimpresionDisponible']);
+        self::assertNull($autorizado['avisoReimpresion']);
+
+        $this->actingAs(12)->get('mantenimiento/facturacion/602')->assertStatus(200);
+        $rechazado = $this->payload()['data'];
+        self::assertFalse($rechazado['reimpresionDisponible']);
+        self::assertStringContainsString('autorizado', (string) $rechazado['avisoReimpresion']);
+
+        $this->actingAs(13)->get('mantenimiento/facturacion/600')->assertStatus(200);
+        $sinPermiso = $this->payload()['data'];
+        self::assertFalse($sinPermiso['reimpresionDisponible']);
+        self::assertStringContainsString('No tenés permiso', (string) $sinPermiso['avisoReimpresion']);
     }
 
     public function testAutocompleteReturnsOnlyCompanyClientsAndTheFiscalFlag(): void
@@ -456,6 +514,13 @@ final class FacturacionComprobantesHttpTest extends CIUnitTestCase
             'estado' => $estado,
             'cae' => $estado === 'AUTORIZADO' ? '74000000000001' : null,
             'anulado' => 0,
+            'emisor_cuit' => '23280597864',
+            'emisor_razon_social' => 'PAWLUK DUBLIN, MARIELA ELISA',
+            'emisor_domicilio' => 'Concepción del Uruguay 2064',
+            'emisor_condicion_iva_id' => 1,
+            'emisor_ingresos_brutos' => '9146718849',
+            'emisor_inicio_actividades' => '2009-07-01',
+            'emisor_cuit_certificado' => '20233472035',
         ]);
     }
 
@@ -539,7 +604,11 @@ final class FacturacionComprobantesHttpTest extends CIUnitTestCase
             . 'imp_tot_conc DECIMAL(18,2) NOT NULL DEFAULT 0, imp_op_ex DECIMAL(18,2) NOT NULL DEFAULT 0, '
             . "estado VARCHAR(20) NOT NULL DEFAULT 'BORRADOR', cae VARCHAR(20) NULL, "
             . 'cae_vencimiento DATE NULL, observaciones TEXT NULL, anulado TINYINT DEFAULT 0, '
-            . 'anulacion_motivo VARCHAR(255) NULL, created_at DATETIME NULL, updated_at DATETIME NULL)'
+            . 'anulacion_motivo VARCHAR(255) NULL, emisor_cuit VARCHAR(11) NULL, '
+            . 'emisor_razon_social VARCHAR(180) NULL, emisor_domicilio VARCHAR(240) NULL, '
+            . 'emisor_condicion_iva_id INT NULL, emisor_ingresos_brutos VARCHAR(40) NULL, '
+            . 'emisor_inicio_actividades DATE NULL, emisor_cuit_certificado VARCHAR(11) NULL, '
+            . 'created_at DATETIME NULL, updated_at DATETIME NULL)'
         );
         $this->database->query('CREATE UNIQUE INDEX uq_comprobantes_venta_referencia ON comprobantes_venta (empresa_id, external_reference)');
         $this->database->query(
@@ -547,13 +616,42 @@ final class FacturacionComprobantesHttpTest extends CIUnitTestCase
             . 'id INTEGER PRIMARY KEY AUTOINCREMENT, comprobante_id INTEGER NOT NULL, secuencia INT NOT NULL, '
             . 'descripcion VARCHAR(255) NOT NULL, cantidad DECIMAL(18,4) NOT NULL, '
             . 'precio_unitario DECIMAL(18,4) NOT NULL, importe DECIMAL(18,2) NOT NULL, '
-            . 'alicuota_iva_id INT NULL, equipo_id INT NULL)'
+            . 'alicuota_iva_id INT NULL, alicuota_porcentaje DECIMAL(6,3) NULL, equipo_id INT NULL)'
         );
         $this->database->query(
             'CREATE TABLE comprobantes_venta_estados ('
             . 'id INTEGER PRIMARY KEY AUTOINCREMENT, comprobante_id INTEGER NOT NULL, estado VARCHAR(20) NOT NULL, '
             . 'fecha DATETIME NOT NULL, codigo VARCHAR(20) NULL, detalle TEXT NULL)'
         );
+        $this->database->query(
+            'CREATE TABLE facturacion_emisores ('
+            . 'id INTEGER PRIMARY KEY AUTOINCREMENT, empresa_id INTEGER NOT NULL UNIQUE, cuit VARCHAR(11) NOT NULL, '
+            . 'razon_social VARCHAR(180) NOT NULL, nombre_fantasia VARCHAR(180) NULL, domicilio VARCHAR(240) NOT NULL, '
+            . 'localidad VARCHAR(120) NOT NULL, provincia VARCHAR(120) NOT NULL, codigo_postal VARCHAR(20) NOT NULL, '
+            . 'condicion_iva_id INT NOT NULL, ingresos_brutos VARCHAR(40) NULL, inicio_actividades DATE NULL, '
+            . 'activo TINYINT DEFAULT 1)'
+        );
+        $this->database->query(
+            'CREATE TABLE facturacion_conexiones ('
+            . 'id INTEGER PRIMARY KEY AUTOINCREMENT, empresa_id INTEGER NOT NULL UNIQUE, base_url TEXT NOT NULL, '
+            . 'ambiente TEXT NOT NULL, api_key_cifrada TEXT NOT NULL, timeout_segundos INTEGER DEFAULT 60, '
+            . 'cuit_emisor VARCHAR(11) NULL, activo INTEGER DEFAULT 1, created_at DATETIME NULL, updated_at DATETIME NULL)'
+        );
+
+        $this->database->table('facturacion_emisores')->insertBatch([
+            [
+                'empresa_id' => 7, 'cuit' => '23280597864', 'razon_social' => 'PAWLUK DUBLIN, MARIELA ELISA',
+                'nombre_fantasia' => 'TSA', 'domicilio' => 'Concepción del Uruguay 2064', 'localidad' => 'Oberá',
+                'provincia' => 'Misiones', 'codigo_postal' => '3360', 'condicion_iva_id' => 1,
+                'ingresos_brutos' => '9146718849', 'inicio_actividades' => '2009-07-01', 'activo' => 1,
+            ],
+            [
+                'empresa_id' => 8, 'cuit' => '20111111112', 'razon_social' => 'Otra S.A.',
+                'nombre_fantasia' => 'Otra', 'domicilio' => 'Posadas 100', 'localidad' => 'Posadas',
+                'provincia' => 'Misiones', 'codigo_postal' => '3300', 'condicion_iva_id' => 1,
+                'ingresos_brutos' => null, 'inicio_actividades' => null, 'activo' => 1,
+            ],
+        ]);
 
         $this->database->table('clientes')->insertBatch([
             ['id' => 10, 'empresa_id' => 7, 'nombre' => 'Acme S.A.', 'identificacion_fiscal' => '30-71234567-8', 'identificacion_fiscal_tipo' => 80, 'condicion_iva_receptor_id' => 1, 'activo' => 1, 'deleted_at' => null],
@@ -571,6 +669,7 @@ final class FacturacionComprobantesHttpTest extends CIUnitTestCase
     {
         $tables = [
             'comprobantes_venta_estados', 'comprobantes_venta_detalle', 'comprobantes_venta',
+            'facturacion_emisores', 'facturacion_conexiones',
             'facturacion_referencias_contables', 'clientes',
             'usuario_sucursales', 'rol_permisos', 'permisos', 'usuario_roles', 'roles',
             'usuarios', 'sucursales', 'empresa_configuracion_presentacion', 'empresas',
@@ -690,5 +789,19 @@ final class FacturacionPayloadCapturingRenderer implements RendererInterface
         $this->data = [];
 
         return $this;
+    }
+}
+
+/** PDF falso: el test HTTP verifica ruta, permiso, content type y scope. */
+final class FacturacionPdfRendererFake implements ComprobantePdfRenderer
+{
+    /** @var array<string,mixed> */
+    public array $recibidoComprobante = [];
+
+    public function render(array $comprobante): string
+    {
+        $this->recibidoComprobante = $comprobante;
+
+        return '%PDF-1.4 prueba';
     }
 }

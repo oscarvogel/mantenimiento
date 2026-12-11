@@ -3793,6 +3793,40 @@ return new AsignarPlan(
             static::facturacionClock(false),
             static::arcaGateway(false),
             static::aplicadorResultadoArca(false),
+            static::emisorFiscalReader(false),
+            static::facturacionConnectionStore(false),
+        );
+    }
+
+    public static function emisorFiscalReader(bool $getShared = true): \App\Application\Facturacion\Port\EmisorFiscalReader
+    {
+        if ($getShared) {
+            return static::getSharedInstance('emisorFiscalReader');
+        }
+
+        return new \App\Infrastructure\Facturacion\CodeIgniterEmisorFiscalReader(db_connect());
+    }
+
+    public static function comprobantePdfRenderer(bool $getShared = true): \App\Application\Facturacion\Port\ComprobantePdfRenderer
+    {
+        if ($getShared) {
+            return static::getSharedInstance('comprobantePdfRenderer');
+        }
+
+        return new \App\Infrastructure\Facturacion\FpdfComprobantePdfGenerator();
+    }
+
+    public static function generateComprobantePdf(bool $getShared = true): \App\Application\Facturacion\GenerateComprobantePdf
+    {
+        if ($getShared) {
+            return static::getSharedInstance('generateComprobantePdf');
+        }
+
+        return new \App\Application\Facturacion\GenerateComprobantePdf(
+            static::facturacionComprobanteReadModel(false),
+            static::comprobantePdfRenderer(),
+            static::emisorFiscalReader(false),
+            static::facturacionConnectionStore(false),
         );
     }
 

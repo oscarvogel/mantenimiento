@@ -73,6 +73,31 @@ final class CodeIgniterComprobanteRepositoryTest extends CIUnitTestCase
         self::assertSame('100.00', $comprobante->renglones()[1]->importe()->valor());
     }
 
+    public function testPersisteElSnapshotDelEmisorYLaAlicuotaDelRenglon(): void
+    {
+        $repositorio = new CodeIgniterComprobanteRepository($this->database);
+        $id = $repositorio->createDraft($this->comprobanteDePrueba(), [
+            'emisor_cuit' => '23280597864',
+            'emisor_razon_social' => 'PAWLUK DUBLIN, MARIELA ELISA',
+            'emisor_domicilio' => 'Concepción del Uruguay 2064',
+            'emisor_condicion_iva_id' => 1,
+            'emisor_ingresos_brutos' => '9146718849',
+            'emisor_inicio_actividades' => '2009-07-01',
+            'emisor_cuit_certificado' => '20233472035',
+        ]);
+
+        $cabecera = $this->database->table('comprobantes_venta')->where('id', $id)->get()->getRowArray();
+        self::assertSame('23280597864', $cabecera['emisor_cuit']);
+        self::assertSame('PAWLUK DUBLIN, MARIELA ELISA', $cabecera['emisor_razon_social']);
+        self::assertSame('20233472035', $cabecera['emisor_cuit_certificado']);
+
+        $renglon = $this->database->table('comprobantes_venta_detalle')->where('comprobante_id', $id)->orderBy('secuencia', 'ASC')->get()->getRowArray();
+        self::assertSame('21.000', number_format((float) $renglon['alicuota_porcentaje'], 3, '.', ''));
+
+        $comprobante = $repositorio->findForUpdate(7, $id);
+        self::assertSame('21.000', $comprobante?->renglones()[0]->alicuotaPorcentaje());
+    }
+
     public function testGuardaLaAutorizacionYNoDuplicaElHistorial(): void
     {
         $repositorio = new CodeIgniterComprobanteRepository($this->database);
@@ -210,7 +235,9 @@ final class CodeIgniterComprobanteRepositoryTest extends CIUnitTestCase
             . 'imp_tot_conc DECIMAL(18,2) NOT NULL DEFAULT 0, imp_op_ex DECIMAL(18,2) NOT NULL DEFAULT 0,'
             . "estado VARCHAR(20) NOT NULL DEFAULT 'BORRADOR', cae VARCHAR(20) NULL, cae_vencimiento DATE NULL,"
             . 'observaciones TEXT NULL, anulado TINYINT NOT NULL DEFAULT 0, anulacion_motivo VARCHAR(255) NULL,'
-            . 'created_at DATETIME NULL, updated_at DATETIME NULL)'
+            . 'emisor_cuit VARCHAR(11) NULL, emisor_razon_social VARCHAR(180) NULL, emisor_domicilio VARCHAR(240) NULL,'
+            . 'emisor_condicion_iva_id INT NULL, emisor_ingresos_brutos VARCHAR(40) NULL, emisor_inicio_actividades DATE NULL,'
+            . 'emisor_cuit_certificado VARCHAR(11) NULL, created_at DATETIME NULL, updated_at DATETIME NULL)'
         );
         $this->database->query(
             'CREATE UNIQUE INDEX uq_comprobantes_venta_numero'
@@ -225,7 +252,7 @@ final class CodeIgniterComprobanteRepositoryTest extends CIUnitTestCase
             . 'id INTEGER PRIMARY KEY AUTOINCREMENT, comprobante_id INTEGER NOT NULL, secuencia INT NOT NULL,'
             . 'descripcion VARCHAR(255) NOT NULL, cantidad DECIMAL(18,4) NOT NULL,'
             . 'precio_unitario DECIMAL(18,4) NOT NULL, importe DECIMAL(18,2) NOT NULL,'
-            . 'alicuota_iva_id INT NULL, equipo_id INT NULL)'
+            . 'alicuota_iva_id INT NULL, alicuota_porcentaje DECIMAL(6,3) NULL, equipo_id INT NULL)'
         );
         $this->database->query(
             'CREATE UNIQUE INDEX uq_comprobantes_venta_detalle_secuencia'

@@ -18,6 +18,9 @@ final class InMemoryComprobanteRepository implements ComprobanteRepository
     /** @var array<int, Comprobante> */
     private array $items = [];
 
+    /** @var array<int, array<string,mixed>> */
+    private array $snapshots = [];
+
     private int $nextId = 1;
 
     public int $createDraftCalls = 0;
@@ -47,11 +50,12 @@ final class InMemoryComprobanteRepository implements ComprobanteRepository
             : null;
     }
 
-    public function createDraft(Comprobante $comprobante): int
+    public function createDraft(Comprobante $comprobante, array $emisorSnapshot = []): int
     {
         $id = $this->nextId++;
         $comprobante->asignarId($id);
         $this->items[$id] = $this->copy($comprobante);
+        $this->snapshots[$id] = $emisorSnapshot;
         $this->createDraftCalls++;
 
         return $id;
@@ -71,6 +75,12 @@ final class InMemoryComprobanteRepository implements ComprobanteRepository
     public function count(): int
     {
         return count($this->items);
+    }
+
+    /** @return array<string,mixed> */
+    public function snapshotFor(int $comprobanteId): array
+    {
+        return $this->snapshots[$comprobanteId] ?? [];
     }
 
     /** @return list<Comprobante> */

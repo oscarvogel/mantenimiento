@@ -7,7 +7,9 @@ namespace App\Application\Facturacion;
 use App\Application\Facturacion\Port\ArcaGateway;
 use App\Application\Facturacion\Port\ClienteFiscalReader;
 use App\Application\Facturacion\Port\ComprobanteRepository;
+use App\Application\Facturacion\Port\EmisorFiscalReader;
 use App\Application\Facturacion\Port\FacturacionClock;
+use App\Application\Facturacion\Port\FacturacionConnectionStore;
 use App\Application\Facturacion\Port\FacturacionUnitOfWork;
 use App\Application\Identity\ActorContext;
 use App\Domain\Facturacion\AlicuotaIva;
@@ -47,6 +49,8 @@ final class EmitirComprobante
         private readonly FacturacionClock $clock,
         private readonly ArcaGateway $arca,
         private readonly AplicadorResultadoArca $aplicador,
+        private readonly ?EmisorFiscalReader $emisoresFiscales = null,
+        private readonly ?FacturacionConnectionStore $conexiones = null,
     ) {
     }
 
@@ -107,7 +111,7 @@ final class EmitirComprobante
             );
 
             try {
-                $this->comprobantes->createDraft($comprobante);
+                $this->comprobantes->createDraft($comprobante, $this->emisorSnapshot($companyId));
             } catch (Throwable $error) {
                 // Carrera de idempotencia: otra emisión con la misma
                 // referencia ganó el índice único. Se devuelve la que quedó.
@@ -139,6 +143,32 @@ final class EmitirComprobante
 
             return $this->aplicador->resumen($comprobante);
         });
+    }
+
+    /**
+     * Congela el emisor al crear el borrador.
+     *
+     * Si la empresa no tiene datos fiscales cargados, devuelve un snapshot
+     * vacío: la emisión no se bloquea. El PDF de reimpresión explica qué datos
+     * faltan. El CUIT del certificado sale de la conexión de facturación y es
+     * el que usa el QR, distinto del CUIT legal que muestra el encabezado.
+     *
+     * @return array<string,string|int|null>
+     */
+    private function emisorSnapshot(int $companyId): array
+    {
+        if ($this->emisoresFiscales === null) {
+            return [];
+        }
+
+        $emisor = $this->emisoresFiscales->find($companyId);
+        if ($emisor === null) {
+            return [];
+        }
+
+        $cuitCertificado = $this->conexiones?->forCompany($companyId)?->cuitEmisor;
+
+        return $emisor->snapshot($cuitCertificado);
     }
 
     private function resolverIncertidumbre(int $companyId, Comprobante $comprobante): ComprobanteEmitido

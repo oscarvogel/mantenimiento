@@ -21,8 +21,8 @@ interface ComprobanteRepository
     /** Debe invocarse dentro de una transacción cuando vaya a modificarse. */
     public function findForUpdate(int $companyId, int $comprobanteId): ?Comprobante;
 
-    /** Persiste el borrador con sus renglones y devuelve el id del comprobante. */
-    public function createDraft(Comprobante $comprobante): int;
+    /** Persiste el borrador con sus renglones y el snapshot del emisor. */
+    public function createDraft(Comprobante $comprobante, array $emisorSnapshot = []): int;
 
     /** Actualiza la cabecera y agrega las transiciones de estado nuevas. */
     public function save(Comprobante $comprobante): void;

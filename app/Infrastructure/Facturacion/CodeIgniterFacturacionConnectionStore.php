@@ -36,7 +36,7 @@ final class CodeIgniterFacturacionConnectionStore implements FacturacionConnecti
         }
 
         $row = $this->db->table('facturacion_conexiones')
-            ->select('base_url, ambiente, api_key_cifrada, timeout_segundos')
+            ->select('base_url, ambiente, api_key_cifrada, timeout_segundos, cuit_emisor')
             ->where('empresa_id', $companyId)
             ->where('activo', 1)
             ->get()
@@ -54,6 +54,7 @@ final class CodeIgniterFacturacionConnectionStore implements FacturacionConnecti
         }
 
         $ambiente = trim((string) ($row['ambiente'] ?? ''));
+        $cuitEmisor = trim((string) ($row['cuit_emisor'] ?? ''));
 
         try {
             return new FacturacionConnection(
@@ -61,6 +62,7 @@ final class CodeIgniterFacturacionConnectionStore implements FacturacionConnecti
                 $ambiente,
                 $apiKey,
                 max(1, (int) ($row['timeout_segundos'] ?? 60)),
+                $cuitEmisor === '' ? null : $cuitEmisor,
             );
         } catch (Throwable) {
             // Ambiente invalido en base: se trata como conexion inexistente,

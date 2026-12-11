@@ -106,8 +106,20 @@ final class CodeIgniterComprobanteReadModelTest extends TestCase
         self::assertSame('121.00', $ficha['imp_total']);
         self::assertCount(2, $ficha['renglones']);
         self::assertSame('21.000', $ficha['renglones'][0]['alicuota_porcentaje']);
+        self::assertSame('PAWLUK DUBLIN, MARIELA ELISA', $ficha['emisor']['razon_social']);
+        self::assertSame('23280597864', $ficha['emisor']['cuit']);
+        self::assertSame('20233472035', $ficha['emisor']['cuit_certificado']);
         self::assertCount(1, $ficha['historial']);
         self::assertSame('AUTORIZADO', $ficha['historial'][0]['estado']);
+    }
+
+    public function testLaAlicuotaDelRenglonQuedaCongeladaAunqueCambieElCatalogo(): void
+    {
+        $this->database->table('facturacion_referencias_contables')->where('id', 2)->update(['porcentaje' => '10.500']);
+
+        $ficha = $this->model->find(1, 100);
+
+        self::assertSame('21.000', $ficha['renglones'][0]['alicuota_porcentaje']);
     }
 
     public function testFichaNoEncuentraComprobantesDeOtraEmpresa(): void
@@ -182,14 +194,18 @@ final class CodeIgniterComprobanteReadModelTest extends TestCase
             . 'imp_tot_conc DECIMAL(18,2) NOT NULL DEFAULT 0, imp_op_ex DECIMAL(18,2) NOT NULL DEFAULT 0, '
             . "estado VARCHAR(20) NOT NULL DEFAULT 'BORRADOR', cae VARCHAR(20) NULL, "
             . 'cae_vencimiento DATE NULL, observaciones TEXT NULL, anulado TINYINT DEFAULT 0, '
-            . 'anulacion_motivo VARCHAR(255) NULL, created_at DATETIME NULL, updated_at DATETIME NULL)'
+            . 'anulacion_motivo VARCHAR(255) NULL, emisor_cuit VARCHAR(11) NULL, '
+            . 'emisor_razon_social VARCHAR(180) NULL, emisor_domicilio VARCHAR(240) NULL, '
+            . 'emisor_condicion_iva_id INT NULL, emisor_ingresos_brutos VARCHAR(40) NULL, '
+            . 'emisor_inicio_actividades DATE NULL, emisor_cuit_certificado VARCHAR(11) NULL, '
+            . 'created_at DATETIME NULL, updated_at DATETIME NULL)'
         );
         $this->database->query(
             'CREATE TABLE comprobantes_venta_detalle ('
             . 'id INTEGER PRIMARY KEY, comprobante_id INTEGER NOT NULL, secuencia INT NOT NULL, '
             . 'descripcion VARCHAR(255) NOT NULL, cantidad DECIMAL(18,4) NOT NULL, '
             . 'precio_unitario DECIMAL(18,4) NOT NULL, importe DECIMAL(18,2) NOT NULL, '
-            . 'alicuota_iva_id INT NULL, equipo_id INT NULL)'
+            . 'alicuota_iva_id INT NULL, alicuota_porcentaje DECIMAL(6,3) NULL, equipo_id INT NULL)'
         );
         $this->database->query(
             'CREATE TABLE comprobantes_venta_estados ('
@@ -224,7 +240,12 @@ final class CodeIgniterComprobanteReadModelTest extends TestCase
                 'imp_neto' => '100.00', 'imp_iva' => '21.00', 'imp_trib' => '0.00', 'imp_tot_conc' => '0.00',
                 'imp_op_ex' => '0.00', 'estado' => 'AUTORIZADO', 'cae' => '74123456789012',
                 'cae_vencimiento' => '2026-12-11', 'observaciones' => null, 'anulado' => 0,
-                'anulacion_motivo' => null, 'created_at' => null, 'updated_at' => null,
+                'anulacion_motivo' => null,
+                'emisor_cuit' => '23280597864', 'emisor_razon_social' => 'PAWLUK DUBLIN, MARIELA ELISA',
+                'emisor_domicilio' => 'Concepción del Uruguay 2064', 'emisor_condicion_iva_id' => 1,
+                'emisor_ingresos_brutos' => '9146718849', 'emisor_inicio_actividades' => '2009-07-01',
+                'emisor_cuit_certificado' => '20233472035',
+                'created_at' => null, 'updated_at' => null,
             ],
             [
                 'id' => 101, 'empresa_id' => 1, 'cliente_id' => 10, 'tipo_comprobante' => 1,
@@ -233,7 +254,11 @@ final class CodeIgniterComprobanteReadModelTest extends TestCase
                 'imp_neto' => '0.00', 'imp_iva' => '0.00', 'imp_trib' => '0.00', 'imp_tot_conc' => '0.00',
                 'imp_op_ex' => '0.00', 'estado' => 'RECHAZADO', 'cae' => null, 'cae_vencimiento' => null,
                 'observaciones' => 'El comprobante no cumple con los requisitos.', 'anulado' => 0,
-                'anulacion_motivo' => null, 'created_at' => null, 'updated_at' => null,
+                'anulacion_motivo' => null,
+                'emisor_cuit' => null, 'emisor_razon_social' => null, 'emisor_domicilio' => null,
+                'emisor_condicion_iva_id' => null, 'emisor_ingresos_brutos' => null,
+                'emisor_inicio_actividades' => null, 'emisor_cuit_certificado' => null,
+                'created_at' => null, 'updated_at' => null,
             ],
             [
                 'id' => 102, 'empresa_id' => 1, 'cliente_id' => 11, 'tipo_comprobante' => 11,
@@ -242,6 +267,9 @@ final class CodeIgniterComprobanteReadModelTest extends TestCase
                 'imp_neto' => '50.00', 'imp_iva' => '0.00', 'imp_trib' => '0.00', 'imp_tot_conc' => '0.00',
                 'imp_op_ex' => '0.00', 'estado' => 'PENDIENTE', 'cae' => null, 'cae_vencimiento' => null,
                 'observaciones' => null, 'anulado' => 0, 'anulacion_motivo' => null,
+                'emisor_cuit' => null, 'emisor_razon_social' => null, 'emisor_domicilio' => null,
+                'emisor_condicion_iva_id' => null, 'emisor_ingresos_brutos' => null,
+                'emisor_inicio_actividades' => null, 'emisor_cuit_certificado' => null,
                 'created_at' => null, 'updated_at' => null,
             ],
             [
@@ -251,12 +279,16 @@ final class CodeIgniterComprobanteReadModelTest extends TestCase
                 'imp_neto' => '999.00', 'imp_iva' => '0.00', 'imp_trib' => '0.00', 'imp_tot_conc' => '0.00',
                 'imp_op_ex' => '0.00', 'estado' => 'AUTORIZADO', 'cae' => '74999999999999',
                 'cae_vencimiento' => '2026-12-11', 'observaciones' => null, 'anulado' => 0,
-                'anulacion_motivo' => null, 'created_at' => null, 'updated_at' => null,
+                'anulacion_motivo' => null,
+                'emisor_cuit' => null, 'emisor_razon_social' => null, 'emisor_domicilio' => null,
+                'emisor_condicion_iva_id' => null, 'emisor_ingresos_brutos' => null,
+                'emisor_inicio_actividades' => null, 'emisor_cuit_certificado' => null,
+                'created_at' => null, 'updated_at' => null,
             ],
         ]);
         $this->database->table('comprobantes_venta_detalle')->insertBatch([
-            ['id' => 1, 'comprobante_id' => 100, 'secuencia' => 1, 'descripcion' => 'Servicio de transporte', 'cantidad' => '1.0000', 'precio_unitario' => '100.0000', 'importe' => '100.00', 'alicuota_iva_id' => 2, 'equipo_id' => null],
-            ['id' => 2, 'comprobante_id' => 100, 'secuencia' => 2, 'descripcion' => 'Flete adicional', 'cantidad' => '1.0000', 'precio_unitario' => '0.0000', 'importe' => '0.00', 'alicuota_iva_id' => 1, 'equipo_id' => null],
+            ['id' => 1, 'comprobante_id' => 100, 'secuencia' => 1, 'descripcion' => 'Servicio de transporte', 'cantidad' => '1.0000', 'precio_unitario' => '100.0000', 'importe' => '100.00', 'alicuota_iva_id' => 2, 'alicuota_porcentaje' => '21.000', 'equipo_id' => null],
+            ['id' => 2, 'comprobante_id' => 100, 'secuencia' => 2, 'descripcion' => 'Flete adicional', 'cantidad' => '1.0000', 'precio_unitario' => '0.0000', 'importe' => '0.00', 'alicuota_iva_id' => 1, 'alicuota_porcentaje' => '0.000', 'equipo_id' => null],
         ]);
         $this->database->table('comprobantes_venta_estados')->insertBatch([
             ['id' => 1, 'comprobante_id' => 100, 'estado' => 'AUTORIZADO', 'fecha' => '2026-12-01 10:00:00', 'codigo' => null, 'detalle' => null],
