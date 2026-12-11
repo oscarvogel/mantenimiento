@@ -271,6 +271,17 @@ $routes->group('mantenimiento', ['filter' => ['auth']], static function ($routes
 $routes->get('telemetria', 'Telemetria::flota', ['filter' => 'permission:equipos.ver']);
     $routes->post('telemetria/integraciones', 'Telemetria::guardarIntegracion', ['filter' => 'permission:equipos.editar']);
     $routes->get('', 'MaintenanceCircuit::index', ['filter' => 'permission:equipos.ver']);
+
+    // Facturación electrónica: comprobantes de venta (H3a). El permiso de
+    // lectura y el de emisión son distintos. Las rutas literales van antes de
+    // `(:num)` para que `clientes` y `emitir` no se interpreten como un id.
+    $routes->get('facturacion', 'FacturacionComprobantes::index', ['filter' => ['auth', 'permission:facturacion.ver']]);
+    $routes->get('facturacion/emitir', 'FacturacionComprobantes::create', ['filter' => ['auth', 'permission:facturacion.emitir']]);
+    $routes->get('facturacion/clientes', 'FacturacionComprobantes::clients', ['filter' => ['auth', 'permission:facturacion.emitir']]);
+    $routes->post('facturacion', 'FacturacionComprobantes::store', ['filter' => ['auth', 'permission:facturacion.emitir']]);
+    $routes->post('facturacion/(:num)/consultar', 'FacturacionComprobantes::refresh/$1', ['filter' => ['auth', 'permission:facturacion.emitir']]);
+    $routes->get('facturacion/(:num)', 'FacturacionComprobantes::show/$1', ['filter' => ['auth', 'permission:facturacion.ver']]);
+
     $routes->get('equipos', 'AssetManagement::index', ['filter' => 'permission:equipos.ver']);
     $routes->get('equipos/buscar', 'AssetManagement::quickSearch', ['filter' => 'permission:equipos.ver']);
     $routes->post('equipos', 'AssetManagement::createEquipment', ['filter' => 'permission:equipos.editar']);

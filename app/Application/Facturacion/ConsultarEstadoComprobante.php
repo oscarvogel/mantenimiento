@@ -34,7 +34,7 @@ final class ConsultarEstadoComprobante
 
     public function execute(ActorContext $actor, int $comprobanteId): ComprobanteEmitido
     {
-        $companyId = $this->companyId($actor);
+        $companyId = FacturacionAccess::emit($actor);
         if ($comprobanteId <= 0) {
             throw new DomainException('El comprobante indicado no es válido.');
         }
@@ -60,17 +60,5 @@ final class ConsultarEstadoComprobante
 
             return $this->aplicador->resumen($comprobante);
         });
-    }
-
-    private function companyId(ActorContext $actor): int
-    {
-        $companyId = $actor->companyId();
-        if ($companyId === null || $companyId <= 0) {
-            throw new DomainException(
-                'La facturación requiere un usuario de una empresa; un superadministrador global no consulta comprobantes.'
-            );
-        }
-
-        return $companyId;
     }
 }

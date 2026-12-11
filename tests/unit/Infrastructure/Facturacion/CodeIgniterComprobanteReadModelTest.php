@@ -1,0 +1,266 @@
+<?php
+
+declare(strict_types=1);
+
+use App\Application\Facturacion\ComprobanteFilters;
+use App\Infrastructure\Facturacion\CodeIgniterComprobanteReadModel;
+use CodeIgniter\Database\BaseConnection;
+use Config\Database;
+use PHPUnit\Framework\TestCase;
+
+/**
+ * Read model de Facturación contra SQLite.
+ *
+ * El esquema replica el tipo real de las migraciones: `estado` es VARCHAR y
+ * los importes son DECIMAL, no FLOAT. Un tipo divergente haría pasar el test
+ * en SQLite y devolver cero filas en MySQL.
+ *
+ * La regla que se prueba es el aislamiento por empresa y que los filtros no
+ * amplíen el resultado: listado, ficha y autocomplete nunca ven otra empresa.
+ */
+final class CodeIgniterComprobanteReadModelTest extends TestCase
+{
+    private BaseConnection $database;
+    private CodeIgniterComprobanteReadModel $model;
+
+    protected function setUp(): void
+    {
+        if (! extension_loaded('sqlite3')) {
+            $this->markTestSkipped('El read model de facturación requiere sqlite3.');
+        }
+
+        $this->database = Database::connect([
+            'database' => ':memory:', 'DBDriver' => 'SQLite3', 'DBPrefix' => '', 'DBDebug' => true,
+        ], false);
+
+        $this->buildSchema();
+        $this->seed();
+
+        $this->model = new CodeIgniterComprobanteReadModel($this->database);
+    }
+
+    public function testListadoSoloDevuelveLaEmpresaDelActor(): void
+    {
+        $page = $this->model->list(1, new ComprobanteFilters());
+
+        self::assertSame(3, $page['pagination']['total']);
+        self::assertSame([100, 101, 102], array_column($page['rows'], 'id'));
+        self::assertSame('Acme S.A.', $page['rows'][0]['cliente']);
+        self::assertSame('00000042', $page['rows'][0]['numero_visible']);
+        self::assertSame('Borrador', $page['rows'][1]['numero_visible']);
+        self::assertSame('AUTORIZADO', $page['rows'][0]['estado']);
+    }
+
+    public function testListadoFiltraPorEstadoTipoYPeriodo(): void
+    {
+        self::assertSame(
+            [101],
+            array_column($this->model->list(1, new ComprobanteFilters(estado: 'RECHAZADO'))['rows'], 'id'),
+        );
+        self::assertSame(
+            [101],
+            array_column($this->model->list(1, new ComprobanteFilters(tipo: 1))['rows'], 'id'),
+        );
+        self::assertSame(
+            [100, 101],
+            array_column($this->model->list(1, new ComprobanteFilters(from: '2026-11-01', to: '2026-12-31'))['rows'], 'id'),
+        );
+        self::assertSame(
+            [100, 101, 102],
+            array_column($this->model->list(1, new ComprobanteFilters(estado: 'ESTADO_INEXISTENTE'))['rows'], 'id'),
+            'Un estado inválido se descarta y no filtra; no debe ampliar ni ocultar el listado.',
+        );
+    }
+
+    public function testListadoBuscaPorClienteNumeroOReferencia(): void
+    {
+        self::assertSame([100, 101], array_column($this->model->list(1, new ComprobanteFilters(search: 'Acme'))['rows'], 'id'));
+        self::assertSame([100], array_column($this->model->list(1, new ComprobanteFilters(search: '42'))['rows'], 'id'));
+        self::assertSame([101], array_column($this->model->list(1, new ComprobanteFilters(search: 'fact-b'))['rows'], 'id'));
+    }
+
+    public function testListadoPaginaYAcotaLaPaginaFueraDeRango(): void
+    {
+        $page = $this->model->list(1, new ComprobanteFilters(page: 99, perPage: 1));
+
+        self::assertSame(3, $page['pagination']['totalPages']);
+        self::assertSame(3, $page['pagination']['page']);
+        self::assertCount(1, $page['rows']);
+        self::assertSame(102, $page['rows'][0]['id']);
+    }
+
+    public function testFichaTraeRenglonesEHistorialSoloDeLaEmpresa(): void
+    {
+        $ficha = $this->model->find(1, 100);
+
+        self::assertNotNull($ficha);
+        self::assertSame('Empresa Uno', $ficha['empresa']['nombre']);
+        self::assertSame('Acme S.A.', $ficha['cliente']['nombre']);
+        self::assertSame('CUIT', $ficha['cliente']['tipo_documento_label']);
+        self::assertSame('Responsable Inscripto', $ficha['cliente']['condicion_iva_label']);
+        self::assertSame('Factura C', $ficha['tipo_label']);
+        self::assertSame('74123456789012', $ficha['cae']);
+        self::assertSame('2026-12-11', $ficha['cae_vencimiento']);
+        self::assertSame('100.00', $ficha['imp_neto']);
+        self::assertSame('21.00', $ficha['imp_iva']);
+        self::assertSame('121.00', $ficha['imp_total']);
+        self::assertCount(2, $ficha['renglones']);
+        self::assertSame('21.000', $ficha['renglones'][0]['alicuota_porcentaje']);
+        self::assertCount(1, $ficha['historial']);
+        self::assertSame('AUTORIZADO', $ficha['historial'][0]['estado']);
+    }
+
+    public function testFichaNoEncuentraComprobantesDeOtraEmpresa(): void
+    {
+        self::assertNull($this->model->find(2, 100));
+        self::assertNull($this->model->find(1, 200));
+    }
+
+    public function testFichaDeRechazoConservaElCodigoYElDetalle(): void
+    {
+        $ficha = $this->model->find(1, 101);
+
+        self::assertNotNull($ficha);
+        self::assertSame('RECHAZADO', $ficha['estado']);
+        self::assertSame('10016', $ficha['codigo_resultado']);
+        self::assertSame('10016', $ficha['historial'][0]['codigo']);
+        self::assertSame('El comprobante no cumple con los requisitos.', $ficha['historial'][0]['detalle']);
+    }
+
+    public function testAutocompleteFiltraPorEmpresaYCalculaPuedeFacturar(): void
+    {
+        $clientes = $this->model->searchClientes(1, 'Cliente');
+
+        self::assertSame([11], array_column($clientes, 'id'));
+        self::assertFalse($clientes[0]['puede_facturar']);
+
+        $acme = $this->model->searchClientes(1, 'Acme');
+        self::assertSame([10], array_column($acme, 'id'));
+        self::assertTrue($acme[0]['puede_facturar']);
+        self::assertSame('30-71234567-8', $acme[0]['documento']);
+        self::assertSame(80, $acme[0]['tipo_documento']);
+        self::assertSame(1, $acme[0]['condicion_iva_id']);
+
+        self::assertSame([], $this->model->searchClientes(1, 'A'), 'Con menos de dos caracteres no consulta.');
+        self::assertSame([], $this->model->searchClientes(1, 'Otra'), 'No expone clientes de otra empresa.');
+    }
+
+    public function testAlicuotasYClienteQuedanAcotadosALaEmpresa(): void
+    {
+        $alicuotas = $this->model->alicuotas(1);
+
+        self::assertSame([2, 1], array_column($alicuotas, 'id'));
+        self::assertSame('21.000', $alicuotas[0]['porcentaje']);
+        self::assertNull($this->model->alicuota(1, 3), 'La alícuota de otra empresa se comporta como inexistente.');
+        self::assertSame('0.000', $this->model->alicuota(1, 1)['porcentaje']);
+        self::assertNull($this->model->cliente(1, 20));
+        self::assertSame('Acme S.A.', $this->model->cliente(1, 10)['nombre'] ?? null);
+    }
+
+    private function buildSchema(): void
+    {
+        $this->database->query('CREATE TABLE empresas (id INTEGER PRIMARY KEY, razon_social TEXT NULL, nombre_fantasia TEXT NULL, estado INTEGER DEFAULT 1, deleted_at TEXT NULL)');
+        $this->database->query(
+            'CREATE TABLE clientes ('
+            . 'id INTEGER PRIMARY KEY, empresa_id INTEGER NOT NULL, nombre VARCHAR(255) NOT NULL, '
+            . 'identificacion_fiscal VARCHAR(50) NULL, identificacion_fiscal_tipo INT NULL, '
+            . 'condicion_iva_receptor_id INT NULL, activo TINYINT DEFAULT 1, deleted_at DATETIME NULL)'
+        );
+        $this->database->query(
+            'CREATE TABLE facturacion_referencias_contables ('
+            . 'id INTEGER PRIMARY KEY, empresa_id INTEGER NOT NULL, codigo_arca INT NOT NULL, '
+            . 'nombre VARCHAR(100) NOT NULL, porcentaje DECIMAL(6,3) NOT NULL, activo TINYINT DEFAULT 1)'
+        );
+        $this->database->query(
+            'CREATE TABLE comprobantes_venta ('
+            . 'id INTEGER PRIMARY KEY, empresa_id INTEGER NOT NULL, cliente_id INTEGER NOT NULL, '
+            . 'tipo_comprobante INT NOT NULL, punto_venta INT NOT NULL, numero INT NULL, '
+            . 'external_reference VARCHAR(64) NOT NULL, fecha DATE NOT NULL, concepto INT NOT NULL, '
+            . "moneda VARCHAR(3) NOT NULL DEFAULT 'PES', cotizacion DECIMAL(18,4) NOT NULL DEFAULT 1, "
+            . 'imp_total DECIMAL(18,2) NOT NULL DEFAULT 0, imp_neto DECIMAL(18,2) NOT NULL DEFAULT 0, '
+            . 'imp_iva DECIMAL(18,2) NOT NULL DEFAULT 0, imp_trib DECIMAL(18,2) NOT NULL DEFAULT 0, '
+            . 'imp_tot_conc DECIMAL(18,2) NOT NULL DEFAULT 0, imp_op_ex DECIMAL(18,2) NOT NULL DEFAULT 0, '
+            . "estado VARCHAR(20) NOT NULL DEFAULT 'BORRADOR', cae VARCHAR(20) NULL, "
+            . 'cae_vencimiento DATE NULL, observaciones TEXT NULL, anulado TINYINT DEFAULT 0, '
+            . 'anulacion_motivo VARCHAR(255) NULL, created_at DATETIME NULL, updated_at DATETIME NULL)'
+        );
+        $this->database->query(
+            'CREATE TABLE comprobantes_venta_detalle ('
+            . 'id INTEGER PRIMARY KEY, comprobante_id INTEGER NOT NULL, secuencia INT NOT NULL, '
+            . 'descripcion VARCHAR(255) NOT NULL, cantidad DECIMAL(18,4) NOT NULL, '
+            . 'precio_unitario DECIMAL(18,4) NOT NULL, importe DECIMAL(18,2) NOT NULL, '
+            . 'alicuota_iva_id INT NULL, equipo_id INT NULL)'
+        );
+        $this->database->query(
+            'CREATE TABLE comprobantes_venta_estados ('
+            . 'id INTEGER PRIMARY KEY, comprobante_id INTEGER NOT NULL, estado VARCHAR(20) NOT NULL, '
+            . 'fecha DATETIME NOT NULL, codigo VARCHAR(20) NULL, detalle TEXT NULL)'
+        );
+    }
+
+    private function seed(): void
+    {
+        $this->database->table('empresas')->insertBatch([
+            ['id' => 1, 'razon_social' => 'Empresa Uno S.A.', 'nombre_fantasia' => 'Empresa Uno'],
+            ['id' => 2, 'razon_social' => 'Empresa Dos S.A.', 'nombre_fantasia' => 'Empresa Dos'],
+        ]);
+        $this->database->table('clientes')->insertBatch([
+            ['id' => 10, 'empresa_id' => 1, 'nombre' => 'Acme S.A.', 'identificacion_fiscal' => '30-71234567-8', 'identificacion_fiscal_tipo' => 80, 'condicion_iva_receptor_id' => 1, 'activo' => 1, 'deleted_at' => null],
+            ['id' => 11, 'empresa_id' => 1, 'nombre' => 'Cliente Incompleto', 'identificacion_fiscal' => null, 'identificacion_fiscal_tipo' => null, 'condicion_iva_receptor_id' => null, 'activo' => 1, 'deleted_at' => null],
+            ['id' => 12, 'empresa_id' => 1, 'nombre' => 'Cliente Inactivo', 'identificacion_fiscal' => '20111111112', 'identificacion_fiscal_tipo' => 80, 'condicion_iva_receptor_id' => 1, 'activo' => 0, 'deleted_at' => null],
+            ['id' => 13, 'empresa_id' => 1, 'nombre' => 'Cliente Dado de Baja', 'identificacion_fiscal' => '20111111113', 'identificacion_fiscal_tipo' => 80, 'condicion_iva_receptor_id' => 1, 'activo' => 1, 'deleted_at' => '2026-01-01 00:00:00'],
+            ['id' => 20, 'empresa_id' => 2, 'nombre' => 'Otra Empresa SRL', 'identificacion_fiscal' => '20111111114', 'identificacion_fiscal_tipo' => 80, 'condicion_iva_receptor_id' => 1, 'activo' => 1, 'deleted_at' => null],
+        ]);
+        $this->database->table('facturacion_referencias_contables')->insertBatch([
+            ['id' => 1, 'empresa_id' => 1, 'codigo_arca' => 3, 'nombre' => 'IVA 0%', 'porcentaje' => '0.000', 'activo' => 1],
+            ['id' => 2, 'empresa_id' => 1, 'codigo_arca' => 5, 'nombre' => 'IVA 21%', 'porcentaje' => '21.000', 'activo' => 1],
+            ['id' => 3, 'empresa_id' => 2, 'codigo_arca' => 5, 'nombre' => 'IVA 21%', 'porcentaje' => '21.000', 'activo' => 1],
+        ]);
+        $this->database->table('comprobantes_venta')->insertBatch([
+            [
+                'id' => 100, 'empresa_id' => 1, 'cliente_id' => 10, 'tipo_comprobante' => 11,
+                'punto_venta' => 1, 'numero' => 42, 'external_reference' => 'fact-a', 'fecha' => '2026-12-01',
+                'concepto' => 1, 'moneda' => 'PES', 'cotizacion' => '1.0000', 'imp_total' => '121.00',
+                'imp_neto' => '100.00', 'imp_iva' => '21.00', 'imp_trib' => '0.00', 'imp_tot_conc' => '0.00',
+                'imp_op_ex' => '0.00', 'estado' => 'AUTORIZADO', 'cae' => '74123456789012',
+                'cae_vencimiento' => '2026-12-11', 'observaciones' => null, 'anulado' => 0,
+                'anulacion_motivo' => null, 'created_at' => null, 'updated_at' => null,
+            ],
+            [
+                'id' => 101, 'empresa_id' => 1, 'cliente_id' => 10, 'tipo_comprobante' => 1,
+                'punto_venta' => 2, 'numero' => null, 'external_reference' => 'fact-b', 'fecha' => '2026-11-15',
+                'concepto' => 1, 'moneda' => 'PES', 'cotizacion' => '1.0000', 'imp_total' => '0.00',
+                'imp_neto' => '0.00', 'imp_iva' => '0.00', 'imp_trib' => '0.00', 'imp_tot_conc' => '0.00',
+                'imp_op_ex' => '0.00', 'estado' => 'RECHAZADO', 'cae' => null, 'cae_vencimiento' => null,
+                'observaciones' => 'El comprobante no cumple con los requisitos.', 'anulado' => 0,
+                'anulacion_motivo' => null, 'created_at' => null, 'updated_at' => null,
+            ],
+            [
+                'id' => 102, 'empresa_id' => 1, 'cliente_id' => 11, 'tipo_comprobante' => 11,
+                'punto_venta' => 1, 'numero' => 43, 'external_reference' => 'fact-c', 'fecha' => '2026-10-01',
+                'concepto' => 1, 'moneda' => 'PES', 'cotizacion' => '1.0000', 'imp_total' => '50.00',
+                'imp_neto' => '50.00', 'imp_iva' => '0.00', 'imp_trib' => '0.00', 'imp_tot_conc' => '0.00',
+                'imp_op_ex' => '0.00', 'estado' => 'PENDIENTE', 'cae' => null, 'cae_vencimiento' => null,
+                'observaciones' => null, 'anulado' => 0, 'anulacion_motivo' => null,
+                'created_at' => null, 'updated_at' => null,
+            ],
+            [
+                'id' => 200, 'empresa_id' => 2, 'cliente_id' => 20, 'tipo_comprobante' => 11,
+                'punto_venta' => 1, 'numero' => 44, 'external_reference' => 'fact-d', 'fecha' => '2026-12-01',
+                'concepto' => 1, 'moneda' => 'PES', 'cotizacion' => '1.0000', 'imp_total' => '999.00',
+                'imp_neto' => '999.00', 'imp_iva' => '0.00', 'imp_trib' => '0.00', 'imp_tot_conc' => '0.00',
+                'imp_op_ex' => '0.00', 'estado' => 'AUTORIZADO', 'cae' => '74999999999999',
+                'cae_vencimiento' => '2026-12-11', 'observaciones' => null, 'anulado' => 0,
+                'anulacion_motivo' => null, 'created_at' => null, 'updated_at' => null,
+            ],
+        ]);
+        $this->database->table('comprobantes_venta_detalle')->insertBatch([
+            ['id' => 1, 'comprobante_id' => 100, 'secuencia' => 1, 'descripcion' => 'Servicio de transporte', 'cantidad' => '1.0000', 'precio_unitario' => '100.0000', 'importe' => '100.00', 'alicuota_iva_id' => 2, 'equipo_id' => null],
+            ['id' => 2, 'comprobante_id' => 100, 'secuencia' => 2, 'descripcion' => 'Flete adicional', 'cantidad' => '1.0000', 'precio_unitario' => '0.0000', 'importe' => '0.00', 'alicuota_iva_id' => 1, 'equipo_id' => null],
+        ]);
+        $this->database->table('comprobantes_venta_estados')->insertBatch([
+            ['id' => 1, 'comprobante_id' => 100, 'estado' => 'AUTORIZADO', 'fecha' => '2026-12-01 10:00:00', 'codigo' => null, 'detalle' => null],
+            ['id' => 2, 'comprobante_id' => 101, 'estado' => 'RECHAZADO', 'fecha' => '2026-11-15 11:00:00', 'codigo' => '10016', 'detalle' => 'El comprobante no cumple con los requisitos.'],
+        ]);
+    }
+}

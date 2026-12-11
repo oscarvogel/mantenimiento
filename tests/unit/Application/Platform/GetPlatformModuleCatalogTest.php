@@ -298,6 +298,37 @@ final class GetPlatformModuleCatalogTest extends TestCase
         self::assertSame('not_implemented', $tires['state']);
     }
 
+    public function testEnablesBillingModuleOnTheInvoiceListForBillingReaders(): void
+    {
+        $actor = new ActorContext(12, 4, false, false, ['Consulta'], ['facturacion.ver'], [8]);
+
+        $billing = $this->module((new GetPlatformModuleCatalog())->execute($actor), 'billing');
+
+        self::assertSame('mantenimiento/facturacion', $billing['landingPath']);
+        self::assertSame('available', $billing['state']);
+        self::assertSame('Operativo', $billing['status']);
+    }
+
+    public function testBillingModuleLandsOnTheEmissionFormWhenOnlyEmitIsAllowed(): void
+    {
+        $actor = new ActorContext(12, 4, false, false, ['Operador'], ['facturacion.emitir'], [8]);
+
+        $billing = $this->module((new GetPlatformModuleCatalog())->execute($actor), 'billing');
+
+        self::assertSame('mantenimiento/facturacion/emitir', $billing['landingPath']);
+        self::assertSame('available', $billing['state']);
+    }
+
+    public function testSuperadministratorDoesNotGainTenantBillingAccess(): void
+    {
+        $actor = new ActorContext(1, null, true, true, ['Superadministrador'], ['facturacion.ver'], []);
+
+        $billing = $this->module((new GetPlatformModuleCatalog())->execute($actor), 'billing');
+
+        self::assertNull($billing['landingPath']);
+        self::assertSame('not_implemented', $billing['state']);
+    }
+
     /**
      * @param list<array<string,mixed>> $modules
      * @return array<string,mixed>

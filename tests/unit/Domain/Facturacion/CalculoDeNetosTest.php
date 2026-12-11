@@ -85,6 +85,22 @@ final class CalculoDeNetosTest extends TestCase
         ]);
     }
 
+    public function testElCalculoEnVivoDelFormularioCoincideConElPersistido(): void
+    {
+        // Mismo caso que `frontend/src/pages/facturacion/netos.test.js`: la
+        // vista previa usa la regla del dominio y el total persistido coincide.
+        $renglones = [
+            $this->renglon(1, '2.0000', '100.0000', 5, '21.000'),
+            $this->renglon(2, '1.5000', '33.3333', 4, '10.500'),
+        ];
+
+        $resultado = (new CalculoDeNetos())->calcular($renglones);
+
+        self::assertSame('250.00', $resultado->impNeto->valor());
+        self::assertSame('47.25', $resultado->impIva->valor());
+        self::assertSame('297.25', $resultado->impTotal->valor());
+    }
+
     private function renglon(
         int $secuencia,
         string $cantidad,

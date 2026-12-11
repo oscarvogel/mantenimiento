@@ -1,0 +1,359 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Controllers;
+
+use App\Application\Facturacion\ArcaConfigurationException;
+use App\Application\Facturacion\ComprobanteEmisionInput;
+use App\Application\Facturacion\ComprobanteEmitido;
+use App\Application\Facturacion\ComprobanteFilters;
+use App\Application\Facturacion\ComprobanteLineaInput;
+use App\Application\Identity\ActorContext;
+use App\Infrastructure\Identity\SessionActorContext;
+use App\Presentation\PageSize;
+use CodeIgniter\HTTP\RedirectResponse;
+use CodeIgniter\HTTP\ResponseInterface;
+use DateTimeImmutable;
+use DomainException;
+use Throwable;
+
+/**
+ * Facturación → Comprobantes (H3a): listado, emisión y ficha.
+ *
+ * El controlador no consulta tablas de facturación: el listado, la ficha y el
+ * autocomplete pasan por casos de uso con read model. La emisión delega en el
+ * caso de uso `EmitirComprobante`; un rechazo o un pendiente de ARCA son
+ * resultados que se muestran, nunca errores 500.
+ */
+final class FacturacionComprobantes extends BaseController
+{
+    private const LIST = '/mantenimiento/facturacion';
+    private const CREATE = '/mantenimiento/facturacion/emitir';
+
+    public function index(): string|RedirectResponse
+    {
+        try {
+            $actor = $this->actor();
+            $filters = new ComprobanteFilters(
+                search: $this->get('q'),
+                tipo: $this->getInt('tipo'),
+                estado: $this->get('estado'),
+                from: $this->get('desde'),
+                to: $this->get('hasta'),
+                page: max(1, (int) ($this->request->getGet('page') ?? 1)),
+                perPage: PageSize::normalize($this->request->getGet('por_pagina')),
+            );
+            $payload = service('listFacturacionComprobantes')->execute($actor, $filters);
+            $payload['links'] = $this->links();
+            $payload['returnTo'] = self::LIST . '?' . http_build_query(array_filter(
+                $filters->toQuery(),
+                static fn ($value): bool => $value !== null,
+            ));
+            $payload['pagination'] = $this->pagination($payload['pagination'], $filters);
+
+            return $this->renderApp(
+                $actor,
+                'facturacion-comprobantes',
+                'facturacion-comprobantes',
+                'Comprobantes de venta',
+                $payload,
+            );
+        } catch (Throwable $exception) {
+            return $this->failure($exception, 'No se pudieron cargar los comprobantes de venta.', '/inicio');
+        }
+    }
+
+    public function create(): string|RedirectResponse
+    {
+        try {
+            $actor = $this->actor();
+            $payload = service('getFacturacionComprobanteForm')->execute($actor);
+            $payload['links'] = $this->links();
+            $payload['old'] = $this->oldFormInput();
+            if (($payload['old']['referencia_externa'] ?? '') === '') {
+                $payload['old']['referencia_externa'] = $payload['referenciaExterna'];
+            }
+
+            return $this->renderApp(
+                $actor,
+                'facturacion-comprobante-form',
+                'facturacion-comprobante-form',
+                'Emitir comprobante',
+                $payload,
+            );
+        } catch (Throwable $exception) {
+            return $this->failure($exception, 'No se pudo preparar la emisión del comprobante.', '/inicio');
+        }
+    }
+
+    public function store(): RedirectResponse
+    {
+        try {
+            $input = new ComprobanteEmisionInput(
+                clienteId: (int) $this->request->getPost('cliente_id'),
+                tipoComprobante: (int) $this->request->getPost('tipo_comprobante'),
+                puntoVenta: (int) $this->request->getPost('punto_venta'),
+                fecha: $this->requiredDate('fecha', 'La fecha del comprobante'),
+                referenciaExterna: trim((string) $this->request->getPost('referencia_externa')),
+                renglones: $this->renglones(),
+                concepto: (int) ($this->request->getPost('concepto') ?? 1),
+                moneda: (string) ($this->request->getPost('moneda') ?? 'PES'),
+                cotizacion: (string) ($this->request->getPost('cotizacion') ?? '1.0000'),
+            );
+            $actor = $this->actor();
+            $command = service('prepararEmisionComprobante')->execute($actor, $input);
+            $resultado = service('emitirComprobante')->execute($actor, $command);
+
+            [$level, $message] = $this->emissionMessage($resultado);
+
+            return redirect()->to(self::LIST . '/' . $resultado->comprobanteId)->with($level, $message);
+        } catch (Throwable $exception) {
+            return $this->failureWithInput($exception, 'No se pudo emitir el comprobante.', self::CREATE);
+        }
+    }
+
+    /**
+     * Consulta el estado de un comprobante pendiente o incierto.
+     *
+     * @return array<string,mixed>
+     */
+    public function refresh(int $comprobanteId): RedirectResponse
+    {
+        try {
+            $resultado = service('consultarEstadoComprobante')->execute($this->actor(), $comprobanteId);
+            [$level, $message] = $this->emissionMessage($resultado);
+
+            return redirect()->to(self::LIST . '/' . $comprobanteId)->with($level, $message);
+        } catch (Throwable $exception) {
+            return $this->failure(
+                $exception,
+                'No se pudo consultar el estado del comprobante.',
+                self::LIST . '/' . $comprobanteId,
+            );
+        }
+    }
+
+    public function show(int $comprobanteId): string|RedirectResponse
+    {
+        try {
+            $actor = $this->actor();
+            $payload = service('getFacturacionComprobanteFicha')->execute($actor, $comprobanteId);
+            $payload['links'] = $this->links();
+
+            return $this->renderApp(
+                $actor,
+                'facturacion-comprobante-ficha',
+                'facturacion-comprobante-ficha',
+                'Comprobante · ' . $payload['numero_visible'],
+                $payload,
+            );
+        } catch (Throwable $exception) {
+            return $this->failure($exception, 'No se pudo cargar el comprobante.', self::LIST);
+        }
+    }
+
+    /**
+     * Autocomplete de clientes. Con menos de dos caracteres devuelve una lista
+     * vacía; el mínimo y el máximo los aplica el caso de uso.
+     */
+    public function clients(): ResponseInterface
+    {
+        try {
+            $clientes = service('buscarClientesFacturacion')->execute($this->actor(), $this->get('q'));
+
+            return $this->response->setJSON(['clientes' => $clientes]);
+        } catch (DomainException $exception) {
+            return $this->response
+                ->setStatusCode(403)
+                ->setJSON(['clientes' => [], 'message' => $exception->getMessage()]);
+        } catch (Throwable $exception) {
+            log_message('error', 'Falló el autocomplete de clientes de facturación: {message}', [
+                'message' => $exception->getMessage(),
+            ]);
+
+            return $this->response
+                ->setStatusCode(422)
+                ->setJSON([
+                    'clientes' => [],
+                    'message' => ENVIRONMENT === 'development'
+                        ? 'No se pudo buscar clientes. ' . $exception->getMessage()
+                        : 'No se pudo buscar clientes.',
+                ]);
+        }
+    }
+
+    /** @return list<ComprobanteLineaInput> */
+    private function renglones(): array
+    {
+        $raw = $this->request->getPost('renglones');
+        if (! is_array($raw) || $raw === []) {
+            throw new DomainException('Agregá al menos un renglón al comprobante.');
+        }
+
+        $renglones = [];
+        foreach (array_values($raw) as $row) {
+            if (! is_array($row)) {
+                throw new DomainException('El formulario tiene un renglón con un formato inválido.');
+            }
+
+            $renglones[] = new ComprobanteLineaInput(
+                descripcion: trim((string) ($row['descripcion'] ?? '')),
+                cantidad: trim((string) ($row['cantidad'] ?? '')),
+                precioUnitario: trim((string) ($row['precio_unitario'] ?? '')),
+                alicuotaIvaId: (int) ($row['alicuota_iva_id'] ?? 0),
+            );
+        }
+
+        return $renglones;
+    }
+
+    /** @return array{0:string,1:string} */
+    private function emissionMessage(ComprobanteEmitido $resultado): array
+    {
+        $mensaje = $resultado->mensaje === null ? '' : ' ' . mb_substr($resultado->mensaje, 0, 600);
+        $codigo = $resultado->codigo === null ? '' : ' (código ' . $resultado->codigo . ')';
+        $existente = $resultado->existente ? 'Ese comprobante ya estaba emitido con la misma referencia. ' : '';
+
+        return match ($resultado->estado) {
+            'AUTORIZADO' => [
+                'success',
+                $existente
+                    . 'Comprobante autorizado. CAE ' . ($resultado->cae ?? '')
+                    . ($resultado->caeVencimiento === null ? '.' : ', vence el ' . $resultado->caeVencimiento->format('d/m/Y') . '.'),
+            ],
+            'RECHAZADO' => [
+                'warning',
+                $existente . 'ARCA rechazó el comprobante' . $codigo . ':' . ($mensaje === '' ? ' consultá el detalle en la ficha.' : $mensaje),
+            ],
+            'PENDIENTE' => [
+                'warning',
+                $existente . 'La emisión quedó pendiente' . $codigo . ':' . ($mensaje === '' ? '' : $mensaje)
+                    . ' No reemitas con otra referencia: consultá el estado de este comprobante.',
+            ],
+            default => [
+                'warning',
+                $existente . 'La emisión quedó con error' . $codigo . ':' . ($mensaje === '' ? ' consultá el detalle en la ficha.' : $mensaje),
+            ],
+        };
+    }
+
+    /** @return array<string,string> */
+    private function links(): array
+    {
+        return [
+            'list' => base_url('mantenimiento/facturacion'),
+            'create' => base_url('mantenimiento/facturacion/emitir'),
+            'store' => base_url('mantenimiento/facturacion'),
+            'clientsSearch' => base_url('mantenimiento/facturacion/clientes'),
+            'base' => base_url('mantenimiento/facturacion/'),
+            'portal' => base_url('inicio'),
+        ];
+    }
+
+    /** @param array<string,mixed> $pagination @return array<string,mixed> */
+    private function pagination(array $pagination, ComprobanteFilters $filters): array
+    {
+        $query = array_filter($filters->toQuery(), static fn ($value): bool => $value !== null);
+        $query['por_pagina'] = $filters->perPage;
+        $url = static fn (int $page): string => self::LIST . '?' . http_build_query([...$query, 'page' => $page]);
+        $page = (int) ($pagination['page'] ?? 1);
+        $totalPages = (int) ($pagination['totalPages'] ?? 1);
+
+        return $pagination + [
+            'pageKey' => 'page',
+            'perPageKey' => 'por_pagina',
+            'previousUrl' => $page > 1 ? $url($page - 1) : null,
+            'nextUrl' => $page < $totalPages ? $url($page + 1) : null,
+        ];
+    }
+
+    /** @return array<string,mixed> */
+    private function oldFormInput(): array
+    {
+        $renglones = old('renglones', [], 'raw');
+        $renglones = is_array($renglones) ? array_values(array_map(static function (mixed $row): array {
+            if (! is_array($row)) {
+                return ['descripcion' => '', 'cantidad' => '', 'precio_unitario' => '', 'alicuota_iva_id' => ''];
+            }
+
+            return [
+                'descripcion' => (string) ($row['descripcion'] ?? ''),
+                'cantidad' => (string) ($row['cantidad'] ?? ''),
+                'precio_unitario' => (string) ($row['precio_unitario'] ?? ''),
+                'alicuota_iva_id' => (string) ($row['alicuota_iva_id'] ?? ''),
+            ];
+        }, $renglones)) : [];
+
+        return [
+            'cliente_id' => (string) (old('cliente_id', null, 'raw') ?? ''),
+            'cliente_nombre' => (string) (old('cliente_nombre', null, 'raw') ?? ''),
+            'cliente_documento' => (string) (old('cliente_documento', null, 'raw') ?? ''),
+            'tipo_comprobante' => (string) (old('tipo_comprobante', null, 'raw') ?? ''),
+            'punto_venta' => (string) (old('punto_venta', null, 'raw') ?? ''),
+            'concepto' => (string) (old('concepto', null, 'raw') ?? ''),
+            'fecha' => (string) (old('fecha', null, 'raw') ?? ''),
+            'moneda' => (string) (old('moneda', null, 'raw') ?? ''),
+            'cotizacion' => (string) (old('cotizacion', null, 'raw') ?? ''),
+            'referencia_externa' => (string) (old('referencia_externa', null, 'raw') ?? ''),
+            'renglones' => $renglones,
+        ];
+    }
+
+    private function get(string $key): ?string
+    {
+        $value = $this->request->getGet($key);
+
+        return $value === null || trim((string) $value) === '' ? null : (string) $value;
+    }
+
+    private function getInt(string $key): ?int
+    {
+        $value = $this->get($key);
+
+        return $value === null ? null : (int) $value;
+    }
+
+    private function requiredDate(string $key, string $label): DateTimeImmutable
+    {
+        $raw = trim((string) $this->request->getPost($key));
+        $date = DateTimeImmutable::createFromFormat('!Y-m-d', $raw);
+        $errors = DateTimeImmutable::getLastErrors();
+        if ($date === false || ($errors !== false && ($errors['warning_count'] > 0 || $errors['error_count'] > 0))) {
+            throw new DomainException($label . ' no es válida.');
+        }
+
+        return $date;
+    }
+
+    private function actor(): ActorContext
+    {
+        $actor = (new SessionActorContext())->current();
+        if ($actor === null) {
+            throw new DomainException('Tu sesión no está disponible.');
+        }
+
+        return $actor;
+    }
+
+    private function failure(Throwable $exception, string $fallback, string $location): RedirectResponse
+    {
+        if (! $exception instanceof DomainException) {
+            log_message('error', 'Falló una operación de facturación: {message}', ['message' => $exception->getMessage()]);
+        }
+
+        $message = match (true) {
+            $exception instanceof DomainException => $exception->getMessage(),
+            $exception instanceof ArcaConfigurationException => $exception->getMessage()
+                . ' Revisá la conexión de facturación de la empresa; se configura desde el sistema (H4).',
+            default => ENVIRONMENT === 'development' ? $fallback . ' ' . $exception->getMessage() : $fallback,
+        };
+
+        return redirect()->to($location)->with('error', $message);
+    }
+
+    private function failureWithInput(Throwable $exception, string $fallback, string $location): RedirectResponse
+    {
+        return $this->failure($exception, $fallback, $location)->withInput();
+    }
+}

@@ -106,7 +106,7 @@ final class ConsultarEstadoComprobanteTest extends TestCase
 
     private function actor(int $companyId = 7): ActorContext
     {
-        return new ActorContext(1, $companyId, false, true, ['Administrador'], [], []);
+        return new ActorContext(1, $companyId, false, true, ['Administrador'], ['facturacion.emitir'], []);
     }
 
     private function comprobantePendiente(int $companyId = 7): Comprobante
