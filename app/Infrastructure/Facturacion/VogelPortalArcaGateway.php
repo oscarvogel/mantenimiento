@@ -202,14 +202,16 @@ final class VogelPortalArcaGateway implements ArcaGateway
                 'imp_iva' => $comprobante->impIva,
                 'imp_trib' => $comprobante->impTrib,
             ],
-            'iva' => array_map(
-                static fn (array $alicuota): array => [
-                    'id' => (int) $alicuota['id'],
-                    'base_imp' => (string) $alicuota['baseImponible'],
-                    'importe' => (string) $alicuota['importe'],
-                ],
-                $comprobante->alicuotasIva,
-            ),
+            'iva' => $this->discriminaIva($comprobante->tipoComprobante)
+                ? array_map(
+                    static fn (array $alicuota): array => [
+                        'id' => (int) $alicuota['id'],
+                        'base_imp' => (string) $alicuota['baseImponible'],
+                        'importe' => (string) $alicuota['importe'],
+                    ],
+                    $comprobante->alicuotasIva,
+                )
+                : [],
             'tributos' => array_map(
                 static fn (array $tributo): array => [
                     'id' => (int) $tributo['id'],
@@ -247,6 +249,16 @@ final class VogelPortalArcaGateway implements ArcaGateway
         }
 
         return $payload;
+    }
+
+    /**
+     * Los comprobantes clase C no discriminan IVA: el importe ya esta incluido
+     * en el precio. ARCA rechaza el objeto `Iva` con el error 10071, asi que
+     * para factura, nota de debito y nota de credito C no se envia.
+     */
+    private function discriminaIva(int $tipoComprobante): bool
+    {
+        return ! in_array($tipoComprobante, [11, 12, 13], true);
     }
 
     /** @return array<string, mixed>|null */
