@@ -171,6 +171,35 @@ final class VogelPortalArcaGatewayTest extends TestCase
         );
     }
 
+    /**
+     * @dataProvider tiposC
+     */
+    public function testComprobantesClaseCNoEnvianElObjetoIva(int $tipoComprobante): void
+    {
+        $http = new VogelPortalFakeHttpClient();
+        $http->queuePost($this->response(200, $this->autorizada()));
+
+        $this->gateway($http)->authorize($this->comprobante([
+            'tipoComprobante' => $tipoComprobante,
+            'impTotal' => '100.00',
+            'impNeto' => '100.00',
+            'alicuotasIva' => [['id' => 3, 'baseImponible' => '100.00', 'importe' => '0.00']],
+        ]));
+
+        $body = $http->calls[0]['options']['json'];
+        self::assertSame($tipoComprobante, $body['cbte_tipo']);
+        self::assertSame([], $body['iva'], 'ARCA rechaza el objeto Iva en comprobantes clase C (error 10071).');
+        self::assertSame('0.00', $body['importes']['imp_iva']);
+    }
+
+    /** @return iterable<string, array{0: int}> */
+    public static function tiposC(): iterable
+    {
+        yield 'factura C' => [11];
+        yield 'nota de debito C' => [12];
+        yield 'nota de credito C' => [13];
+    }
+
     public function testNotaDeCreditoIncluyeCbtesAsoc(): void
     {
         $http = new VogelPortalFakeHttpClient();
