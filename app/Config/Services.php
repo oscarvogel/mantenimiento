@@ -3716,4 +3716,22 @@ return new AsignarPlan(
 
         return new \App\Infrastructure\Neumaticos\CodeIgniterGomeriaOrderLauncher(static::openGomeriaWorkOrder(false));
     }
+
+    public static function facturacionConnectionStore(bool $getShared = true): \App\Application\Facturacion\Port\FacturacionConnectionStore
+    {
+        if ($getShared) {
+            return static::getSharedInstance('facturacionConnectionStore');
+        }
+
+        return new \App\Infrastructure\Facturacion\CodeIgniterFacturacionConnectionStore(db_connect());
+    }
+
+    public static function arcaGateway(bool $getShared = true): \App\Application\Facturacion\Port\ArcaGateway
+    {
+        if ($getShared) {
+            return static::getSharedInstance('arcaGateway');
+        }
+
+        return new \App\Infrastructure\Facturacion\VogelPortalArcaGateway(static::facturacionConnectionStore(false));
+    }
 }

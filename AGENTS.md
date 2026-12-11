@@ -176,10 +176,10 @@ Cada tarea debe tener un agente propietario. Si cruza contextos, dividir el trab
 ### 14. Facturación electrónica
 
 - Lenguaje: Comprobante, Detalle, Numeración, Cliente, Forma de pago, Bonificación, Retención, CAE y Netos.
-- Es dueño de la numeración por empresa, tipo y punto de venta, y de la autorización ante ARCA.
-- **La autorización va por puerto:** `app/Application/Facturacion/Port/ArcaGateway`. El dominio y los casos de uso no conocen el protocolo ni el certificado.
+- **ARCA asigna el número.** Mantenimiento no reserva ni envía numeración: la recibe al autorizar y la guarda al persistir el comprobante, donde un índice único por empresa, tipo y punto de venta garantiza la unicidad. `facturacion_numeraciones` dejó de ser obligatoria.
+- **La autorización va por puerto:** `app/Application/Facturacion/Port/ArcaGateway`, implementado por `app/Infrastructure/Facturacion/VogelPortalArcaGateway` sobre la API de facturación del Portal Vogel. El dominio y los casos de uso no conocen el protocolo ni el certificado: el certificado vive en el portal. No hay anulación: un comprobante con CAE se revierte con una nota de crédito asociada, autorizada con el mismo `authorize()`. La conexión por empresa (URL, ambiente, API key cifrada) vive en `facturacion_conexiones`, detrás de `FacturacionConnectionStore`.
 - Un rechazo de ARCA es un resultado, no una excepción: se muestra al operador y queda en la traza.
-- Bloqueado por D1 (certificado de ARCA) y D4 (clientes reales).
+- D1 quedó acotada: con el certificado en el portal, la homologación ya no está bloqueada y la emisión productiva depende del certificado vigente cargado en el portal. Sigue bloqueado por D4 (clientes reales) para emitir contra datos reales.
 
 ### 15. Plataforma y entrega
 

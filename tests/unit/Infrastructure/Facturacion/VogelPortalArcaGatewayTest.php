@@ -1,0 +1,539 @@
+<?php
+
+declare(strict_types=1);
+
+use App\Application\Facturacion\ArcaConfigurationException;
+use App\Application\Facturacion\ArcaUnavailableException;
+use App\Application\Facturacion\AutorizacionResult;
+use App\Application\Facturacion\ComprobanteAsociado;
+use App\Application\Facturacion\ComprobanteParaAutorizar;
+use App\Application\Facturacion\FacturacionConnection;
+use App\Application\Facturacion\Port\FacturacionConnectionStore;
+use App\Infrastructure\Facturacion\VogelPortalArcaGateway;
+use CodeIgniter\HTTP\CURLRequest;
+use CodeIgniter\HTTP\Response;
+use CodeIgniter\HTTP\ResponseInterface;
+use PHPUnit\Framework\TestCase;
+
+/**
+ * Cliente HTTP falso: graba cada llamada y devuelve lo encolado. Ningun test
+ * sale a la red.
+ */
+final class VogelPortalFakeHttpClient extends CURLRequest
+{
+    /** @var list<array{method:string, url:string, options:array<string, mixed>}> */
+    public array $calls = [];
+
+    /** @var list<ResponseInterface|Throwable> */
+    private array $postQueue = [];
+
+    /** @var list<ResponseInterface|Throwable> */
+    private array $getQueue = [];
+
+    public function __construct()
+    {
+        // No se llama al constructor del padre: el fake no usa cURL.
+    }
+
+    public function queuePost(ResponseInterface|Throwable $next): void
+    {
+        $this->postQueue[] = $next;
+    }
+
+    public function queueGet(ResponseInterface|Throwable $next): void
+    {
+        $this->getQueue[] = $next;
+    }
+
+    public function post(string $url, array $options = []): ResponseInterface
+    {
+        $this->calls[] = ['method' => 'POST', 'url' => $url, 'options' => $options];
+
+        return $this->next($this->postQueue);
+    }
+
+    public function get(string $url, array $options = []): ResponseInterface
+    {
+        $this->calls[] = ['method' => 'GET', 'url' => $url, 'options' => $options];
+
+        return $this->next($this->getQueue);
+    }
+
+    public function callCount(): int
+    {
+        return count($this->calls);
+    }
+
+    /**
+     * @param  list<ResponseInterface|Throwable> $queue
+     */
+    private function next(array &$queue): ResponseInterface
+    {
+        $next = array_shift($queue);
+
+        if ($next instanceof Throwable) {
+            throw $next;
+        }
+
+        if ($next === null) {
+            throw new LogicException('El fake HTTP no tiene una respuesta encolada.');
+        }
+
+        return $next;
+    }
+}
+
+final class VogelPortalFakeConnectionStore implements FacturacionConnectionStore
+{
+    /** @param array<int, FacturacionConnection> $porEmpresa */
+    public function __construct(private readonly array $porEmpresa)
+    {
+    }
+
+    public function forCompany(int $companyId): ?FacturacionConnection
+    {
+        return $this->porEmpresa[$companyId] ?? null;
+    }
+}
+
+/**
+ * Contrato HTTP del gateway contra la API del portal: mapeo de respuestas,
+ * body y headers enviados, y la disciplina de excepciones. Sin red.
+ */
+final class VogelPortalArcaGatewayTest extends TestCase
+{
+    private const API_KEY = 'sk-test-facturacion-no-es-real';
+
+    public function testAutorizaYDevuelveNumeroCaeYVencimiento(): void
+    {
+        $http = new VogelPortalFakeHttpClient();
+        $http->queuePost($this->response(200, $this->autorizada()));
+
+        // base_url con barra final: el gateway no debe duplicarla.
+        $gateway = $this->gateway($http, baseUrl: 'https://portal.example.test/');
+
+        $result = $gateway->authorize($this->comprobante([
+            'moneda' => 'USD',
+            'cotizacion' => '950.50',
+            'impIva' => '210.00',
+            'alicuotasIva' => [['id' => 5, 'baseImponible' => '1000.00', 'importe' => '210.00']],
+            'tributos' => [[
+                'id' => 1, 'descripcion' => 'IIBB', 'baseImponible' => '1000.00',
+                'alicuota' => '3.50', 'importe' => '35.00',
+            ]],
+        ]));
+
+        self::assertTrue($result->aprobado);
+        self::assertSame(AutorizacionResult::ESTADO_AUTORIZADO, $result->estado);
+        self::assertSame(123, $result->numero);
+        self::assertSame('70400000000001', $result->cae);
+        self::assertInstanceOf(DateTimeImmutable::class, $result->caeVencimiento);
+        self::assertSame('2026-12-20', $result->caeVencimiento->format('Y-m-d'));
+        self::assertSame('facturacion-test-0001', $result->referenciaExterna);
+
+        self::assertSame(1, $http->callCount());
+        $call = $http->calls[0];
+        self::assertSame('POST', $call['method']);
+        self::assertSame('https://portal.example.test/api/v1/facturacion/emitir', $call['url']);
+        self::assertFalse($call['options']['http_errors']);
+        self::assertSame(30, $call['options']['timeout']);
+        self::assertSame(self::API_KEY, $call['options']['headers']['X-API-Key']);
+        self::assertSame('facturacion-test-0001', $call['options']['headers']['Idempotency-Key']);
+        self::assertSame('application/json', $call['options']['headers']['Content-Type']);
+
+        $body = $call['options']['json'];
+        self::assertSame('homologacion', $body['environment']);
+        self::assertSame(1, $body['pto_vta']);
+        self::assertSame(6, $body['cbte_tipo']);
+        self::assertSame(1, $body['concepto']);
+        self::assertSame(99, $body['doc_tipo']);
+        self::assertSame('0', $body['doc_nro']);
+        self::assertSame('20261210', $body['cbte_fch']);
+        self::assertSame('USD', $body['mon_id'], 'Una moneda distinta de pesos viaja tal cual viene.');
+        self::assertSame('950.50', $body['mon_cotiz']);
+        self::assertSame('facturacion-test-0001', $body['external_reference']);
+        self::assertSame('Cliente de prueba', $body['cliente']['nombre']);
+        self::assertSame(4, $body['cliente']['condicion_iva_receptor_id'], 'La condicion de IVA del receptor viaja siempre.');
+        self::assertSame('1210.00', $body['importes']['imp_total']);
+        self::assertSame('1000.00', $body['importes']['imp_neto']);
+        self::assertSame('210.00', $body['importes']['imp_iva']);
+        self::assertSame('0.00', $body['importes']['imp_tot_conc']);
+        self::assertSame([['id' => 5, 'base_imp' => '1000.00', 'importe' => '210.00']], $body['iva']);
+        self::assertSame(
+            [['id' => 1, 'desc' => 'IIBB', 'base_imp' => '1000.00', 'alic' => '3.50', 'importe' => '35.00']],
+            $body['tributos'],
+        );
+        self::assertArrayNotHasKey('CbtesAsoc', $body, 'Sin asociados no viaja CbtesAsoc.');
+        self::assertStringNotContainsString(
+            self::API_KEY,
+            (string) json_encode($body),
+            'La API key viaja en el header, nunca en el body.',
+        );
+    }
+
+    public function testNotaDeCreditoIncluyeCbtesAsoc(): void
+    {
+        $http = new VogelPortalFakeHttpClient();
+        $http->queuePost($this->response(200, $this->autorizada()));
+
+        $this->gateway($http)->authorize($this->comprobante([
+            'tipoComprobante' => 3,
+            'comprobantesAsociados' => [
+                new ComprobanteAsociado(6, 1, 55, '20123456786', new DateTimeImmutable('2026-12-01')),
+            ],
+        ]));
+
+        $body = $http->calls[0]['options']['json'];
+
+        self::assertSame(
+            [['Tipo' => 6, 'PtoVta' => 1, 'Nro' => 55, 'Cuit' => '20123456786', 'CbteFch' => '20261201']],
+            $body['CbtesAsoc'],
+        );
+    }
+
+    public function test422DevuelveRechazadoConCodigoMensajeYObservacionesSinLanzar(): void
+    {
+        $http = new VogelPortalFakeHttpClient();
+        $http->queuePost($this->response(422, [
+            'ok' => false,
+            'status' => 'rechazada',
+            'error_code' => '10016',
+            'error_message' => 'El comprobante fue rechazado por ARCA',
+            'observaciones' => [['codigo' => '10016', 'mensaje' => 'La fecha del comprobante es invalida']],
+        ]));
+
+        $result = $this->gateway($http)->authorize($this->comprobante());
+
+        self::assertFalse($result->aprobado);
+        self::assertTrue($result->rechazado());
+        self::assertSame(AutorizacionResult::ESTADO_RECHAZADO, $result->estado);
+        self::assertSame('10016', $result->codigo);
+        self::assertSame('El comprobante fue rechazado por ARCA', $result->mensaje);
+        self::assertNotEmpty($result->observaciones);
+        self::assertStringContainsString('La fecha del comprobante es invalida', $result->observaciones[0]);
+        self::assertNull($result->cae);
+        self::assertNull($result->numero);
+    }
+
+    public function test409DevuelvePendiente(): void
+    {
+        $http = new VogelPortalFakeHttpClient();
+        $http->queuePost($this->response(409, ['ok' => false, 'error_code' => 'pendiente']));
+
+        $result = $this->gateway($http)->authorize($this->comprobante());
+
+        self::assertTrue($result->pendiente());
+        self::assertFalse($result->rechazado());
+        self::assertSame(AutorizacionResult::ESTADO_PENDIENTE, $result->estado);
+    }
+
+    /**
+     * @dataProvider erroresDeConfiguracion
+     */
+    public function test400401Y403LanzanConfiguracionEnLenguajeHumano(int $status, string $mensajeEsperado): void
+    {
+        $http = new VogelPortalFakeHttpClient();
+        $http->queuePost($this->response($status, ['ok' => false, 'error_message' => 'detalle tecnico del portal']));
+
+        try {
+            $this->gateway($http)->authorize($this->comprobante());
+            self::fail('HTTP ' . $status . ' debia lanzar ArcaConfigurationException.');
+        } catch (ArcaConfigurationException $exception) {
+            self::assertStringContainsString($mensajeEsperado, $exception->getMessage());
+            self::assertStringNotContainsString(self::API_KEY, $exception->getMessage());
+        }
+    }
+
+    /** @return iterable<string, array{0: int, 1: string}> */
+    public static function erroresDeConfiguracion(): iterable
+    {
+        yield '400' => [400, 'datos invalidos'];
+        yield '401' => [401, 'La clave de facturacion de la empresa fue rechazada por el portal.'];
+        yield '403' => [403, 'no tiene permiso'];
+    }
+
+    public function test503LanzaNoDisponible(): void
+    {
+        $http = new VogelPortalFakeHttpClient();
+        $http->queuePost($this->response(503, ['ok' => false, 'error_message' => 'ARCA no responde']));
+
+        $this->assertUnavailable(fn () => $this->gateway($http)->authorize($this->comprobante()));
+    }
+
+    public function testTimeoutLanzaNoDisponible(): void
+    {
+        $http = new VogelPortalFakeHttpClient();
+        $http->queuePost(new RuntimeException('cURL error 28: timeout'));
+
+        $this->assertUnavailable(fn () => $this->gateway($http)->authorize($this->comprobante()));
+    }
+
+    public function testJsonInvalidoLanzaNoDisponible(): void
+    {
+        $http = new VogelPortalFakeHttpClient();
+        $http->queuePost($this->response(200, 'esto no es json'));
+
+        $this->assertUnavailable(fn () => $this->gateway($http)->authorize($this->comprobante()));
+    }
+
+    /**
+     * Un 200 con `ok: false` no es una caida: el portal responde asi cuando
+     * la referencia ya existe con estado definitivo. Se mapea por
+     * `body.status`, igual que en `statusByReference()`.
+     */
+    public function test200ConOkFalseYRechazadaDevuelveRechazado(): void
+    {
+        $http = new VogelPortalFakeHttpClient();
+        $http->queuePost($this->response(200, [
+            'ok' => false,
+            'status' => 'rechazada',
+            'error_code' => '10016',
+            'error_message' => 'El comprobante fue rechazado por ARCA',
+        ]));
+
+        $result = $this->gateway($http)->authorize($this->comprobante());
+
+        self::assertFalse($result->aprobado);
+        self::assertTrue($result->rechazado());
+        self::assertFalse($result->error());
+        self::assertSame(AutorizacionResult::ESTADO_RECHAZADO, $result->estado);
+        self::assertSame('10016', $result->codigo);
+        self::assertSame('El comprobante fue rechazado por ARCA', $result->mensaje);
+        self::assertNull($result->cae);
+        self::assertNull($result->numero);
+    }
+
+    public function test200ConOkFalseYErrorDevuelveError(): void
+    {
+        $http = new VogelPortalFakeHttpClient();
+        $http->queuePost($this->response(200, [
+            'ok' => false,
+            'status' => 'error',
+            'error_code' => 'AFIP_NO_DISPONIBLE',
+            'error_message' => 'ARCA no respondio al portal.',
+        ]));
+
+        $result = $this->gateway($http)->authorize($this->comprobante());
+
+        self::assertFalse($result->aprobado);
+        self::assertTrue($result->error());
+        self::assertFalse($result->rechazado());
+        self::assertSame(AutorizacionResult::ESTADO_ERROR, $result->estado);
+        self::assertSame('AFIP_NO_DISPONIBLE', $result->codigo);
+        self::assertSame('ARCA no respondio al portal.', $result->mensaje);
+        self::assertNull($result->cae);
+        self::assertNull($result->numero);
+    }
+
+    /**
+     * @dataProvider respuestas200NoAutorizadas
+     *
+     * @param array<string, mixed> $body
+     */
+    public function test200SinCaeONumeroNoEsAutorizado(array $body): void
+    {
+        $http = new VogelPortalFakeHttpClient();
+        $http->queuePost($this->response(200, $body));
+
+        $this->assertUnavailable(fn () => $this->gateway($http)->authorize($this->comprobante()));
+    }
+
+    /** @return iterable<string, array{0: array<string, mixed>}> */
+    public static function respuestas200NoAutorizadas(): iterable
+    {
+        yield 'sin cae' => [['ok' => true, 'status' => 'autorizada', 'cbte_nro' => 123]];
+        yield 'sin numero' => [['ok' => true, 'status' => 'autorizada', 'cae' => '70400000000001']];
+        yield 'sin status' => [['ok' => true, 'cae' => '70400000000001', 'cbte_nro' => 123]];
+        yield 'status desconocido' => [['ok' => true, 'status' => 'otro', 'cae' => '70400000000001', 'cbte_nro' => 123]];
+    }
+
+    public function testVencimientoDeCaeInvalidoLanzaNoDisponible(): void
+    {
+        $http = new VogelPortalFakeHttpClient();
+        $body = $this->autorizada();
+        $body['cae_vencimiento'] = '20/12/2026';
+        $http->queuePost($this->response(200, $body));
+
+        $this->assertUnavailable(fn () => $this->gateway($http)->authorize($this->comprobante()));
+    }
+
+    public function testSinConexionLanzaConfiguracionSinHacerNingunaLlamada(): void
+    {
+        $http = new VogelPortalFakeHttpClient();
+        $gateway = new VogelPortalArcaGateway(new VogelPortalFakeConnectionStore([]), $http);
+
+        try {
+            $gateway->authorize($this->comprobante());
+            self::fail('Sin conexion activa debia lanzar ArcaConfigurationException.');
+        } catch (ArcaConfigurationException) {
+            // Esperado.
+        }
+
+        self::assertSame(0, $http->callCount(), 'Sin conexion no se hace ninguna llamada HTTP.');
+    }
+
+    public function testLaConexionDeOtraEmpresaNoSeUsa(): void
+    {
+        $http = new VogelPortalFakeHttpClient();
+        $gateway = $this->gateway($http, companyId: 7);
+
+        try {
+            $gateway->authorize($this->comprobante(['companyId' => 8]));
+            self::fail('La conexion de la empresa 7 no puede usarse para la 8.');
+        } catch (ArcaConfigurationException) {
+            // Esperado.
+        }
+
+        self::assertSame(0, $http->callCount());
+    }
+
+    public function testStatusByReferenceAutorizada(): void
+    {
+        $http = new VogelPortalFakeHttpClient();
+        $http->queueGet($this->response(200, $this->autorizada()));
+
+        $result = $this->gateway($http)->statusByReference(7, 'facturacion-test-0001');
+
+        self::assertSame(AutorizacionResult::ESTADO_AUTORIZADO, $result->estado);
+        self::assertSame(123, $result->numero);
+        self::assertSame('70400000000001', $result->cae);
+        self::assertSame('GET', $http->calls[0]['method']);
+        self::assertSame(
+            'https://portal.example.test/api/v1/facturacion/por-referencia/facturacion-test-0001',
+            $http->calls[0]['url'],
+        );
+        self::assertSame(self::API_KEY, $http->calls[0]['options']['headers']['X-API-Key']);
+    }
+
+    public function testStatusByReferenceRechazadaYPendiente(): void
+    {
+        $httpRechazo = new VogelPortalFakeHttpClient();
+        $httpRechazo->queueGet($this->response(200, [
+            'ok' => false, 'status' => 'rechazada', 'error_code' => '10016',
+            'error_message' => 'Rechazado al consultar',
+        ]));
+
+        $rechazado = $this->gateway($httpRechazo)->statusByReference(7, 'facturacion-test-0001');
+        self::assertSame(AutorizacionResult::ESTADO_RECHAZADO, $rechazado->estado);
+        self::assertSame('10016', $rechazado->codigo);
+
+        $httpPendiente = new VogelPortalFakeHttpClient();
+        $httpPendiente->queueGet($this->response(200, ['ok' => true, 'status' => 'pendiente']));
+
+        $pendiente = $this->gateway($httpPendiente)->statusByReference(7, 'facturacion-test-0001');
+        self::assertTrue($pendiente->pendiente());
+    }
+
+    public function testStatusByReferenceErrorDevuelveError(): void
+    {
+        $http = new VogelPortalFakeHttpClient();
+        $http->queueGet($this->response(200, [
+            'ok' => false,
+            'status' => 'error',
+            'error_code' => 'AFIP_NO_DISPONIBLE',
+            'error_message' => 'Fallo interno',
+        ]));
+
+        $result = $this->gateway($http)->statusByReference(7, 'facturacion-test-0001');
+
+        self::assertTrue($result->error());
+        self::assertFalse($result->rechazado());
+        self::assertFalse($result->aprobado);
+        self::assertSame(AutorizacionResult::ESTADO_ERROR, $result->estado);
+        self::assertSame('AFIP_NO_DISPONIBLE', $result->codigo);
+        self::assertSame('Fallo interno', $result->mensaje);
+        self::assertNull($result->cae);
+        self::assertNull($result->numero);
+    }
+
+    public function testStatusByReference404DevuelvePendienteConMensajeDelContrato(): void
+    {
+        $http = new VogelPortalFakeHttpClient();
+        $http->queueGet($this->response(404, ['ok' => false, 'error_code' => 'no_encontrada']));
+
+        $result = $this->gateway($http)->statusByReference(7, 'ref con espacios');
+
+        self::assertTrue($result->pendiente());
+        self::assertSame('El portal no tiene un comprobante con esa referencia.', $result->mensaje);
+        self::assertSame('ref con espacios', $result->referenciaExterna);
+        self::assertStringContainsString('ref%20con%20espacios', $http->calls[0]['url']);
+    }
+
+    public function testStatusByReferenceSinConexionNoLlamaHttp(): void
+    {
+        $http = new VogelPortalFakeHttpClient();
+        $gateway = new VogelPortalArcaGateway(new VogelPortalFakeConnectionStore([]), $http);
+
+        try {
+            $gateway->statusByReference(7, 'facturacion-test-0001');
+            self::fail('Sin conexion debia lanzar ArcaConfigurationException.');
+        } catch (ArcaConfigurationException) {
+            // Esperado.
+        }
+
+        self::assertSame(0, $http->callCount());
+    }
+
+    private function gateway(VogelPortalFakeHttpClient $http, int $companyId = 7, string $baseUrl = 'https://portal.example.test'): VogelPortalArcaGateway
+    {
+        $connection = new FacturacionConnection($baseUrl, 'homologacion', self::API_KEY, 30);
+
+        return new VogelPortalArcaGateway(new VogelPortalFakeConnectionStore([$companyId => $connection]), $http);
+    }
+
+    /** @return array<string, mixed> */
+    private function autorizada(): array
+    {
+        return [
+            'ok' => true,
+            'status' => 'autorizada',
+            'invoice_id' => 99,
+            'cbte_nro' => 123,
+            'cae' => '70400000000001',
+            'cae_vencimiento' => '20261220',
+            'external_reference' => 'facturacion-test-0001',
+        ];
+    }
+
+    /**
+     * @param  array<string, mixed>|string $body
+     */
+    private function response(int $statusCode, array|string $body): ResponseInterface
+    {
+        $response = new Response(config('App'));
+        $response->setStatusCode($statusCode);
+        $response->setBody(is_string($body) ? $body : (string) json_encode($body));
+
+        return $response;
+    }
+
+    private function assertUnavailable(callable $operation): void
+    {
+        try {
+            $operation();
+            self::fail('Debia lanzar ArcaUnavailableException.');
+        } catch (ArcaUnavailableException $exception) {
+            self::assertStringNotContainsString(self::API_KEY, $exception->getMessage());
+        }
+    }
+
+    /**
+     * @param  array<string, mixed> $overrides
+     */
+    private function comprobante(array $overrides = []): ComprobanteParaAutorizar
+    {
+        $defaults = [
+            'companyId' => 7,
+            'tipoComprobante' => 6,
+            'puntoVenta' => 1,
+            'fecha' => new DateTimeImmutable('2026-12-10'),
+            'externalReference' => 'facturacion-test-0001',
+            'clienteNombre' => 'Cliente de prueba',
+            'condicionIvaReceptorId' => 4,
+            'impTotal' => '1210.00',
+            'impNeto' => '1000.00',
+        ];
+
+        return new ComprobanteParaAutorizar(...array_merge($defaults, $overrides));
+    }
+}

@@ -51,7 +51,8 @@ seguir.
 | `AbrirOrdenGomeriaCommand` | `GomeriaOrderLauncher` + `LaunchGomeriaOrderCommand` | `app/Application/Neumaticos/Port/GomeriaOrderLauncher.php` | WorkOrders | **Implementado.** `CodeIgniterGomeriaOrderLauncher` traduce al caso de uso `OpenGomeriaWorkOrder`; la OT se crea con origen `GOMERIA` y el vínculo en `orden_neumaticos`. |
 | Consulta de OTs de gomería de un neumático | `GomeriaOrderHistory` | `app/Application/Neumaticos/Port/GomeriaOrderHistory.php` | WorkOrders (lectura) | **Implementado** por `CodeIgniterNeumaticGomeriaOrderHistory`. La ficha lee número, fecha y estado de las OT vinculadas, siempre con la empresa del actor. No escribe. |
 | Publicación de eventos de preventivo | `PreventiveNeumaticEventPublisher` | `app/Application/Neumaticos/Port/PreventiveNeumaticEventPublisher.php` | PreventiveMaintenance | **Contrato escrito. Falta adaptador.** |
-| `ArcaGateway` (especificación §5.14) | `ArcaGateway` | `app/Application/Facturacion/Port/ArcaGateway.php` | ARCA | **Contrato escrito. Falta adaptador.** |
+| `ArcaGateway` (especificación §5.14) | `ArcaGateway` | `app/Application/Facturacion/Port/ArcaGateway.php` | ARCA (vía Portal Vogel) | **Implementado por `VogelPortalArcaGateway`** (`app/Infrastructure/Facturacion/`), sobre la API `automatizaciones_arca`. ARCA asigna el número; no hay anulación. |
+| Conexión de facturación por empresa | `FacturacionConnectionStore` | `app/Application/Facturacion/Port/FacturacionConnectionStore.php` | Facturación (persistencia propia) | **Implementado** por `CodeIgniterFacturacionConnectionStore`. Lee `facturacion_conexiones` por `empresa_id` y `activo = 1`, y descifra la API key con el `encrypter` del proyecto. |
 | `NotificarEvento` | `NotifiableEventPublisher` | `app/Application/Notifications/Port/NotifiableEventPublisher.php` | Notifications | **Ya existía. Implementado.** |
 | `AcuseLecturaWhatsApp` (nuevo) | `ReadingReceiptNotifier` | `app/Application/Measurement/Port/ReadingReceiptNotifier.php` | Notifications | **Implementado.** Lo dispara `PublicEquipmentReadings` después del commit. |
 | Tools del chatbot | `ToolRegistry` | `app/Application/Chatbot/Port/ToolRegistry.php` | Chatbot | **Ya existía. Implementado.** |
@@ -186,15 +187,31 @@ no inventa una orden. Por eso se publica el hecho y no se abre la orden.
 
 ```php
 public function authorize(ComprobanteParaAutorizar $comprobante): AutorizacionResult;
-public function status(string $cae): AutorizacionResult;
-public function cancel(ComprobanteParaAnular $comprobante): AutorizacionResult;
+public function statusByReference(int $companyId, string $externalReference): AutorizacionResult;
 ```
 
-Un rechazo **no es una excepción**: es un `AutorizacionResult` con `aprobado = false`, código y
-mensaje, porque hay que mostrarlo al operador y guardarlo en la traza. Solo una falla de
-transporte o de certificado es excepción, y en ese caso la petición queda para reintento.
+**Implementado el 10/12/2026** por `VogelPortalArcaGateway`, sobre la API de facturación del Portal Vogel
+(`POST /api/v1/facturacion/emitir`, `GET /api/v1/facturacion/por-referencia/{referencia}`): el certificado de
+ARCA vive en el portal y Mantenimiento nunca habla con WSFEv1 directamente. La conexión de cada empresa
+(URL base, ambiente, API key cifrada) se resuelve con `FacturacionConnectionStore` desde
+`facturacion_conexiones`.
 
-Los importes viajan ya calculados: el cálculo de netos es del contexto y ARCA no recalcula.
+ARCA asigna el número: `authorize()` no recibe número y lo devuelve en `AutorizacionResult::numero`. La
+consulta de estado es por referencia externa, porque ante un timeout la emisión pudo haber llegado: el
+caller consulta con la misma referencia y **nunca** reintenta `authorize()` con otra, porque eso generaría
+un segundo CAE. No hay operación de anulación ni de baja: un comprobante con CAE se revierte con una nota de
+crédito con comprobante asociado (`CbtesAsoc`), autorizada con el mismo `authorize()`.
+
+Un rechazo de ARCA **no es una excepción**: es un `AutorizacionResult` con `estado = RECHAZADO`, `aprobado =
+false`, código, mensaje y observaciones, porque hay que mostrarlo al operador y guardarlo en la traza. El
+estado `PENDIENTE` cubre el "todavía no sabemos" (HTTP 409 del portal, o un 404 en la consulta por
+referencia: la emisión pudo no haber llegado). Solo son excepciones la configuración
+(`ArcaConfigurationException`: sin conexión activa, HTTP 400/401/403) y la indisponibilidad
+(`ArcaUnavailableException`: timeout, HTTP 503, respuesta ilegible); en ambos casos el mensaje nunca
+contiene la API key.
+
+Los importes viajan ya calculados y como string decimal (`"1210.00"`): el cálculo de netos es del contexto y
+ARCA no recalcula.
 
 ### 4.8 `ReadingReceiptNotifier` — responde Notifications
 
@@ -510,7 +527,7 @@ Reglas del contrato:
 | `OperationalCostByEquipmentQuery` → read model de viajes | Viajes | D5 (una o cuatro empresas) |
 | `GomeriaOrderLauncher` → caso de uso de órdenes | WorkOrders | **Implementado** el 9/12/2026 con `OpenGomeriaWorkOrder`. |
 | `PreventiveNeumaticEventPublisher` → plan preventivo | PreventiveMaintenance | Fase 3 |
-| `ArcaGateway` → WSAA/WSFEv1 | Facturación | **D1 (certificado ARCA)** |
+| `ArcaGateway` → API del Portal Vogel | Facturación | **Implementado el 10/12/2026** por `VogelPortalArcaGateway`. D1 quedó acotada: el certificado vive en el portal; la homologación ya no está bloqueada y la emisión productiva depende del certificado vigente cargado en el portal. |
 
 ---
 

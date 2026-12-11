@@ -21,7 +21,7 @@ mandar tal cual. Ninguna se cierra por suposición.
 
 | # | Decisión | Estado | Bloquea |
 |---|---|---|---|
-| **D1** | Situación del certificado de ARCA | **Abierta — cliente** | Todo el contexto `Facturación`. Sin esto no hay facturación. |
+| **D1** | Situación del certificado de ARCA | **Abierta — cliente (acotada: el certificado vive en el portal)** | La emisión **productiva** de `Facturación`. La homologación ya no está bloqueada: el adaptador contra la API del portal existe desde el 10/12/2026. |
 | **D2** | Alcance de cobranzas: ¿entran o es un contexto aparte? | **Abierta — cliente** | Si son 3 o 4 contextos nuevos. Afecta `AGENTS.md`. |
 | **D3** | Cuenta corriente por viaje (`t11`, `t12`, `t13`) | **CERRADA** | Nada. |
 | **D4** | Dónde están los clientes reales | **Abierta — cliente** | Facturación. |
@@ -39,13 +39,23 @@ mandar tal cual. Ninguna se cierra por suposición.
 **Pregunta:** ¿El certificado de ARCA sigue vigente? ¿Se renueva? ¿Hay que dar de alta un
 punto de venta nuevo?
 
-**Por qué bloquea:** el contexto `Facturación` depende de la autorización. Sin certificado
+**Por qué bloqueaba:** el contexto `Facturación` depende de la autorización. Sin certificado
 vigente no hay CAE, y sin CAE no hay comprobante. El puerto `ArcaGateway` ya está escrito
 (`docs/CONTRATOS_ENTRE_CONTEXTOS.md` §4.7), pero el adaptador necesita un certificado real
 para probarlo contra el servicio.
 
-**Qué sí se hizo:** el contrato, los DTO de autorización y anulación, y el criterio de que un
-rechazo sea un resultado y no una excepción.
+**Actualización 10/12/2026 — el certificado cambió de casa:** el certificado de ARCA vive en
+el Portal Vogel (`automatizaciones_arca`), que habla con ARCA por WSFEv1. Mantenimiento no
+conoce el protocolo ni el certificado: autoriza a través de la API del portal
+(`VogelPortalArcaGateway`). Consecuencia: **la homologación ya no está bloqueada** — alcanza
+con la API key de homologación del portal cargada en `facturacion_conexiones`. La **emisión
+productiva sigue dependiendo del certificado vigente cargado en el portal**: eso es lo que
+queda abierto de D1, junto con dar de alta el punto de venta si hiciera falta.
+
+**Qué sí se hizo:** el contrato, los DTO de autorización, el criterio de que un rechazo sea
+un resultado y no una excepción, y —el 10/12/2026— el adaptador `VogelPortalArcaGateway`
+con su store de conexiones por empresa (`FacturacionConnectionStore`), la migración de
+`facturacion_conexiones` y el comando `facturacion:conexion` para staging.
 
 ### D2 — Alcance de cobranzas · abierta
 
