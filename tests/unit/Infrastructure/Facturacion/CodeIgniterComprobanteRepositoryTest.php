@@ -1,0 +1,270 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Tests\Unit\Infrastructure\Facturacion;
+
+use App\Domain\Facturacion\AlicuotaIva;
+use App\Domain\Facturacion\Cantidad;
+use App\Domain\Facturacion\Comprobante;
+use App\Domain\Facturacion\DetalleComprobante;
+use App\Domain\Facturacion\PrecioUnitario;
+use App\Domain\Facturacion\ReferenciaExterna;
+use App\Infrastructure\Facturacion\CodeIgniterComprobanteRepository;
+use CodeIgniter\Database\Exceptions\DatabaseException;
+use CodeIgniter\Test\CIUnitTestCase;
+use Config\Database;
+use DateTimeImmutable;
+
+/**
+ * El schema de SQLite replica el tipo real de las columnas de las migraciones
+ * de H1: `estado` es VARCHAR, los importes son DECIMAL y las fechas DATE. Así
+ * una consulta que pase en verde no devuelve cero filas en MariaDB por haber
+ * tratado un estado como número.
+ */
+final class CodeIgniterComprobanteRepositoryTest extends CIUnitTestCase
+{
+    private $database;
+
+    protected function setUp(): void
+    {
+        if (! extension_loaded('sqlite3')) {
+            $this->markTestSkipped('El repositorio de comprobantes requiere sqlite3.');
+        }
+
+        parent::setUp();
+        $this->database = Database::connect('tests');
+        $this->database->setPrefix('');
+        $this->database->initialize();
+
+        $this->dropTables();
+        $this->createTables();
+        $this->seed();
+    }
+
+    protected function tearDown(): void
+    {
+        $this->dropTables();
+        $this->database->resetDataCache();
+        parent::tearDown();
+    }
+
+    public function testPersisteYObtieneElBorradorConSusRenglones(): void
+    {
+        $repositorio = new CodeIgniterComprobanteRepository($this->database);
+        $id = $repositorio->createDraft($this->comprobanteDePrueba());
+
+        self::assertSame(1, $this->database->table('comprobantes_venta')->countAllResults());
+        self::assertSame(2, $this->database->table('comprobantes_venta_detalle')->countAllResults());
+
+        $comprobante = $repositorio->findByExternalReference(7, 'repo-ref-1');
+
+        self::assertNotNull($comprobante);
+        self::assertSame($id, $comprobante->id());
+        self::assertSame(7, $comprobante->empresaId());
+        self::assertSame(Comprobante::BORRADOR, $comprobante->estado());
+        self::assertNull($comprobante->numero());
+        self::assertSame('200.00', $comprobante->impNeto()->valor());
+        self::assertSame('42.00', $comprobante->impIva()->valor());
+        self::assertSame('242.00', $comprobante->impTotal()->valor());
+        self::assertCount(2, $comprobante->renglones());
+        self::assertSame('21.000', $comprobante->renglones()[0]->alicuotaPorcentaje());
+        self::assertSame('100.00', $comprobante->renglones()[0]->importe()->valor());
+        self::assertSame('100.00', $comprobante->renglones()[1]->importe()->valor());
+    }
+
+    public function testGuardaLaAutorizacionYNoDuplicaElHistorial(): void
+    {
+        $repositorio = new CodeIgniterComprobanteRepository($this->database);
+        $id = $repositorio->createDraft($this->comprobanteDePrueba());
+
+        $comprobante = $repositorio->findForUpdate(7, $id);
+        self::assertNotNull($comprobante);
+
+        $comprobante->autorizar(
+            42,
+            '74123456789012',
+            new DateTimeImmutable('2027-01-01'),
+            new DateTimeImmutable('2026-12-11 10:00:00'),
+            'OK',
+            'Comprobante autorizado por ARCA',
+        );
+        $repositorio->save($comprobante);
+        $repositorio->save($comprobante);
+
+        $persistido = $repositorio->findForUpdate(7, $id);
+
+        self::assertNotNull($persistido);
+        self::assertSame(Comprobante::AUTORIZADO, $persistido->estado());
+        self::assertSame(42, $persistido->numero());
+        self::assertSame('74123456789012', $persistido->cae());
+        self::assertCount(1, $persistido->historial());
+        self::assertSame('OK', $persistido->ultimoEstado()?->codigo());
+        self::assertSame(1, $this->database->table('comprobantes_venta_estados')->countAllResults());
+    }
+
+    public function testCadaTransicionDejaSuFilaEnElHistorial(): void
+    {
+        $repositorio = new CodeIgniterComprobanteRepository($this->database);
+        $id = $repositorio->createDraft($this->comprobanteDePrueba());
+
+        $comprobante = $repositorio->findForUpdate(7, $id);
+        self::assertNotNull($comprobante);
+
+        $comprobante->marcarPendiente(null, 'Estado incierto', new DateTimeImmutable('2026-12-11 10:00:00'));
+        $repositorio->save($comprobante);
+
+        $comprobante = $repositorio->findForUpdate(7, $id);
+        self::assertNotNull($comprobante);
+        $comprobante->autorizar(42, '74123456789012', null, new DateTimeImmutable('2026-12-11 10:05:00'));
+        $repositorio->save($comprobante);
+
+        $persistido = $repositorio->findForUpdate(7, $id);
+
+        self::assertNotNull($persistido);
+        self::assertCount(2, $persistido->historial());
+        self::assertSame(Comprobante::PENDIENTE, $persistido->historial()[0]->estado());
+        self::assertSame(Comprobante::AUTORIZADO, $persistido->historial()[1]->estado());
+        self::assertSame(2, $this->database->table('comprobantes_venta_estados')->countAllResults());
+    }
+
+    public function testNoLeeUnComprobanteDeOtraEmpresa(): void
+    {
+        $repositorio = new CodeIgniterComprobanteRepository($this->database);
+        $idSiete = $repositorio->createDraft($this->comprobanteDePrueba(7, 5, 55, 'ref-compartida'));
+        $idOcho = $repositorio->createDraft($this->comprobanteDePrueba(8, 6, 56, 'ref-compartida'));
+
+        self::assertSame($idSiete, $repositorio->findByExternalReference(7, 'ref-compartida')?->id());
+        self::assertSame($idOcho, $repositorio->findByExternalReference(8, 'ref-compartida')?->id());
+        self::assertNull($repositorio->findForUpdate(7, $idOcho));
+        self::assertNull($repositorio->findForUpdate(8, $idSiete));
+    }
+
+    public function testLaReferenciaExternaEsUnicaPorEmpresa(): void
+    {
+        $repositorio = new CodeIgniterComprobanteRepository($this->database);
+        $repositorio->createDraft($this->comprobanteDePrueba(7, 5, 55, 'ref-unica'));
+
+        $this->expectException(DatabaseException::class);
+
+        $repositorio->createDraft($this->comprobanteDePrueba(7, 5, 55, 'ref-unica'));
+    }
+
+    private function comprobanteDePrueba(
+        int $empresaId = 7,
+        int $clienteId = 5,
+        int $alicuotaId = 55,
+        string $referencia = 'repo-ref-1',
+    ): Comprobante {
+        $renglones = [
+            new DetalleComprobante(
+                1,
+                'Servicio A',
+                Cantidad::desdeString('1.0000'),
+                PrecioUnitario::desdeString('100.0000'),
+                new AlicuotaIva($alicuotaId, '21.000'),
+            ),
+            new DetalleComprobante(
+                2,
+                'Servicio B',
+                Cantidad::desdeString('2.0000'),
+                PrecioUnitario::desdeString('50.0000'),
+                new AlicuotaIva($alicuotaId, '21.000'),
+            ),
+        ];
+
+        return Comprobante::crearBorrador(
+            empresaId: $empresaId,
+            clienteId: $clienteId,
+            tipoComprobante: 6,
+            puntoVenta: 1,
+            referenciaExterna: ReferenciaExterna::desde($referencia),
+            fecha: new DateTimeImmutable('2026-12-11'),
+            concepto: 1,
+            renglones: $renglones,
+        );
+    }
+
+    private function createTables(): void
+    {
+        $this->database->query('CREATE TABLE empresas (id INTEGER PRIMARY KEY, razon_social VARCHAR(255))');
+        $this->database->query(
+            'CREATE TABLE clientes ('
+            . 'id INTEGER PRIMARY KEY, empresa_id INTEGER NOT NULL, nombre VARCHAR(255) NOT NULL,'
+            . 'identificacion_fiscal VARCHAR(50) NULL, identificacion_fiscal_tipo INT NULL,'
+            . 'condicion_iva_receptor_id INT NULL, deleted_at DATETIME NULL)'
+        );
+        $this->database->query(
+            'CREATE TABLE facturacion_referencias_contables ('
+            . 'id INTEGER PRIMARY KEY, empresa_id INTEGER NOT NULL, codigo_arca INT NOT NULL,'
+            . 'nombre VARCHAR(100) NOT NULL, porcentaje DECIMAL(6,3) NOT NULL, activo TINYINT NOT NULL DEFAULT 1)'
+        );
+        $this->database->query(
+            'CREATE TABLE comprobantes_venta ('
+            . 'id INTEGER PRIMARY KEY AUTOINCREMENT, empresa_id INTEGER NOT NULL, cliente_id INTEGER NOT NULL,'
+            . 'tipo_comprobante INT NOT NULL, punto_venta INT NOT NULL, numero INT NULL,'
+            . 'external_reference VARCHAR(64) NOT NULL, fecha DATE NOT NULL, concepto INT NOT NULL,'
+            . "moneda VARCHAR(3) NOT NULL DEFAULT 'PES', cotizacion DECIMAL(18,4) NOT NULL DEFAULT 1,"
+            . 'imp_total DECIMAL(18,2) NOT NULL DEFAULT 0, imp_neto DECIMAL(18,2) NOT NULL DEFAULT 0,'
+            . 'imp_iva DECIMAL(18,2) NOT NULL DEFAULT 0, imp_trib DECIMAL(18,2) NOT NULL DEFAULT 0,'
+            . 'imp_tot_conc DECIMAL(18,2) NOT NULL DEFAULT 0, imp_op_ex DECIMAL(18,2) NOT NULL DEFAULT 0,'
+            . "estado VARCHAR(20) NOT NULL DEFAULT 'BORRADOR', cae VARCHAR(20) NULL, cae_vencimiento DATE NULL,"
+            . 'observaciones TEXT NULL, anulado TINYINT NOT NULL DEFAULT 0, anulacion_motivo VARCHAR(255) NULL,'
+            . 'created_at DATETIME NULL, updated_at DATETIME NULL)'
+        );
+        $this->database->query(
+            'CREATE UNIQUE INDEX uq_comprobantes_venta_numero'
+            . ' ON comprobantes_venta (empresa_id, tipo_comprobante, punto_venta, numero)'
+        );
+        $this->database->query(
+            'CREATE UNIQUE INDEX uq_comprobantes_venta_referencia'
+            . ' ON comprobantes_venta (empresa_id, external_reference)'
+        );
+        $this->database->query(
+            'CREATE TABLE comprobantes_venta_detalle ('
+            . 'id INTEGER PRIMARY KEY AUTOINCREMENT, comprobante_id INTEGER NOT NULL, secuencia INT NOT NULL,'
+            . 'descripcion VARCHAR(255) NOT NULL, cantidad DECIMAL(18,4) NOT NULL,'
+            . 'precio_unitario DECIMAL(18,4) NOT NULL, importe DECIMAL(18,2) NOT NULL,'
+            . 'alicuota_iva_id INT NULL, equipo_id INT NULL)'
+        );
+        $this->database->query(
+            'CREATE UNIQUE INDEX uq_comprobantes_venta_detalle_secuencia'
+            . ' ON comprobantes_venta_detalle (comprobante_id, secuencia)'
+        );
+        $this->database->query(
+            'CREATE TABLE comprobantes_venta_estados ('
+            . 'id INTEGER PRIMARY KEY AUTOINCREMENT, comprobante_id INTEGER NOT NULL,'
+            . 'estado VARCHAR(20) NOT NULL, fecha DATETIME NOT NULL, codigo VARCHAR(20) NULL, detalle TEXT NULL)'
+        );
+    }
+
+    private function seed(): void
+    {
+        $this->database->table('empresas')->insertBatch([
+            ['id' => 7, 'razon_social' => 'Empresa de prueba'],
+            ['id' => 8, 'razon_social' => 'Otra empresa'],
+        ]);
+        $this->database->table('clientes')->insertBatch([
+            ['id' => 5, 'empresa_id' => 7, 'nombre' => 'Cliente de la empresa 7'],
+            ['id' => 6, 'empresa_id' => 8, 'nombre' => 'Cliente de la empresa 8'],
+        ]);
+        $this->database->table('facturacion_referencias_contables')->insertBatch([
+            ['id' => 55, 'empresa_id' => 7, 'codigo_arca' => 5, 'nombre' => 'IVA 21%', 'porcentaje' => '21.000', 'activo' => 1],
+            ['id' => 56, 'empresa_id' => 8, 'codigo_arca' => 5, 'nombre' => 'IVA 21%', 'porcentaje' => '21.000', 'activo' => 1],
+        ]);
+    }
+
+    private function dropTables(): void
+    {
+        foreach ([
+            'comprobantes_venta_estados',
+            'comprobantes_venta_detalle',
+            'comprobantes_venta',
+            'facturacion_referencias_contables',
+            'clientes',
+            'empresas',
+        ] as $tabla) {
+            $this->database->query('DROP TABLE IF EXISTS ' . $tabla);
+        }
+    }
+}

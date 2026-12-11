@@ -1,0 +1,29 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Application\Facturacion\Port;
+
+use App\Domain\Facturacion\Comprobante;
+
+/**
+ * Persistencia del agregado Comprobante: cabecera, renglones e historial de
+ * estados.
+ *
+ * Todas las lecturas y escrituras se filtran por `empresa_id`. El historial
+ * es append-only: solo se insertan los estados todavía sin identidad, nunca
+ * se actualizan ni se borran.
+ */
+interface ComprobanteRepository
+{
+    public function findByExternalReference(int $companyId, string $externalReference): ?Comprobante;
+
+    /** Debe invocarse dentro de una transacción cuando vaya a modificarse. */
+    public function findForUpdate(int $companyId, int $comprobanteId): ?Comprobante;
+
+    /** Persiste el borrador con sus renglones y devuelve el id del comprobante. */
+    public function createDraft(Comprobante $comprobante): int;
+
+    /** Actualiza la cabecera y agrega las transiciones de estado nuevas. */
+    public function save(Comprobante $comprobante): void;
+}

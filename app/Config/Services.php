@@ -3734,4 +3734,80 @@ return new AsignarPlan(
 
         return new \App\Infrastructure\Facturacion\VogelPortalArcaGateway(static::facturacionConnectionStore(false));
     }
+
+    public static function facturacionUnitOfWork(bool $getShared = true): \App\Application\Facturacion\Port\FacturacionUnitOfWork
+    {
+        if ($getShared) {
+            return static::getSharedInstance('facturacionUnitOfWork');
+        }
+
+        return new \App\Infrastructure\Facturacion\CodeIgniterFacturacionUnitOfWork(db_connect());
+    }
+
+    public static function facturacionClock(bool $getShared = true): \App\Application\Facturacion\Port\FacturacionClock
+    {
+        if ($getShared) {
+            return static::getSharedInstance('facturacionClock');
+        }
+
+        return new \App\Infrastructure\Facturacion\SystemFacturacionClock();
+    }
+
+    public static function comprobanteRepository(bool $getShared = true): \App\Application\Facturacion\Port\ComprobanteRepository
+    {
+        if ($getShared) {
+            return static::getSharedInstance('comprobanteRepository');
+        }
+
+        return new \App\Infrastructure\Facturacion\CodeIgniterComprobanteRepository(db_connect());
+    }
+
+    public static function clienteFiscalReader(bool $getShared = true): \App\Application\Facturacion\Port\ClienteFiscalReader
+    {
+        if ($getShared) {
+            return static::getSharedInstance('clienteFiscalReader');
+        }
+
+        return new \App\Infrastructure\Facturacion\CodeIgniterClienteFiscalReader(db_connect());
+    }
+
+    public static function aplicadorResultadoArca(bool $getShared = true): \App\Application\Facturacion\AplicadorResultadoArca
+    {
+        if ($getShared) {
+            return static::getSharedInstance('aplicadorResultadoArca');
+        }
+
+        return new \App\Application\Facturacion\AplicadorResultadoArca();
+    }
+
+    public static function emitirComprobante(bool $getShared = true): \App\Application\Facturacion\EmitirComprobante
+    {
+        if ($getShared) {
+            return static::getSharedInstance('emitirComprobante');
+        }
+
+        return new \App\Application\Facturacion\EmitirComprobante(
+            static::comprobanteRepository(false),
+            static::clienteFiscalReader(false),
+            static::facturacionUnitOfWork(false),
+            static::facturacionClock(false),
+            static::arcaGateway(false),
+            static::aplicadorResultadoArca(false),
+        );
+    }
+
+    public static function consultarEstadoComprobante(bool $getShared = true): \App\Application\Facturacion\ConsultarEstadoComprobante
+    {
+        if ($getShared) {
+            return static::getSharedInstance('consultarEstadoComprobante');
+        }
+
+        return new \App\Application\Facturacion\ConsultarEstadoComprobante(
+            static::comprobanteRepository(false),
+            static::facturacionUnitOfWork(false),
+            static::facturacionClock(false),
+            static::arcaGateway(false),
+            static::aplicadorResultadoArca(false),
+        );
+    }
 }
