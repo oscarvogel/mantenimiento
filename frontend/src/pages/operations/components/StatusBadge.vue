@@ -16,9 +16,10 @@ const tones = {
 
 const toneByStatus = {
   ACTIVO: 'success', ACTIVA: 'success', VALIDA: 'success', IMPORTADA: 'success', AL_DIA: 'success', APROBADA: 'success', HOY: 'success',
+  AUTORIZADO: 'success',
   PROXIMO: 'warning', DUPLICADA: 'warning', PENDIENTE: 'warning', POSTERGADA: 'warning', REVISAR: 'warning',
-  VENCIDO: 'danger', ERROR: 'danger', RECHAZADA: 'danger', ANTIGUO: 'danger', SIN_LECTURA: 'danger',
-  EMITIDA: 'info', EN_PROCESO: 'info', BORRADOR_VALIDADO: 'info', AGRUPADA: 'info',
+  VENCIDO: 'danger', ERROR: 'danger', RECHAZADA: 'danger', RECHAZADO: 'danger', ANTIGUO: 'danger', SIN_LECTURA: 'danger',
+  EMITIDA: 'info', EN_PROCESO: 'info', BORRADOR_VALIDADO: 'info', AGRUPADA: 'info', BORRADOR: 'muted',
   SIN_DATOS: 'muted', BAJA: 'muted', ANULADA: 'muted', CANCELADA: 'muted', RETIRADO: 'muted', FUERA_DE_FILTRO: 'muted',
 }
 

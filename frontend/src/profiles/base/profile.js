@@ -2,6 +2,7 @@ import App from '../../App.vue'
 import ManagerialApp from '../../ManagerialApp.vue'
 import ApplicationShell from '../../components/ApplicationShell.vue'
 import { operationPageComponents } from '../../pages/operations/index.js'
+import { facturacionPageComponents } from '../../pages/facturacion/index.js'
 import { adminPagesByType } from '../../pages/admin/index.js'
 import { managerialPagesByType } from '../../pages/gerencia/index.js'
 import { ReportsPage, TelemetryReliabilityPage } from '../../pages/reports/index.js'
@@ -11,6 +12,7 @@ import CommandCenterPage from '../../pages/platform/CommandCenterPage.vue'
 
 const basePages = Object.freeze({
   ...operationPageComponents,
+  ...facturacionPageComponents,
   ...adminPagesByType,
   ...managerialPagesByType,
   reports: ReportsPage,

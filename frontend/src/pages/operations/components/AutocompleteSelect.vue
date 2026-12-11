@@ -17,8 +17,16 @@ const props = defineProps({
   allowCreate: { type: Boolean, default: false },
   createLabel: { type: String, default: 'Dar de alta «:term»' },
   id: { type: String, default: '' },
+  // Clave del JSON de búsqueda remota. Las localidades responden
+  // `{ localities: [...] }`; un cliente puede responder `{ clientes: [...] }`.
+  resultsKey: { type: String, default: 'localities' },
+  // Convierte un resultado remoto en { value, label, hint }. Si no se pasa,
+  // se conserva el contrato histórico de localidades.
+  toOption: { type: Function, default: null },
+  searchingLabel: { type: String, default: 'Buscando localidades…' },
+  searchErrorMessage: { type: String, default: 'No se pudo buscar la localidad' },
 })
-const emit = defineEmits(['update:modelValue', 'create'])
+const emit = defineEmits(['update:modelValue', 'create', 'select', 'clear'])
 
 const root = ref(null)
 const input = ref(null)
@@ -86,10 +94,13 @@ const searchRemote = async (term) => {
       credentials: 'same-origin',
       headers: { Accept: 'application/json' },
     })
-    if (!response.ok) throw new Error('No se pudo buscar la localidad')
+    if (!response.ok) throw new Error(props.searchErrorMessage)
     const result = await response.json()
     if (current === searchSequence) {
-      remoteOptions.value = (result.localities ?? []).map((locality) => ({ value: locality.id, label: locality.label }))
+      const list = Array.isArray(result?.[props.resultsKey]) ? result[props.resultsKey] : []
+      remoteOptions.value = list.map((item) => props.toOption
+        ? props.toOption(item)
+        : { value: item.id, label: item.label })
       const known = new Map(knownRemoteOptions.value.map((option) => [String(option.value), option]))
       remoteOptions.value.forEach((option) => known.set(String(option.value), option))
       knownRemoteOptions.value = [...known.values()]
@@ -125,6 +136,7 @@ const select = (option) => {
     emit('update:modelValue', option.value)
     closeList()
   }
+  emit('select', option)
   input.value?.focus()
 }
 const createFromQuery = () => {
@@ -138,11 +150,13 @@ const remove = (value) => {
     emit('update:modelValue', selectedValues.value.filter((item) => !same(item, value)))
   } else {
     emit('update:modelValue', null)
+    emit('clear')
   }
   input.value?.focus()
 }
 const clear = () => {
   emit('update:modelValue', props.multiple ? [] : null)
+  emit('clear')
   closeList()
   input.value?.focus()
 }
@@ -253,7 +267,7 @@ onBeforeUnmount(() => document.removeEventListener('mousedown', onClickOutside))
     </template>
 
     <ul v-if="open" class="absolute z-50 mt-1 max-h-64 w-full overflow-auto rounded-card bg-surface-raised py-1 shadow-xl" role="listbox">
-      <li v-if="searching" class="px-3 py-2 text-sm text-ink-muted">Buscando localidades…</li>
+      <li v-if="searching" class="px-3 py-2 text-sm text-ink-muted">{{ searchingLabel }}</li>
       <li v-else-if="props.searchUrl && query.trim().length < 2" class="px-3 py-2 text-sm text-ink-muted">Escribí al menos dos letras para buscar.</li>
       <li v-else-if="filtered.length === 0" class="px-3 py-2 text-sm text-ink-muted">{{ emptyLabel }}</li>
       <li v-for="(option, index) in filtered" :key="option.value">

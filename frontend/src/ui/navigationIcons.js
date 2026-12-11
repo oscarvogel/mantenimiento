@@ -25,6 +25,7 @@ import {
   DocumentChartBarIcon,
   DocumentCheckIcon,
   DocumentMagnifyingGlassIcon,
+  DocumentTextIcon,
   ExclamationTriangleIcon,
   GlobeAltIcon,
   HomeIcon,
@@ -98,6 +99,8 @@ const byKey = {
   'tire-registry': TireIcon,
   'tire-deposit': BuildingStorefrontIcon,
   'tire-masters': RectangleStackIcon,
+  'facturacion-comprobantes': DocumentTextIcon,
+  'facturacion-comprobante-form': DocumentTextIcon,
   reports: DocumentChartBarIcon,
   automations: Cog6ToothIcon,
   // Portal

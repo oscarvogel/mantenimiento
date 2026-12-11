@@ -1,0 +1,694 @@
+<?php
+
+declare(strict_types=1);
+
+use App\Application\Facturacion\AplicadorResultadoArca;
+use App\Application\Facturacion\ArcaConfigurationException;
+use App\Application\Facturacion\ArcaUnavailableException;
+use App\Application\Facturacion\AutorizacionResult;
+use App\Application\Facturacion\BuscarClientesFacturacion;
+use App\Application\Facturacion\ComprobanteParaAutorizar;
+use App\Application\Facturacion\ConsultarEstadoComprobante;
+use App\Application\Facturacion\EmitirComprobante;
+use App\Application\Facturacion\GetComprobanteFicha;
+use App\Application\Facturacion\GetComprobanteForm;
+use App\Application\Facturacion\ListComprobantes;
+use App\Application\Facturacion\Port\ArcaGateway;
+use App\Application\Facturacion\PrepararEmisionComprobante;
+use App\Infrastructure\Facturacion\CodeIgniterClienteFiscalReader;
+use App\Infrastructure\Facturacion\CodeIgniterComprobanteRepository;
+use App\Infrastructure\Facturacion\CodeIgniterFacturacionUnitOfWork;
+use App\Infrastructure\Facturacion\SystemFacturacionClock;
+use CodeIgniter\Test\CIUnitTestCase;
+use CodeIgniter\Test\FeatureTestTrait;
+use CodeIgniter\View\RendererInterface;
+use Config\Database;
+use Config\Services;
+
+/**
+ * HTTP de Facturación → Comprobantes (H3a).
+ *
+ * Usa la sesión real (AuthFilter carga el actor desde las tablas de
+ * identidad), el caso de uso real de emisión con el repositorio real sobre
+ * SQLite y un `ArcaGateway` falso que devuelve autorizado o rechazado. Lo que
+ * se prueba es la pantalla: permisos, CSRF, aislamiento por empresa y que un
+ * rechazo de ARCA se muestre como resultado y no como error 500.
+ */
+final class FacturacionComprobantesHttpTest extends CIUnitTestCase
+{
+    use FeatureTestTrait;
+
+    private \CodeIgniter\Database\BaseConnection $database;
+    private FacturacionFakeArcaGateway $gateway;
+    private FacturacionPayloadCapturingRenderer $renderer;
+    private string $originalPrefix = '';
+
+    protected function setUp(): void
+    {
+        Services::reset();
+        parent::setUp();
+
+        $this->database = db_connect();
+        // El grupo `tests` trae DBPrefix; el esquema usa los nombres reales.
+        $this->originalPrefix = $this->database->getPrefix();
+        $this->database->setPrefix('');
+
+        $this->buildIdentitySchema();
+        $this->buildFacturacionSchema();
+
+        $this->gateway = new FacturacionFakeArcaGateway();
+        Services::injectMock('emitirComprobante', new EmitirComprobante(
+            new CodeIgniterComprobanteRepository($this->database),
+            new CodeIgniterClienteFiscalReader($this->database),
+            new CodeIgniterFacturacionUnitOfWork($this->database),
+            new SystemFacturacionClock(),
+            $this->gateway,
+            new AplicadorResultadoArca(),
+        ));
+        Services::injectMock('consultarEstadoComprobante', new ConsultarEstadoComprobante(
+            new CodeIgniterComprobanteRepository($this->database),
+            new CodeIgniterFacturacionUnitOfWork($this->database),
+            new SystemFacturacionClock(),
+            $this->gateway,
+            new AplicadorResultadoArca(),
+        ));
+        Services::injectMock('renderer', $this->renderer = new FacturacionPayloadCapturingRenderer());
+    }
+
+    protected function tearDown(): void
+    {
+        if (isset($this->database)) {
+            $this->dropTables();
+            $this->database->resetDataCache();
+            $this->database->setPrefix($this->originalPrefix);
+        }
+
+        parent::tearDown();
+    }
+
+    public function testServicesAreWired(): void
+    {
+        self::assertInstanceOf(ListComprobantes::class, service('listFacturacionComprobantes'));
+        self::assertInstanceOf(GetComprobanteFicha::class, service('getFacturacionComprobanteFicha'));
+        self::assertInstanceOf(GetComprobanteForm::class, service('getFacturacionComprobanteForm'));
+        self::assertInstanceOf(BuscarClientesFacturacion::class, service('buscarClientesFacturacion'));
+        self::assertInstanceOf(PrepararEmisionComprobante::class, service('prepararEmisionComprobante'));
+    }
+
+    public function testAnonymousIsSentToLogin(): void
+    {
+        $this->get('mantenimiento/facturacion')->assertRedirect();
+        $this->get('mantenimiento/facturacion/emitir')->assertRedirect();
+        $this->get('mantenimiento/facturacion/clientes?q=Acme')->assertRedirect();
+        $this->get('mantenimiento/facturacion/1')->assertRedirect();
+    }
+
+    public function testEveryRouteRequiresItsPermission(): void
+    {
+        $routes = (string) file_get_contents(APPPATH . 'Config/Routes.php');
+        $expected = [
+            "get('facturacion'" => 'facturacion.ver',
+            "get('facturacion/emitir'" => 'facturacion.emitir',
+            "get('facturacion/clientes'" => 'facturacion.emitir',
+            "post('facturacion'" => 'facturacion.emitir',
+            "post('facturacion/(:num)/consultar'" => 'facturacion.emitir',
+            "get('facturacion/(:num)'" => 'facturacion.ver',
+        ];
+
+        foreach ($expected as $route => $permission) {
+            self::assertMatchesRegularExpression(
+                '#\$routes->' . preg_quote($route, '#') . ",[^\\n]*'auth', 'permission:" . preg_quote($permission, '#') . "'#",
+                $routes,
+                $route,
+            );
+        }
+    }
+
+    public function testViewerSeesListAndFichaButCannotEmit(): void
+    {
+        $this->insertComprobante(500, 7, 10, 'RECHAZADO', 'fact-manual');
+
+        $this->actingAs(13)->get('mantenimiento/facturacion')->assertStatus(200);
+        self::assertSame([500], array_column($this->payload()['data']['rows'], 'id'));
+
+        $this->actingAs(13)->get('mantenimiento/facturacion/500')->assertStatus(200);
+        self::assertSame('RECHAZADO', $this->payload()['data']['estado']);
+
+        $this->actingAs(13)->get('mantenimiento/facturacion/emitir')->assertStatus(403);
+        $this->actingAs(13)->get('mantenimiento/facturacion/clientes?q=Acme')->assertStatus(403);
+        $this->actingAs(13)->post('mantenimiento/facturacion', $this->form($this->formPayload()))->assertStatus(403);
+    }
+
+    public function testOperatorEmitsAnAuthorizedInvoiceFromTheScreenAndReachesTheFicha(): void
+    {
+        $response = $this->actingAs(12)->post('mantenimiento/facturacion', $this->form($this->formPayload()));
+
+        $row = $this->database->table('comprobantes_venta')
+            ->where('external_reference', 'fact-http-1')
+            ->get()->getRowArray();
+
+        self::assertNotNull($row);
+        $response->assertRedirectTo(base_url('mantenimiento/facturacion/' . $row['id']));
+        self::assertStringContainsString('CAE 74123456789012', (string) session()->getFlashdata('success'));
+        self::assertSame('AUTORIZADO', $row['estado']);
+        self::assertSame(42, (int) $row['numero']);
+        self::assertSame('74123456789012', $row['cae']);
+        self::assertSame(200.0, (float) $row['imp_total']);
+        self::assertSame(0.0, (float) $row['imp_iva']);
+        self::assertSame(1, $this->database->table('comprobantes_venta_estados')->where('comprobante_id', $row['id'])->countAllResults());
+
+        $sent = $this->gateway->authorized[0];
+        self::assertSame(11, $sent->tipoComprobante);
+        self::assertSame(1, $sent->condicionIvaReceptorId);
+        self::assertSame('30712345678', $sent->docNro);
+        self::assertSame('200.00', $sent->impTotal);
+        self::assertSame('0.00', $sent->impIva);
+        self::assertCount(1, $sent->alicuotasIva);
+        self::assertSame('0.00', $sent->alicuotasIva[0]['importe']);
+
+        $this->actingAs(12)->get('mantenimiento/facturacion/' . $row['id'])->assertStatus(200);
+        $ficha = $this->payload();
+        self::assertSame('AUTORIZADO', $ficha['data']['estado']);
+        self::assertSame('74123456789012', $ficha['data']['cae']);
+        self::assertSame('Factura C', $ficha['data']['tipo_label']);
+        self::assertSame('Acme S.A.', $ficha['data']['cliente']['nombre']);
+    }
+
+    public function testArcaRejectionIsAResultAndAppearsInTheFicha(): void
+    {
+        $this->gateway->mode = 'rechazado';
+
+        $response = $this->actingAs(12)->post('mantenimiento/facturacion', $this->form($this->formPayload([
+            'referencia_externa' => 'fact-http-rechazo',
+        ])));
+
+        $row = $this->database->table('comprobantes_venta')
+            ->where('external_reference', 'fact-http-rechazo')
+            ->get()->getRowArray();
+
+        self::assertNotNull($row);
+        $response->assertRedirectTo(base_url('mantenimiento/facturacion/' . $row['id']));
+        self::assertStringContainsString('ARCA rechazó el comprobante', (string) session()->getFlashdata('warning'));
+        self::assertSame('RECHAZADO', $row['estado']);
+        self::assertNull($row['cae']);
+        self::assertNull($row['numero']);
+
+        $historial = $this->database->table('comprobantes_venta_estados')
+            ->where('comprobante_id', $row['id'])
+            ->orderBy('id', 'ASC')
+            ->get()->getResultArray();
+        self::assertCount(1, $historial);
+        self::assertSame('RECHAZADO', $historial[0]['estado']);
+        self::assertSame('10016', $historial[0]['codigo']);
+
+        $this->actingAs(12)->get('mantenimiento/facturacion/' . $row['id'])->assertStatus(200);
+        $ficha = $this->payload();
+        self::assertSame('RECHAZADO', $ficha['data']['estado']);
+        self::assertStringContainsString('rechazó', $ficha['data']['resultado']['titulo']);
+        self::assertStringContainsString('no cumple con los requisitos', $ficha['data']['resultado']['detalle']);
+        self::assertSame('10016', $ficha['data']['historial'][0]['codigo']);
+    }
+
+    public function testClientWithoutFiscalDataIsBlockedBeforeThePortal(): void
+    {
+        $response = $this->actingAs(12)->post('mantenimiento/facturacion', $this->form($this->formPayload([
+            'cliente_id' => '11',
+            'referencia_externa' => 'fact-sin-fiscal',
+        ])));
+
+        $response->assertRedirectTo(base_url('mantenimiento/facturacion/emitir'));
+        self::assertStringContainsString('tipo de documento fiscal', (string) session()->getFlashdata('error'));
+        self::assertCount(0, $this->gateway->authorized);
+        self::assertSame(0, $this->database->table('comprobantes_venta')->countAllResults());
+    }
+
+    public function testSameExternalReferenceProducesOneComprobante(): void
+    {
+        $payload = $this->formPayload(['referencia_externa' => 'fact-idempotente']);
+
+        $this->actingAs(12)->post('mantenimiento/facturacion', $this->form($payload))
+            ->assertRedirect();
+        $this->actingAs(12)->post('mantenimiento/facturacion', $this->form($payload))
+            ->assertRedirect();
+
+        self::assertSame(1, $this->database->table('comprobantes_venta')->where('external_reference', 'fact-idempotente')->countAllResults());
+        self::assertCount(1, $this->gateway->authorized, 'La segunda referencia no debe llamar de nuevo al portal.');
+        self::assertStringContainsString('ya estaba emitido', (string) session()->getFlashdata('success'));
+    }
+
+    public function testPostWithoutCsrfIsRejected(): void
+    {
+        $this->expectException(\CodeIgniter\Security\Exceptions\SecurityException::class);
+        $this->actingAs(12)->post('mantenimiento/facturacion', $this->formPayload());
+    }
+
+    public function testNegativeAmountsAndEmptyLinesAreRejectedBeforeThePortal(): void
+    {
+        $negative = $this->formPayload([
+            'referencia_externa' => 'fact-negativa',
+            'renglones' => [[
+                'descripcion' => 'Servicio',
+                'cantidad' => '-1',
+                'precio_unitario' => '100',
+                'alicuota_iva_id' => '1',
+            ]],
+        ]);
+        $this->actingAs(12)->post('mantenimiento/facturacion', $this->form($negative))
+            ->assertRedirectTo(base_url('mantenimiento/facturacion/emitir'));
+        self::assertStringContainsString('Renglón 1', (string) session()->getFlashdata('error'));
+
+        $empty = $this->formPayload(['referencia_externa' => 'fact-vacia', 'renglones' => []]);
+        $this->actingAs(12)->post('mantenimiento/facturacion', $this->form($empty))
+            ->assertRedirectTo(base_url('mantenimiento/facturacion/emitir'));
+        self::assertStringContainsString('al menos un renglón', (string) session()->getFlashdata('error'));
+
+        self::assertCount(0, $this->gateway->authorized);
+        self::assertSame(0, $this->database->table('comprobantes_venta')->countAllResults());
+    }
+
+    public function testListFiltersAndNeverLeaksAnotherCompany(): void
+    {
+        $this->insertComprobante(500, 7, 10, 'RECHAZADO', 'fact-propia', '2026-12-01');
+        $this->insertComprobante(501, 8, 12, 'AUTORIZADO', 'fact-ajena', '2026-12-01');
+
+        $this->actingAs(13)->get('mantenimiento/facturacion?estado=RECHAZADO')->assertStatus(200);
+        $payload = $this->payload();
+        self::assertSame([500], array_column($payload['data']['rows'], 'id'));
+        self::assertSame(1, $payload['data']['pagination']['total']);
+
+        $this->actingAs(13)->get('mantenimiento/facturacion?q=Otra')->assertStatus(200);
+        self::assertSame([], $this->payload()['data']['rows']);
+
+        $this->actingAs(13)->get('mantenimiento/facturacion/501')->assertRedirectTo(base_url('mantenimiento/facturacion'));
+        self::assertStringContainsString('no existe o no pertenece', (string) session()->getFlashdata('error'));
+    }
+
+    public function testAutocompleteReturnsOnlyCompanyClientsAndTheFiscalFlag(): void
+    {
+        $response = $this->actingAs(12)->get('mantenimiento/facturacion/clientes?q=Acme');
+        $response->assertStatus(200);
+        $payload = json_decode((string) $response->getJSON(), true);
+
+        self::assertCount(1, $payload['clientes']);
+        self::assertSame(10, $payload['clientes'][0]['id']);
+        self::assertSame('Acme S.A.', $payload['clientes'][0]['nombre']);
+        self::assertSame('30-71234567-8', $payload['clientes'][0]['documento']);
+        self::assertSame(80, $payload['clientes'][0]['tipo_documento']);
+        self::assertSame(1, $payload['clientes'][0]['condicion_iva_id']);
+        self::assertTrue($payload['clientes'][0]['puede_facturar']);
+
+        $incomplete = json_decode((string) $this->actingAs(12)->get('mantenimiento/facturacion/clientes?q=Cliente')->getJSON(), true);
+        self::assertSame(11, $incomplete['clientes'][0]['id']);
+        self::assertFalse($incomplete['clientes'][0]['puede_facturar']);
+
+        $short = json_decode((string) $this->actingAs(12)->get('mantenimiento/facturacion/clientes?q=A')->getJSON(), true);
+        self::assertSame([], $short['clientes']);
+
+        $other = json_decode((string) $this->actingAs(12)->get('mantenimiento/facturacion/clientes?q=Otra')->getJSON(), true);
+        self::assertSame([], $other['clientes'], 'No expone clientes de otra empresa.');
+    }
+
+    public function testCompanyWithoutBillingConnectionGetsAConfigurableMessage(): void
+    {
+        $this->gateway->mode = 'sin-conexion';
+
+        $response = $this->actingAs(12)->post('mantenimiento/facturacion', $this->form($this->formPayload([
+            'referencia_externa' => 'fact-sin-conexion',
+        ])));
+
+        $response->assertRedirectTo(base_url('mantenimiento/facturacion/emitir'));
+        $error = (string) session()->getFlashdata('error');
+        self::assertStringContainsString('conexión de facturación', $error);
+        self::assertStringContainsString('H4', $error);
+        self::assertSame(0, $this->database->table('comprobantes_venta')->countAllResults());
+    }
+
+    public function testPortalDownLeavesTheComprobantePendingAndInvitesToCheckIt(): void
+    {
+        $this->gateway->mode = 'caido';
+
+        $response = $this->actingAs(12)->post('mantenimiento/facturacion', $this->form($this->formPayload([
+            'referencia_externa' => 'fact-portal-caido',
+        ])));
+
+        $row = $this->database->table('comprobantes_venta')
+            ->where('external_reference', 'fact-portal-caido')
+            ->get()->getRowArray();
+
+        self::assertNotNull($row);
+        $response->assertRedirectTo(base_url('mantenimiento/facturacion/' . $row['id']));
+        self::assertSame('PENDIENTE', $row['estado']);
+        self::assertStringContainsString('quedó pendiente', (string) session()->getFlashdata('warning'));
+        self::assertStringContainsString('No reemitas con otra referencia', (string) session()->getFlashdata('warning'));
+    }
+
+    public function testPendingComprobanteCanBeRefreshedFromTheFicha(): void
+    {
+        $this->gateway->mode = 'caido';
+
+        $this->actingAs(12)->post('mantenimiento/facturacion', $this->form($this->formPayload([
+            'referencia_externa' => 'fact-consultar',
+        ])));
+
+        $row = $this->database->table('comprobantes_venta')
+            ->where('external_reference', 'fact-consultar')
+            ->get()->getRowArray();
+
+        self::assertNotNull($row);
+        self::assertSame('PENDIENTE', $row['estado']);
+
+        $this->gateway->statusMode = 'autorizado';
+
+        $response = $this->actingAs(12)->post(
+            'mantenimiento/facturacion/' . $row['id'] . '/consultar',
+            $this->form([]),
+        );
+
+        $actualizado = $this->database->table('comprobantes_venta')
+            ->where('id', $row['id'])
+            ->get()->getRowArray();
+
+        $response->assertRedirectTo(base_url('mantenimiento/facturacion/' . $row['id']));
+        self::assertSame('AUTORIZADO', $actualizado['estado']);
+        self::assertSame(77, (int) $actualizado['numero']);
+        self::assertSame('74123456789013', $actualizado['cae']);
+        self::assertStringContainsString('CAE', (string) session()->getFlashdata('success'));
+    }
+
+    public function testSuperAdminWithoutCompanyCannotOperateBilling(): void
+    {
+        $this->actingAs(15)->get('mantenimiento/facturacion')->assertStatus(403);
+    }
+
+    public function testUserWithoutAnyBillingPermissionIsDeniedListAndFicha(): void
+    {
+        $this->insertComprobante(500, 7, 10, 'AUTORIZADO', 'fact-sin-permiso');
+
+        $this->actingAs(14)->get('mantenimiento/facturacion')->assertStatus(403);
+        $this->actingAs(14)->get('mantenimiento/facturacion/500')->assertStatus(403);
+    }
+
+    private function actingAs(int $userId): self
+    {
+        $this->withSession(['usuario_id' => $userId]);
+
+        return $this;
+    }
+
+    /** @param array<string,mixed> $fields @return array<string,mixed> */
+    private function form(array $fields): array
+    {
+        return $fields + [csrf_token() => csrf_hash()];
+    }
+
+    /** @param array<string,mixed> $overrides @return array<string,mixed> */
+    private function formPayload(array $overrides = []): array
+    {
+        $payload = [
+            'cliente_id' => '10',
+            'tipo_comprobante' => '11',
+            'punto_venta' => '1',
+            'concepto' => '1',
+            'fecha' => '2026-12-11',
+            'moneda' => 'PES',
+            'cotizacion' => '1.0000',
+            'referencia_externa' => 'fact-http-1',
+            'renglones' => [[
+                'descripcion' => 'Servicio de transporte',
+                'cantidad' => '2',
+                'precio_unitario' => '100',
+                'alicuota_iva_id' => '1',
+            ]],
+        ];
+
+        return array_replace($payload, $overrides);
+    }
+
+    /** @return array<string,mixed> */
+    private function payload(): array
+    {
+        return $this->renderer->data['appPayload'] ?? [];
+    }
+
+    private function insertComprobante(
+        int $id,
+        int $companyId,
+        int $clienteId,
+        string $estado,
+        string $reference,
+        string $fecha = '2026-12-01',
+    ): void {
+        $this->database->table('comprobantes_venta')->insert([
+            'id' => $id,
+            'empresa_id' => $companyId,
+            'cliente_id' => $clienteId,
+            'tipo_comprobante' => 11,
+            'punto_venta' => 1,
+            'numero' => $estado === 'AUTORIZADO' ? 900 + $id : null,
+            'external_reference' => $reference,
+            'fecha' => $fecha,
+            'concepto' => 1,
+            'moneda' => 'PES',
+            'cotizacion' => '1.0000',
+            'imp_total' => '100.00',
+            'imp_neto' => '100.00',
+            'imp_iva' => '0.00',
+            'estado' => $estado,
+            'cae' => $estado === 'AUTORIZADO' ? '74000000000001' : null,
+            'anulado' => 0,
+        ]);
+    }
+
+    private function buildIdentitySchema(): void
+    {
+        $this->dropTables();
+
+        $this->database->query('CREATE TABLE empresas (id INTEGER PRIMARY KEY, razon_social TEXT NULL, nombre_fantasia TEXT NULL, estado INTEGER NOT NULL DEFAULT 1, deleted_at DATETIME NULL)');
+        $this->database->query('CREATE TABLE empresa_configuracion_presentacion (empresa_id INTEGER NOT NULL, frontend_profile VARCHAR(50) NULL)');
+        $this->database->query('CREATE TABLE sucursales (id INTEGER PRIMARY KEY, empresa_id INTEGER NOT NULL, codigo VARCHAR(20) NULL, nombre TEXT NOT NULL, estado INTEGER NOT NULL DEFAULT 1, deleted_at DATETIME NULL)');
+        $this->database->query('CREATE TABLE usuarios (id INTEGER PRIMARY KEY, empresa_id INTEGER NULL, nombre TEXT NOT NULL, email TEXT NULL, password_hash TEXT NULL, es_superadmin INTEGER NOT NULL DEFAULT 0, activo INTEGER NOT NULL DEFAULT 1, ultimo_acceso DATETIME NULL, deleted_at DATETIME NULL, created_at DATETIME NULL, updated_at DATETIME NULL)');
+        $this->database->query('CREATE TABLE roles (id INTEGER PRIMARY KEY, nombre TEXT NOT NULL, descripcion TEXT NULL)');
+        $this->database->query('CREATE TABLE permisos (id INTEGER PRIMARY KEY, clave TEXT NOT NULL UNIQUE, descripcion TEXT NULL, created_at DATETIME NULL, updated_at DATETIME NULL)');
+        $this->database->query('CREATE TABLE usuario_roles (usuario_id INTEGER NOT NULL, rol_id INTEGER NOT NULL)');
+        $this->database->query('CREATE TABLE rol_permisos (rol_id INTEGER NOT NULL, permiso_id INTEGER NOT NULL, created_at DATETIME NULL)');
+        $this->database->query('CREATE TABLE usuario_sucursales (usuario_id INTEGER NOT NULL, sucursal_id INTEGER NOT NULL)');
+
+        $this->database->table('empresas')->insertBatch([
+            ['id' => 7, 'razon_social' => 'TSA S.A.', 'nombre_fantasia' => 'TSA', 'estado' => 1, 'deleted_at' => null],
+            ['id' => 8, 'razon_social' => 'Otra S.A.', 'nombre_fantasia' => 'Otra', 'estado' => 1, 'deleted_at' => null],
+        ]);
+        $this->database->table('sucursales')->insertBatch([
+            ['id' => 1, 'empresa_id' => 7, 'codigo' => 'OB', 'nombre' => 'Oberá', 'estado' => 1, 'deleted_at' => null],
+            ['id' => 9, 'empresa_id' => 8, 'codigo' => 'PO', 'nombre' => 'Posadas', 'estado' => 1, 'deleted_at' => null],
+        ]);
+        $this->database->table('usuarios')->insertBatch([
+            ['id' => 12, 'empresa_id' => 7, 'nombre' => 'Operador', 'email' => 'operador@example.test', 'activo' => 1, 'es_superadmin' => 0, 'deleted_at' => null],
+            ['id' => 13, 'empresa_id' => 7, 'nombre' => 'Consulta', 'email' => 'consulta@example.test', 'activo' => 1, 'es_superadmin' => 0, 'deleted_at' => null],
+            ['id' => 14, 'empresa_id' => 7, 'nombre' => 'Sin permisos', 'email' => 'sinpermisos@example.test', 'activo' => 1, 'es_superadmin' => 0, 'deleted_at' => null],
+            ['id' => 15, 'empresa_id' => null, 'nombre' => 'Superadmin', 'email' => 'super@example.test', 'activo' => 1, 'es_superadmin' => 1, 'deleted_at' => null],
+        ]);
+        $this->database->table('roles')->insertBatch([
+            ['id' => 1, 'nombre' => 'Operador de facturación'],
+            ['id' => 2, 'nombre' => 'Consulta de facturación'],
+            ['id' => 3, 'nombre' => 'Sin permisos'],
+        ]);
+        $this->database->table('permisos')->insertBatch([
+            ['id' => 1, 'clave' => 'facturacion.ver'],
+            ['id' => 2, 'clave' => 'facturacion.emitir'],
+            ['id' => 3, 'clave' => 'facturacion.imprimir'],
+        ]);
+        $this->database->table('usuario_roles')->insertBatch([
+            ['usuario_id' => 12, 'rol_id' => 1],
+            ['usuario_id' => 13, 'rol_id' => 2],
+            ['usuario_id' => 14, 'rol_id' => 3],
+        ]);
+        $this->database->table('rol_permisos')->insertBatch([
+            ['rol_id' => 1, 'permiso_id' => 1],
+            ['rol_id' => 1, 'permiso_id' => 2],
+            ['rol_id' => 1, 'permiso_id' => 3],
+            ['rol_id' => 2, 'permiso_id' => 1],
+        ]);
+        $this->database->table('usuario_sucursales')->insertBatch([
+            ['usuario_id' => 12, 'sucursal_id' => 1],
+            ['usuario_id' => 13, 'sucursal_id' => 1],
+            ['usuario_id' => 14, 'sucursal_id' => 1],
+        ]);
+    }
+
+    private function buildFacturacionSchema(): void
+    {
+        $this->database->query(
+            'CREATE TABLE clientes ('
+            . 'id INTEGER PRIMARY KEY, empresa_id INTEGER NOT NULL, nombre VARCHAR(255) NOT NULL, '
+            . 'identificacion_fiscal VARCHAR(50) NULL, identificacion_fiscal_tipo INT NULL, '
+            . 'condicion_iva_receptor_id INT NULL, activo TINYINT DEFAULT 1, deleted_at DATETIME NULL)'
+        );
+        $this->database->query(
+            'CREATE TABLE facturacion_referencias_contables ('
+            . 'id INTEGER PRIMARY KEY, empresa_id INTEGER NOT NULL, codigo_arca INT NOT NULL, '
+            . 'nombre VARCHAR(100) NOT NULL, porcentaje DECIMAL(6,3) NOT NULL, activo TINYINT DEFAULT 1)'
+        );
+        $this->database->query(
+            'CREATE TABLE comprobantes_venta ('
+            . 'id INTEGER PRIMARY KEY AUTOINCREMENT, empresa_id INTEGER NOT NULL, cliente_id INTEGER NOT NULL, '
+            . 'tipo_comprobante INT NOT NULL, punto_venta INT NOT NULL, numero INT NULL, '
+            . 'external_reference VARCHAR(64) NOT NULL, fecha DATE NOT NULL, concepto INT NOT NULL, '
+            . "moneda VARCHAR(3) NOT NULL DEFAULT 'PES', cotizacion DECIMAL(18,4) NOT NULL DEFAULT 1, "
+            . 'imp_total DECIMAL(18,2) NOT NULL DEFAULT 0, imp_neto DECIMAL(18,2) NOT NULL DEFAULT 0, '
+            . 'imp_iva DECIMAL(18,2) NOT NULL DEFAULT 0, imp_trib DECIMAL(18,2) NOT NULL DEFAULT 0, '
+            . 'imp_tot_conc DECIMAL(18,2) NOT NULL DEFAULT 0, imp_op_ex DECIMAL(18,2) NOT NULL DEFAULT 0, '
+            . "estado VARCHAR(20) NOT NULL DEFAULT 'BORRADOR', cae VARCHAR(20) NULL, "
+            . 'cae_vencimiento DATE NULL, observaciones TEXT NULL, anulado TINYINT DEFAULT 0, '
+            . 'anulacion_motivo VARCHAR(255) NULL, created_at DATETIME NULL, updated_at DATETIME NULL)'
+        );
+        $this->database->query('CREATE UNIQUE INDEX uq_comprobantes_venta_referencia ON comprobantes_venta (empresa_id, external_reference)');
+        $this->database->query(
+            'CREATE TABLE comprobantes_venta_detalle ('
+            . 'id INTEGER PRIMARY KEY AUTOINCREMENT, comprobante_id INTEGER NOT NULL, secuencia INT NOT NULL, '
+            . 'descripcion VARCHAR(255) NOT NULL, cantidad DECIMAL(18,4) NOT NULL, '
+            . 'precio_unitario DECIMAL(18,4) NOT NULL, importe DECIMAL(18,2) NOT NULL, '
+            . 'alicuota_iva_id INT NULL, equipo_id INT NULL)'
+        );
+        $this->database->query(
+            'CREATE TABLE comprobantes_venta_estados ('
+            . 'id INTEGER PRIMARY KEY AUTOINCREMENT, comprobante_id INTEGER NOT NULL, estado VARCHAR(20) NOT NULL, '
+            . 'fecha DATETIME NOT NULL, codigo VARCHAR(20) NULL, detalle TEXT NULL)'
+        );
+
+        $this->database->table('clientes')->insertBatch([
+            ['id' => 10, 'empresa_id' => 7, 'nombre' => 'Acme S.A.', 'identificacion_fiscal' => '30-71234567-8', 'identificacion_fiscal_tipo' => 80, 'condicion_iva_receptor_id' => 1, 'activo' => 1, 'deleted_at' => null],
+            ['id' => 11, 'empresa_id' => 7, 'nombre' => 'Cliente Incompleto', 'identificacion_fiscal' => null, 'identificacion_fiscal_tipo' => null, 'condicion_iva_receptor_id' => null, 'activo' => 1, 'deleted_at' => null],
+            ['id' => 12, 'empresa_id' => 8, 'nombre' => 'Otra Empresa SRL', 'identificacion_fiscal' => '20111111114', 'identificacion_fiscal_tipo' => 80, 'condicion_iva_receptor_id' => 1, 'activo' => 1, 'deleted_at' => null],
+        ]);
+        $this->database->table('facturacion_referencias_contables')->insertBatch([
+            ['id' => 1, 'empresa_id' => 7, 'codigo_arca' => 3, 'nombre' => 'IVA 0%', 'porcentaje' => '0.000', 'activo' => 1],
+            ['id' => 2, 'empresa_id' => 7, 'codigo_arca' => 5, 'nombre' => 'IVA 21%', 'porcentaje' => '21.000', 'activo' => 1],
+            ['id' => 3, 'empresa_id' => 8, 'codigo_arca' => 5, 'nombre' => 'IVA 21%', 'porcentaje' => '21.000', 'activo' => 1],
+        ]);
+    }
+
+    private function dropTables(): void
+    {
+        $tables = [
+            'comprobantes_venta_estados', 'comprobantes_venta_detalle', 'comprobantes_venta',
+            'facturacion_referencias_contables', 'clientes',
+            'usuario_sucursales', 'rol_permisos', 'permisos', 'usuario_roles', 'roles',
+            'usuarios', 'sucursales', 'empresa_configuracion_presentacion', 'empresas',
+        ];
+
+        $forge = Database::forge($this->database);
+        foreach ($tables as $table) {
+            $forge->dropTable($table, true);
+        }
+    }
+}
+
+final class FacturacionFakeArcaGateway implements ArcaGateway
+{
+    /** @var list<ComprobanteParaAutorizar> */
+    public array $authorized = [];
+    public string $mode = 'autorizado';
+    public string $statusMode = 'pendiente';
+
+    public function authorize(ComprobanteParaAutorizar $comprobante): AutorizacionResult
+    {
+        $this->authorized[] = $comprobante;
+
+        if ($this->mode === 'sin-conexion') {
+            throw new ArcaConfigurationException('La empresa no tiene configurada la conexion de facturacion electronica.');
+        }
+
+        if ($this->mode === 'caido') {
+            throw new ArcaUnavailableException('No se pudo contactar el portal de facturacion.');
+        }
+
+        if ($this->mode === 'rechazado') {
+            return new AutorizacionResult(
+                false,
+                null,
+                null,
+                '10016',
+                'El comprobante no cumple con los requisitos.',
+                AutorizacionResult::ESTADO_RECHAZADO,
+                null,
+                $comprobante->externalReference,
+            );
+        }
+
+        return new AutorizacionResult(
+            true,
+            '74123456789012',
+            new DateTimeImmutable('2026-12-21'),
+            null,
+            null,
+            AutorizacionResult::ESTADO_AUTORIZADO,
+            42,
+            $comprobante->externalReference,
+        );
+    }
+
+    public function statusByReference(int $companyId, string $externalReference): AutorizacionResult
+    {
+        if ($this->statusMode === 'autorizado') {
+            return new AutorizacionResult(
+                true,
+                '74123456789013',
+                new DateTimeImmutable('2026-12-21'),
+                null,
+                null,
+                AutorizacionResult::ESTADO_AUTORIZADO,
+                77,
+                $externalReference,
+            );
+        }
+
+        return new AutorizacionResult(
+            false,
+            null,
+            null,
+            null,
+            'El portal todavía está procesando el comprobante.',
+            AutorizacionResult::ESTADO_PENDIENTE,
+            null,
+            $externalReference,
+        );
+    }
+}
+
+/** Captura el payload que el controlador entrega a la vista, sin renderizar el bundle. */
+final class FacturacionPayloadCapturingRenderer implements RendererInterface
+{
+    /** @var array<string,mixed> */
+    public array $data = [];
+
+    public function render(string $view, ?array $options = null, bool $saveData = false): string
+    {
+        return (string) json_encode($this->data);
+    }
+
+    public function renderString(string $view, ?array $options = null, bool $saveData = false): string
+    {
+        return $this->render($view, $options, $saveData);
+    }
+
+    public function setData(array $data = [], ?string $context = null): self
+    {
+        $this->data = $data;
+
+        return $this;
+    }
+
+    public function setVar(string $name, $value = null, ?string $context = null): self
+    {
+        $this->data[$name] = $value;
+
+        return $this;
+    }
+
+    public function resetData(): self
+    {
+        $this->data = [];
+
+        return $this;
+    }
+}

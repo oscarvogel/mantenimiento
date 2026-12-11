@@ -3810,4 +3810,58 @@ return new AsignarPlan(
             static::aplicadorResultadoArca(false),
         );
     }
+
+    public static function facturacionComprobanteReadModel(bool $getShared = true): \App\Application\Facturacion\Port\ComprobanteReadModel
+    {
+        if ($getShared) {
+            return static::getSharedInstance('facturacionComprobanteReadModel');
+        }
+
+        return new \App\Infrastructure\Facturacion\CodeIgniterComprobanteReadModel(db_connect());
+    }
+
+    public static function listFacturacionComprobantes(bool $getShared = true): \App\Application\Facturacion\ListComprobantes
+    {
+        if ($getShared) {
+            return static::getSharedInstance('listFacturacionComprobantes');
+        }
+
+        return new \App\Application\Facturacion\ListComprobantes(static::facturacionComprobanteReadModel(false));
+    }
+
+    public static function getFacturacionComprobanteFicha(bool $getShared = true): \App\Application\Facturacion\GetComprobanteFicha
+    {
+        if ($getShared) {
+            return static::getSharedInstance('getFacturacionComprobanteFicha');
+        }
+
+        return new \App\Application\Facturacion\GetComprobanteFicha(static::facturacionComprobanteReadModel(false));
+    }
+
+    public static function getFacturacionComprobanteForm(bool $getShared = true): \App\Application\Facturacion\GetComprobanteForm
+    {
+        if ($getShared) {
+            return static::getSharedInstance('getFacturacionComprobanteForm');
+        }
+
+        return new \App\Application\Facturacion\GetComprobanteForm(static::facturacionComprobanteReadModel(false));
+    }
+
+    public static function buscarClientesFacturacion(bool $getShared = true): \App\Application\Facturacion\BuscarClientesFacturacion
+    {
+        if ($getShared) {
+            return static::getSharedInstance('buscarClientesFacturacion');
+        }
+
+        return new \App\Application\Facturacion\BuscarClientesFacturacion(static::facturacionComprobanteReadModel(false));
+    }
+
+    public static function prepararEmisionComprobante(bool $getShared = true): \App\Application\Facturacion\PrepararEmisionComprobante
+    {
+        if ($getShared) {
+            return static::getSharedInstance('prepararEmisionComprobante');
+        }
+
+        return new \App\Application\Facturacion\PrepararEmisionComprobante(static::facturacionComprobanteReadModel(false));
+    }
 }

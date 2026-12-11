@@ -103,6 +103,15 @@ final class GetPlatformModuleCatalog
                 && ! $actor->isSuperAdmin()
                 && $actor->companyId() !== null
                 && $actor->hasPermission('neumaticos.ver');
+            // Facturacion entra por su listado de comprobantes; quien solo
+            // tiene permiso de emision entra directo al formulario.
+            $billingEnabled = $module['key'] === 'billing'
+                && ! $actor->isSuperAdmin()
+                && $actor->companyId() !== null
+                && ($actor->hasPermission('facturacion.ver') || $actor->hasPermission('facturacion.emitir'));
+            $billingPath = $actor->hasPermission('facturacion.ver')
+                ? 'mantenimiento/facturacion'
+                : 'mantenimiento/facturacion/emitir';
             $canTheoreticalCost = $actor->hasPermission('gerencial.costo_km.ver');
             $canFleetBoard = ! $actor->isSuperAdmin() && $actor->companyId() !== null && $actor->hasPermission('gerencial.flota.ver');
             // El resultado de viajes es una pantalla de Gerencial. Sin esta
@@ -121,11 +130,12 @@ final class GetPlatformModuleCatalog
                 && ! $actor->isSuperAdmin()
                 && $actor->companyId() !== null
                 && $actor->hasPermission('automatizaciones.ver');
-            $enabled = $tripsEnabled || $fuelEnabled || $tiresEnabled || $managementEnabled || $reportsEnabled || $automationsEnabled;
+            $enabled = $tripsEnabled || $fuelEnabled || $tiresEnabled || $billingEnabled || $managementEnabled || $reportsEnabled || $automationsEnabled;
             $landingPath = match (true) {
                 $tripsEnabled => $tripsPath,
                 $fuelEnabled => 'viajes/combustible',
                 $tiresEnabled => 'neumaticos',
+                $billingEnabled => $billingPath,
                 $managementEnabled => $canTheoreticalCost
                     ? 'gerencial/costo-teorico-km'
                     : ($canFleetBoard ? 'gerencial/flota' : 'gerencial/viajes'),
