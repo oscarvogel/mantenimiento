@@ -25,9 +25,10 @@ use RuntimeException;
  * join a `comprobantes_venta` que vuelve a aplicar el scope, para que un id
  * de otra empresa no pueda leerse ni por error de programación.
  *
- * El porcentaje de IVA no se guarda por renglón: se recupera del catálogo de
- * la empresa al reconstituir. La cabecera persistida conserva los importes ya
- * calculados y es la fuente de verdad de un comprobante emitido.
+ * El porcentaje de IVA se congela por renglón al emitir. Al reconstituir se
+ * usa el valor persistido; el catálogo queda solo como respaldo de los
+ * comprobantes anteriores a H3b. La cabecera persistida conserva los importes
+ * ya calculados y es la fuente de verdad de un comprobante emitido.
  */
 final class CodeIgniterComprobanteRepository implements ComprobanteRepository
 {
@@ -56,7 +57,7 @@ final class CodeIgniterComprobanteRepository implements ComprobanteRepository
         return $row === null ? null : $this->reconstituir($row);
     }
 
-    public function createDraft(Comprobante $comprobante): int
+    public function createDraft(Comprobante $comprobante, array $emisorSnapshot = []): int
     {
         $now = date('Y-m-d H:i:s');
 
@@ -82,6 +83,7 @@ final class CodeIgniterComprobanteRepository implements ComprobanteRepository
             'cae_vencimiento' => $comprobante->caeVencimiento()?->format('Y-m-d'),
             'observaciones' => $comprobante->observaciones(),
             'anulado' => 0,
+        ] + $this->snapshotParaPersistir($emisorSnapshot) + [
             'created_at' => $now,
             'updated_at' => $now,
         ]);
@@ -106,6 +108,7 @@ final class CodeIgniterComprobanteRepository implements ComprobanteRepository
                 'precio_unitario' => $renglon->precioUnitario()->valor(),
                 'importe' => $renglon->importe()->valor(),
                 'alicuota_iva_id' => $renglon->alicuotaIvaId(),
+                'alicuota_porcentaje' => $renglon->alicuotaPorcentaje(),
                 'equipo_id' => $renglon->equipoId(),
             ]);
 
@@ -182,7 +185,7 @@ final class CodeIgniterComprobanteRepository implements ComprobanteRepository
     /** @return list<DetalleComprobante> */
     private function renglones(int $companyId, int $comprobanteId): array
     {
-        $sql = 'SELECT d.*, r.porcentaje AS alicuota_porcentaje'
+        $sql = 'SELECT d.*, COALESCE(d.alicuota_porcentaje, r.porcentaje) AS alicuota_porcentaje'
             . ' FROM ' . $this->table('comprobantes_venta_detalle') . ' d'
             . ' INNER JOIN ' . $this->table('comprobantes_venta') . ' c'
             . ' ON c.id = d.comprobante_id AND c.empresa_id = ?'
@@ -269,6 +272,37 @@ final class CodeIgniterComprobanteRepository implements ComprobanteRepository
 
             $estado->marcarPersistido($estadoId);
         }
+    }
+
+    /**
+     * Solo se persisten las claves del snapshot que efectivamente existen y
+     * tienen valor. Un comprobante emitido sin datos del emisor sigue siendo
+     * válido; el PDF explica qué falta.
+     *
+     * @param array<string,mixed> $snapshot
+     * @return array<string,mixed>
+     */
+    private function snapshotParaPersistir(array $snapshot): array
+    {
+        $permitidas = [
+            'emisor_cuit',
+            'emisor_razon_social',
+            'emisor_domicilio',
+            'emisor_condicion_iva_id',
+            'emisor_ingresos_brutos',
+            'emisor_inicio_actividades',
+            'emisor_cuit_certificado',
+        ];
+
+        $persistir = [];
+        foreach ($permitidas as $clave) {
+            if (! array_key_exists($clave, $snapshot)) {
+                continue;
+            }
+            $persistir[$clave] = $snapshot[$clave];
+        }
+
+        return $persistir;
     }
 
     private function importe(mixed $valor): Importe

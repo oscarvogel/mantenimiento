@@ -280,6 +280,7 @@ $routes->get('telemetria', 'Telemetria::flota', ['filter' => 'permission:equipos
     $routes->get('facturacion/clientes', 'FacturacionComprobantes::clients', ['filter' => ['auth', 'permission:facturacion.emitir']]);
     $routes->post('facturacion', 'FacturacionComprobantes::store', ['filter' => ['auth', 'permission:facturacion.emitir']]);
     $routes->post('facturacion/(:num)/consultar', 'FacturacionComprobantes::refresh/$1', ['filter' => ['auth', 'permission:facturacion.emitir']]);
+    $routes->get('facturacion/(:num)/imprimir', 'FacturacionComprobantes::printPdf/$1', ['filter' => ['auth', 'permission:facturacion.imprimir']]);
     $routes->get('facturacion/(:num)', 'FacturacionComprobantes::show/$1', ['filter' => ['auth', 'permission:facturacion.ver']]);
 
     $routes->get('equipos', 'AssetManagement::index', ['filter' => 'permission:equipos.ver']);

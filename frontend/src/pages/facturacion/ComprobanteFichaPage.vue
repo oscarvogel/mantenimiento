@@ -2,9 +2,10 @@
 /**
  * Ficha del comprobante: datos fiscales, renglones, importes, CAE e historial.
  *
- * La reimpresión con PDF y QR fiscal llega en H3b: el botón se muestra
- * deshabilitado con el aviso, sin romper la ficha. Un rechazo o un pendiente
- * de ARCA se muestra acá como resultado, con el detalle que devolvió el portal.
+ * Un comprobante autorizado con CAE se reimprime como PDF con QR fiscal. Para
+ * un borrador, un rechazo o un pendiente no hay enlace y se muestra el motivo.
+ * Un rechazo o un pendiente de ARCA se muestra acá como resultado, con el
+ * detalle que devolvió el portal.
  */
 import { computed } from 'vue'
 import PageHeading from '../operations/components/PageHeading.vue'
@@ -60,22 +61,21 @@ const fmtDateTime = (value) => {
             Consultar estado en ARCA
           </button>
         </form>
-        <button
-          v-if="data.puedeReimprimir"
-          type="button"
+        <a
+          v-if="data.reimpresionDisponible"
+          :href="`${links.base}${data.id}/imprimir`"
+          target="_blank"
+          rel="noopener"
           :class="secondaryButton"
-          disabled
-          :title="data.avisoReimpresion"
-          data-testid="reimprimir-deshabilitado"
-          @click.prevent
+          data-testid="reimprimir"
         >
-          Reimprimir
-        </button>
+          Reimprimir PDF
+        </a>
         <a :href="links.portal ?? '/inicio'" :class="primaryButton">Volver al portal</a>
       </template>
     </PageHeading>
 
-    <p v-if="data.puedeReimprimir" class="mb-4 rounded-lg border border-border bg-surface-muted px-3 py-2 text-xs text-ink-muted">
+    <p v-if="data.avisoReimpresion" class="mb-4 rounded-lg border border-border bg-surface-muted px-3 py-2 text-xs text-ink-muted" data-testid="aviso-reimpresion">
       {{ data.avisoReimpresion }}
     </p>
 
@@ -104,7 +104,7 @@ const fmtDateTime = (value) => {
             <div v-if="data.observaciones" class="sm:col-span-2 lg:col-span-3"><dt class="text-xs font-semibold text-ink-muted">Observaciones</dt><dd class="mt-0.5 whitespace-pre-line text-sm text-ink">{{ data.observaciones }}</dd></div>
           </dl>
           <p v-if="data.estado === 'AUTORIZADO'" class="mt-4 rounded-lg border border-success/30 bg-success-subtle px-3 py-2 text-xs text-success-strong">
-            Un comprobante autorizado no se reemite. Si necesitás revertirlo, se emite una nota de crédito asociada (fuera del alcance de H3a).
+            Un comprobante autorizado no se reemite. Si necesitás revertirlo, se emite una nota de crédito asociada.
           </p>
         </PanelCard>
 

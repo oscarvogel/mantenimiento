@@ -6,6 +6,7 @@ namespace App\Application\Facturacion;
 
 use App\Application\Facturacion\Port\ComprobanteReadModel;
 use App\Application\Identity\ActorContext;
+use App\Domain\Facturacion\Comprobante;
 use DomainException;
 
 /**
@@ -13,8 +14,8 @@ use DomainException;
  * historial de estados. Un comprobante de otra empresa se comporta como
  * inexistente.
  *
- * La reimpresión con PDF y QR fiscal llega en H3b. En H3a el botón se muestra
- * deshabilitado con un aviso claro, sin romper la ficha.
+ * Solo un comprobante AUTORIZADO con número y CAE puede reimprimirse como PDF.
+ * Para el resto, la ficha muestra un aviso que explica por qué no hay enlace.
  */
 final class GetComprobanteFicha
 {
@@ -36,11 +37,20 @@ final class GetComprobanteFicha
             throw new DomainException('El comprobante no existe o no pertenece a la empresa.');
         }
 
-        $ficha['puedeReimprimir'] = $actor->hasPermission(FacturacionAccess::PRINT);
+        $permisoImprimir = $actor->hasPermission(FacturacionAccess::PRINT);
+        $autorizado = ($ficha['estado'] ?? '') === Comprobante::AUTORIZADO
+            && ($ficha['numero'] ?? null) !== null
+            && trim((string) ($ficha['cae'] ?? '')) !== '';
+
+        $ficha['puedeReimprimir'] = $permisoImprimir;
         $ficha['puedeConsultar'] = $ficha['estado'] === 'PENDIENTE'
             && $actor->hasPermission(FacturacionAccess::EMIT);
-        $ficha['reimpresionDisponible'] = false;
-        $ficha['avisoReimpresion'] = 'PDF disponible en H3b: el PDF con QR fiscal se incorpora en esa entrega.';
+        $ficha['reimpresionDisponible'] = $permisoImprimir && $autorizado;
+        $ficha['avisoReimpresion'] = $ficha['reimpresionDisponible']
+            ? null
+            : ($permisoImprimir
+                ? 'Solo se puede reimprimir un comprobante autorizado por ARCA, con número y CAE.'
+                : 'No tenés permiso para reimprimir comprobantes de venta.');
         $ficha['resultado'] = $this->resultado($ficha);
 
         return $ficha;

@@ -28,13 +28,14 @@ final class FacturacionConexion extends BaseCommand
     protected $group       = 'Mantenimiento';
     protected $name        = 'facturacion:conexion';
     protected $description = 'Registra o actualiza la conexion de facturacion de una empresa.';
-    protected $usage       = 'facturacion:conexion --empresa=4 --url=https://portal.example.test [--ambiente=homologacion] [--timeout=60]';
+    protected $usage       = 'facturacion:conexion --empresa 4 --url https://portal.example.test [--ambiente homologacion] [--timeout 60] [--cuit-emisor 20233472035]';
     protected $arguments   = [];
     protected $options     = [
-        '--empresa'  => 'Id de la empresa propietaria de la conexion. Obligatorio.',
-        '--url'      => 'URL base del portal de facturacion (https). Obligatoria.',
-        '--ambiente' => 'Ambiente: homologacion (por defecto) o produccion.',
-        '--timeout'  => 'Timeout en segundos de cada llamada. Por defecto 60.',
+        '--empresa'     => 'Id de la empresa propietaria de la conexion. Obligatorio.',
+        '--url'         => 'URL base del portal de facturacion (https). Obligatoria.',
+        '--ambiente'    => 'Ambiente: homologacion (por defecto) o produccion.',
+        '--timeout'     => 'Timeout en segundos de cada llamada. Por defecto 60.',
+        '--cuit-emisor' => 'CUIT de 11 digitos del certificado del emisor. Es el que usa el QR fiscal.',
     ];
 
     public function run(array $params): int
@@ -68,6 +69,13 @@ final class FacturacionConexion extends BaseCommand
                 return EXIT_ERROR;
             }
 
+            $cuitEmisor = $this->text($params, 'cuit-emisor');
+            if ($cuitEmisor !== null && preg_match('/^\d{11}$/', $cuitEmisor) !== 1) {
+                CLI::error('--cuit-emisor debe tener 11 digitos (CUIT del certificado).');
+
+                return EXIT_ERROR;
+            }
+
             if (! $this->empresaExiste($empresaId)) {
                 CLI::error('La empresa ' . $empresaId . ' no existe.');
 
@@ -81,13 +89,14 @@ final class FacturacionConexion extends BaseCommand
                 return EXIT_ERROR;
             }
 
-            $this->guardar($empresaId, $url, $ambiente, $apiKey, $timeout);
+            $this->guardar($empresaId, $url, $ambiente, $apiKey, $timeout, $cuitEmisor);
 
             CLI::write('Conexion de facturacion registrada', 'green');
             CLI::write('  empresa   : ' . $empresaId);
             CLI::write('  url       : ' . $url);
             CLI::write('  ambiente  : ' . $ambiente);
             CLI::write('  timeout   : ' . $timeout . ' segundos');
+            CLI::write('  cuit emisor: ' . ($cuitEmisor ?? 'sin informar (se conserva el actual)'));
             CLI::write('  clave     : cifrada, ' . strlen($apiKey) . ' caracteres (no se muestra)');
 
             return EXIT_SUCCESS;
@@ -98,7 +107,7 @@ final class FacturacionConexion extends BaseCommand
         }
     }
 
-    private function guardar(int $empresaId, string $url, string $ambiente, string $apiKey, int $timeout): void
+    private function guardar(int $empresaId, string $url, string $ambiente, string $apiKey, int $timeout, ?string $cuitEmisor = null): void
     {
         $db = db_connect();
         $now = date('Y-m-d H:i:s');
@@ -111,6 +120,12 @@ final class FacturacionConexion extends BaseCommand
             'activo' => 1,
             'updated_at' => $now,
         ];
+
+        // Sin --cuit-emisor se conserva el valor actual: actualizar la clave no
+        // puede borrar el CUIT del certificado que usa el QR.
+        if ($cuitEmisor !== null) {
+            $payload['cuit_emisor'] = $cuitEmisor;
+        }
 
         $existente = $db->table('facturacion_conexiones')
             ->select('id')

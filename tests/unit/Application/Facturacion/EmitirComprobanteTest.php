@@ -11,6 +11,8 @@ use App\Application\Facturacion\ClienteFiscal;
 use App\Application\Facturacion\DetalleComprobanteInput;
 use App\Application\Facturacion\EmitirComprobante;
 use App\Application\Facturacion\EmitirComprobanteCommand;
+use App\Application\Facturacion\EmisorFiscal;
+use App\Application\Facturacion\FacturacionConnection;
 use App\Application\Identity\ActorContext;
 use App\Domain\Facturacion\Comprobante;
 use DateTimeImmutable;
@@ -19,6 +21,8 @@ use PHPUnit\Framework\TestCase;
 use Tests\Support\Facturacion\GuionArcaGateway;
 use Tests\Support\Facturacion\InMemoryClienteFiscalReader;
 use Tests\Support\Facturacion\InMemoryComprobanteRepository;
+use Tests\Support\Facturacion\InMemoryEmisorFiscalReader;
+use Tests\Support\Facturacion\InMemoryFacturacionConnectionStore;
 use Tests\Support\Facturacion\InmediataFacturacionUnitOfWork;
 use Tests\Support\Facturacion\RelojFacturacionFijo;
 
@@ -249,6 +253,60 @@ final class EmitirComprobanteTest extends TestCase
         }
     }
 
+    public function testGuardaElSnapshotFiscalDelEmisorAlCrearElBorrador(): void
+    {
+        $emisores = new InMemoryEmisorFiscalReader();
+        $emisores->registrar(7, new EmisorFiscal(
+            cuit: '23280597864',
+            razonSocial: 'PAWLUK DUBLIN, MARIELA ELISA',
+            nombreFantasia: 'TSA',
+            domicilio: 'Concepción del Uruguay 2064',
+            localidad: 'Oberá',
+            provincia: 'Misiones',
+            codigoPostal: '3360',
+            condicionIvaId: 1,
+            ingresosBrutos: '9146718849',
+            inicioActividades: '2009-07-01',
+        ));
+        $conexiones = new InMemoryFacturacionConnectionStore();
+        $conexiones->registrar(7, new FacturacionConnection(
+            'https://portal.example.test',
+            'homologacion',
+            'clave-de-prueba',
+            60,
+            '20233472035',
+        ));
+
+        [$caso, $repositorio, $arca] = $this->armar(emisores: $emisores, conexiones: $conexiones);
+        $arca->encolarAutorizacion($this->autorizado('ref-snapshot'));
+
+        $resultado = $caso->execute($this->actor(), $this->comando('ref-snapshot'));
+
+        self::assertSame([
+            'emisor_cuit' => '23280597864',
+            'emisor_razon_social' => 'PAWLUK DUBLIN, MARIELA ELISA',
+            'emisor_domicilio' => 'Concepción del Uruguay 2064',
+            'emisor_condicion_iva_id' => 1,
+            'emisor_ingresos_brutos' => '9146718849',
+            'emisor_inicio_actividades' => '2009-07-01',
+            'emisor_cuit_certificado' => '20233472035',
+        ], $repositorio->snapshotFor($resultado->comprobanteId));
+    }
+
+    public function testSinDatosDelEmisorLaEmisionNoSeBloquea(): void
+    {
+        [$caso, $repositorio, $arca] = $this->armar(
+            emisores: new InMemoryEmisorFiscalReader(),
+            conexiones: new InMemoryFacturacionConnectionStore(),
+        );
+        $arca->encolarAutorizacion($this->autorizado('ref-sin-emisor'));
+
+        $resultado = $caso->execute($this->actor(), $this->comando('ref-sin-emisor'));
+
+        self::assertSame(Comprobante::AUTORIZADO, $resultado->estado);
+        self::assertSame([], $repositorio->snapshotFor($resultado->comprobanteId));
+    }
+
     /**
      * @return array{EmitirComprobante, InMemoryComprobanteRepository, GuionArcaGateway}
      */
@@ -256,6 +314,8 @@ final class EmitirComprobanteTest extends TestCase
         ?GuionArcaGateway $arca = null,
         ?InMemoryClienteFiscalReader $clientes = null,
         ?InMemoryComprobanteRepository $repositorio = null,
+        ?InMemoryEmisorFiscalReader $emisores = null,
+        ?InMemoryFacturacionConnectionStore $conexiones = null,
     ): array {
         $repositorio ??= new InMemoryComprobanteRepository();
         $arca ??= new GuionArcaGateway();
@@ -272,6 +332,8 @@ final class EmitirComprobanteTest extends TestCase
             new RelojFacturacionFijo(new DateTimeImmutable('2026-12-11 10:00:00')),
             $arca,
             new AplicadorResultadoArca(),
+            $emisores,
+            $conexiones,
         );
 
         return [$caso, $repositorio, $arca];

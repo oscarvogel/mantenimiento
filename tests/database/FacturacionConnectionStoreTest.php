@@ -61,6 +61,7 @@ final class FacturacionConnectionStoreTest extends TestCase
                 ambiente TEXT NOT NULL,
                 api_key_cifrada TEXT NOT NULL,
                 timeout_segundos INTEGER NOT NULL DEFAULT 60,
+                cuit_emisor TEXT NULL,
                 activo INTEGER NOT NULL DEFAULT 1,
                 created_at TEXT NULL,
                 updated_at TEXT NULL
@@ -93,6 +94,7 @@ final class FacturacionConnectionStoreTest extends TestCase
         self::assertSame('homologacion', $connection->ambiente);
         self::assertSame('clave-secreta-siete', $connection->apiKey);
         self::assertSame(45, $connection->timeoutSegundos);
+        self::assertNull($connection->cuitEmisor);
 
         $stored = $this->db->table('facturacion_conexiones')->where('empresa_id', 7)->get()->getRowArray();
         self::assertStringNotContainsString(
@@ -100,6 +102,22 @@ final class FacturacionConnectionStoreTest extends TestCase
             (string) $stored['api_key_cifrada'],
             'La clave nunca se guarda en texto plano.',
         );
+    }
+
+    public function testDevuelveElCuitDelCertificado(): void
+    {
+        $this->guardar(7, 'clave-secreta-siete', cuitEmisor: '20233472035');
+
+        $connection = (new CodeIgniterFacturacionConnectionStore($this->db))->forCompany(7);
+
+        self::assertSame('20233472035', $connection?->cuitEmisor);
+    }
+
+    public function testUnCuitDeCertificadoInvalidoInvalidaLaConexion(): void
+    {
+        $this->guardar(7, 'clave-secreta-siete', cuitEmisor: '2023347203');
+
+        self::assertNull((new CodeIgniterFacturacionConnectionStore($this->db))->forCompany(7));
     }
 
     public function testConexionInactivaSeTrataComoInexistente(): void
@@ -127,7 +145,7 @@ final class FacturacionConnectionStoreTest extends TestCase
         self::assertSame('produccion', $store->forCompany(8)?->ambiente);
     }
 
-    private function guardar(int $empresaId, string $apiKey, string $ambiente = 'homologacion', int $activo = 1): void
+    private function guardar(int $empresaId, string $apiKey, string $ambiente = 'homologacion', int $activo = 1, ?string $cuitEmisor = null): void
     {
         $this->db->table('facturacion_conexiones')->insert([
             'empresa_id' => $empresaId,
@@ -136,6 +154,7 @@ final class FacturacionConnectionStoreTest extends TestCase
             'api_key_cifrada' => base64_encode($this->encrypter->encrypt($apiKey)),
             'timeout_segundos' => 45,
             'activo' => $activo,
+            'cuit_emisor' => $cuitEmisor,
         ]);
     }
 }

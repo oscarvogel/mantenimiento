@@ -23,4 +23,30 @@ final class FacturacionConnectionTest extends TestCase
         self::assertStringNotContainsString(self::API_KEY, $volcado);
         self::assertStringContainsString('***', $volcado);
     }
+
+    public function testAceptaElCuitDelCertificadoDeOnceDigitos(): void
+    {
+        $connection = new FacturacionConnection(
+            'https://portal.example.test',
+            'homologacion',
+            self::API_KEY,
+            30,
+            '20233472035',
+        );
+
+        self::assertSame('20233472035', $connection->cuitEmisor);
+    }
+
+    public function testRechazaUnCuitDeCertificadoInvalido(): void
+    {
+        $this->expectException(\InvalidArgumentException::class);
+
+        new FacturacionConnection(
+            'https://portal.example.test',
+            'homologacion',
+            self::API_KEY,
+            30,
+            '2023347203',
+        );
+    }
 }

@@ -154,6 +154,34 @@ final class FacturacionComprobantes extends BaseController
     }
 
     /**
+     * Reimpresión del comprobante autorizado como PDF con QR fiscal.
+     *
+     * El caso de uso vuelve a exigir el permiso y el scope de empresa: la ruta
+     * no es la única barrera. Un comprobante de otra empresa o no autorizado
+     * vuelve a la ficha con un mensaje, nunca como un PDF vacío.
+     */
+    public function printPdf(int $comprobanteId): ResponseInterface|RedirectResponse
+    {
+        try {
+            $pdf = service('generateComprobantePdf')->execute($this->actor(), $comprobanteId);
+
+            return $this->response
+                ->setHeader('Content-Type', 'application/pdf')
+                ->setHeader('Content-Disposition', 'inline; filename="' . $pdf['filename'] . '"')
+                ->setHeader('Content-Length', (string) strlen($pdf['content']))
+                ->setHeader('Cache-Control', 'private, no-store')
+                ->setHeader('X-Content-Type-Options', 'nosniff')
+                ->setBody($pdf['content']);
+        } catch (Throwable $exception) {
+            return $this->failure(
+                $exception,
+                'No se pudo generar el comprobante imprimible.',
+                self::LIST . '/' . $comprobanteId,
+            );
+        }
+    }
+
+    /**
      * Autocomplete de clientes. Con menos de dos caracteres devuelve una lista
      * vacía; el mínimo y el máximo los aplica el caso de uso.
      */

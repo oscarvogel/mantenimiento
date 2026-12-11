@@ -24,6 +24,7 @@ final readonly class FacturacionConnection
         #[\SensitiveParameter]
         public string $apiKey,
         public int $timeoutSegundos = 60,
+        public ?string $cuitEmisor = null,
     ) {
         if (trim($baseUrl) === '') {
             throw new InvalidArgumentException('La URL base de la conexion de facturacion es obligatoria.');
@@ -40,6 +41,11 @@ final readonly class FacturacionConnection
         if ($timeoutSegundos < 1) {
             throw new InvalidArgumentException('El timeout de la conexion de facturacion debe ser positivo.');
         }
+
+        $cuitEmisor = $cuitEmisor === null ? null : trim($cuitEmisor);
+        if ($cuitEmisor !== null && preg_match('/^\d{11}$/', $cuitEmisor) !== 1) {
+            throw new InvalidArgumentException('El CUIT del certificado del emisor debe tener 11 dígitos.');
+        }
     }
 
     /**
@@ -55,6 +61,7 @@ final readonly class FacturacionConnection
             'ambiente' => $this->ambiente,
             'apiKey' => '***',
             'timeoutSegundos' => $this->timeoutSegundos,
+            'cuitEmisor' => $this->cuitEmisor,
         ];
     }
 }

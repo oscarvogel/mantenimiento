@@ -197,6 +197,17 @@ final class CodeIgniterComprobanteReadModel implements ComprobanteReadModel
             'observaciones' => $row['observaciones'] === null ? null : (string) $row['observaciones'],
             'referencia_externa' => (string) $row['external_reference'],
             'codigo_resultado' => $ultimo['codigo'] ?? null,
+            'emisor' => [
+                'cuit' => $row['emisor_cuit'] ?? null,
+                'razon_social' => $row['emisor_razon_social'] ?? null,
+                'domicilio' => $row['emisor_domicilio'] ?? null,
+                'condicion_iva_id' => ($row['emisor_condicion_iva_id'] ?? null) === null ? null : (int) $row['emisor_condicion_iva_id'],
+                'ingresos_brutos' => $row['emisor_ingresos_brutos'] ?? null,
+                'inicio_actividades' => ($row['emisor_inicio_actividades'] ?? null) === null
+                    ? null
+                    : $this->date($row['emisor_inicio_actividades']),
+                'cuit_certificado' => $row['emisor_cuit_certificado'] ?? null,
+            ],
             'renglones' => $this->renglones($companyId, $comprobanteId),
             'historial' => $historial,
         ];
@@ -353,7 +364,7 @@ final class CodeIgniterComprobanteReadModel implements ComprobanteReadModel
     {
         $rows = $this->database->table('comprobantes_venta_detalle d')
             ->select('d.*')
-            ->select('r.nombre AS alicuota_nombre, r.porcentaje AS alicuota_porcentaje')
+            ->select('r.nombre AS alicuota_nombre, COALESCE(d.alicuota_porcentaje, r.porcentaje) AS alicuota_porcentaje', false)
             ->join('comprobantes_venta c', 'c.id = d.comprobante_id AND c.empresa_id = ' . $companyId, 'inner')
             ->join('facturacion_referencias_contables r', 'r.id = d.alicuota_iva_id AND r.empresa_id = c.empresa_id', 'left')
             ->where('d.comprobante_id', $comprobanteId)
