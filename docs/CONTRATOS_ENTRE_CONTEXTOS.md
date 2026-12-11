@@ -592,3 +592,31 @@ capa de cobranzas de #588. Mismo contexto (Cuenta corriente de clientes).
 | Columnas `conciliado_at`, `conciliado_por`, `cuenta_destino` | `cliente_recibo_medios` | Cuenta corriente → Tesorería (#538) | **Preparadas.** Una transferencia conciliada bloquea la anulación del recibo. |
 
 La política de acreditación por medio está en `docs/RECIBOS_COBRANZAS_CLIENTES.md` §2.
+
+---
+
+## 8. Ampliación coordinada: datos fiscales del receptor en `clientes` (11/12/2026)
+
+Facturación necesita el tipo de documento y la condición de IVA del receptor para autorizar
+comprobantes ante ARCA. En lugar de crear `facturacion_clientes`, amplía el padrón compartido
+`clientes` con dos columnas **nullables**:
+
+| Columna | Tipo | Uso |
+|---|---|---|
+| `identificacion_fiscal_tipo` | `INT NULL` | Código de documento de ARCA: 80 CUIT, 96 DNI, 99 otro. |
+| `condicion_iva_receptor_id` | `INT NULL` | Condición de IVA del receptor (1, 4, 5, 6, 7, 8, 9, 10, 11, 13). |
+
+El **número de documento no se duplica**: sigue siendo `clientes.identificacion_fiscal`, que ya
+usan Viajes, la cuenta corriente y el PDF de recibos. Normalizar ese texto libre a dígitos y
+rechazar un documento inválido para el tipo declarado es responsabilidad del caso de uso de
+emisión de Facturación (H2), no de la migración.
+
+- Migración: `2026-12-11-100000_AddDatosFiscalesReceptorToClientes` (aditiva, con `down()`).
+- Contrato: el contexto de clientes conserva la propiedad del padrón; Facturación solo lee y
+  completa estos dos atributos. El importador de clientes y los lectores actuales no cambian
+  porque ambas columnas admiten NULL.
+- Consecuencia: un cliente sin CUIT o sin condición de IVA no puede ser receptor hasta que se
+  carguen los datos (bloqueante D4 del plan de facturación).
+- `comprobantes_venta.cliente_id` referencia `clientes` con clave foránea compuesta
+  (`empresa_id`, `cliente_id`), igual que los recibos de cobranza, para impedir asociar un
+  comprobante a un cliente de otra empresa.
