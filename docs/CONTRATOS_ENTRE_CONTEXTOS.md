@@ -71,6 +71,9 @@ seguir.
 | Destinatario del resumen diario por usuario | `UserNotificationEmailPolicy` + `NotificationDeliveryQueue::schedule(..., ?string $deliveryEmail = null)` | `app/Application/Notifications/UserNotificationEmailPolicy.php` y `app/Application/Notifications/Port/NotificationDeliveryQueue.php` | Notifications → Organization (lectura directa preexistente de `usuarios.email_notificaciones` bajo `NotificationRecipientResolver`, sin nuevo puerto de Organization) y Presentation (ABM tenant) | **Implementado.** La política resuelve la precedencia `email_notificaciones → email`; el resolver de infraestructura lee esos campos directamente bajo el contrato `NotificationRecipientResolver` (sin nuevo puerto de Organization). La cola guarda el efectivo en `notificacion_entregas.destinatario`. `usuarios.email` sigue siendo exclusivamente la credencial de ingreso. |
 | Resultado de viajes con mantenimiento (#630) | `MaintenanceCostReadModel` | `app/Application/Gerencial/Port/MaintenanceCostReadModel.php` | WorkOrders (lectura) | **Implementado.** Gerencial lee las OT finalizadas por fecha y equipo con sus costos y snapshot histórico; no calcula márgenes ni repuestos. El dominio de WorkOrders clasifica monto, moneda y desglose. No escribe en Viajes ni en OT. |
 | Conceptos de costo del cierre (07/12/2026) | `CostConceptCatalog` | `app/Application/WorkOrders/Port/CostConceptCatalog.php` | WorkOrders (lectura y escritura, mismo contexto) | **Implementado** por `CodeIgniterCostConceptCatalog`. Lo consumen el cierre preventivo (`CodeIgniterPreventiveOrderClosure`, del circuito de mantenimiento), el cierre correctivo y la pantalla de catálogo. Scopeado por empresa: un concepto de otra empresa se responde como inexistente. |
+| Tramos facturables de un viaje (12/12/2026) | `TramoFacturableReader` | `app/Application/Facturacion/Port/TramoFacturableReader.php` | Viajes (lectura) | **Implementado** por `App\Infrastructure\Trips\CodeIgniterTramoFacturableReader`. Facturación lee los tramos con su cliente, datos fiscales, flete ARS y estado de vínculo; la pantalla explica por qué un tramo no se puede facturar. No escribe en Viajes. |
+| Vínculo comprobante ↔ tramo (12/12/2026) | `ComprobanteViajeRepository` | `app/Application/Facturacion/Port/ComprobanteViajeRepository.php` | Facturación (persistencia propia) | **Implementado** por `CodeIgniterComprobanteViajeRepository`. Único (`empresa_id`, `tramo_id`); `liberarPorComprobante` devuelve el tramo a facturable cuando ARCA rechaza un pendiente. |
+| Estado de facturación de un viaje (12/12/2026) | `EstadoFacturacionDeViaje` | `app/Application/Facturacion/Port/EstadoFacturacionDeViaje.php` | Facturación (lectura) | **Implementado** por `CodeIgniterEstadoFacturacionDeViaje`. Viajes lo consume para mostrar, por tramo, el comprobante que lo facturó y para el indicador del listado. El agregado es regla de Viajes (`EstadoFacturacionDeViajeResumen`). |
 
 ---
 
@@ -518,6 +521,78 @@ Reglas del contrato:
   vive en `App\Domain\WorkOrders\OrderCostLine`.
 - Todo el circuito exige `costos_conceptos.ver`; las escrituras, `costos_conceptos.editar`. Los
   permisos se crean sin asignar a ningún rol.
+
+### 4.19 `TramoFacturableReader` — responde Viajes, lo consume Facturación (12/12/2026)
+
+```php
+/** @param list<int>|null $branchIds */
+public function tramosDeViaje(int $companyId, int $viajeId, ?array $branchIds = null): array;
+// array<int, TramoFacturable> indexado por id de tramo
+
+/** @param list<int> $tramoIds @return array<int, TramoFacturable> */
+public function porIds(int $companyId, array $tramoIds): array;
+```
+
+Puerto del consumidor en `Application/Facturacion/Port`; adaptador
+`App\Infrastructure\Trips\CodeIgniterTramoFacturableReader`. Facturación necesita datos que
+solo conoce Viajes: cliente del tramo, datos fiscales, flete de facturación en pesos, si el tramo
+está cerrado y si ya tiene comprobante.
+
+Reglas del contrato:
+
+- Filtra siempre por `empresa_id` en tramos, viaje y cliente. Un id de otra empresa se comporta
+  como inexistente.
+- Devuelve los tramos **no anulados** en `tramosDeViaje`, incluso los que no se pueden facturar: cada
+  uno trae `puedeFacturar` y `motivoBloqueo` en lenguaje humano. La pantalla no adivina el motivo.
+  `porIds`, que alimenta la ficha histórica de la factura, también resuelve un tramo anulado después
+  de facturarse, para no perder su descripción.
+- `puedeFacturar` exige viaje no cancelado, `fecha_fin` cargada, sin vínculo vigente
+  (`comprobantes_venta_viajes` con comprobante `AUTORIZADO` o `PENDIENTE`), `flete_facturacion_ars`
+  mayor a cero y cliente con `DocumentoFiscal` válido más condición de IVA.
+- `fleteFacturacionArs` es el neto en pesos, como string decimal de cuatro posiciones. El importe
+  del vínculo (`importe_facturado`, escala 2) se deriva de este valor, no del precio editado en la
+  pantalla.
+- `comprobanteReferencia` permite aceptar el reintento de la misma emisión: si el tramo ya está
+  vinculado al comprobante de esa referencia, se reutiliza; con otra referencia se bloquea.
+
+### 4.20 `ComprobanteViajeRepository` — persistencia de Facturación (12/12/2026)
+
+```php
+/** @param list<TramoFacturable> $tramos */
+public function vincular(int $companyId, int $comprobanteId, array $tramos): void;
+public function liberarPorComprobante(int $companyId, int $comprobanteId): int;
+/** @param list<int> $tramoIds @return array<int, EstadoTramoFacturado> */
+public function estadoPorTramos(int $companyId, array $tramoIds): array;
+/** @return list<array{viaje_id:int,tramo_id:int,cliente_id:int,importe_facturado:string}> */
+public function porComprobante(int $companyId, int $comprobanteId): array;
+```
+
+No cruza de contexto: es la persistencia de `comprobantes_venta_viajes`. La tabla tiene único
+(`empresa_id`, `tramo_id`), que impide facturar dos veces el mismo tramo. `vincular` es idempotente
+para el mismo comprobante y falla si el tramo pertenece a otro. `liberarPorComprobante` la llama
+`ConsultarEstadoComprobante` dentro de la misma transacción cuando ARCA deja el comprobante en
+`RECHAZADO` o `ERROR`: el tramo vuelve a ser facturable. Adaptador:
+`CodeIgniterComprobanteViajeRepository`.
+
+### 4.21 `EstadoFacturacionDeViaje` — responde Facturación, lo consume Viajes (12/12/2026)
+
+```php
+/** @param list<int> $tramoIds @return array<int, EstadoTramoFacturado> */
+public function porTramos(int $companyId, array $tramoIds): array;
+
+/** @param list<int> $viajeIds @return array<int, array{autorizados:int, pendientes:int}> */
+public function resumenPorViajes(int $companyId, array $viajeIds): array;
+```
+
+Contrato del proveedor en `Application/Facturacion/Port`; adaptador
+`App\Infrastructure\Facturacion\CodeIgniterEstadoFacturacionDeViaje`. Lee solo tablas de
+Facturación: el vínculo guarda `viaje_id`, así que no consulta Viajes. El **agregado** del viaje
+(`no_facturable`, `sin_facturar`, `parcial`, `facturado`, `en_proceso`) es una regla de Viajes y
+vive en `Application/Trips/EstadoFacturacionDeViajeResumen`; el adaptador no la decide. En el
+listado, el indicador se calcula con los conteos y la cantidad de tramos activos que ya trae la
+fila; no hay filtro por estado de facturación en esta versión. `GetOperationalTrip` enriquece cada
+tramo con su comprobante y `ListOperationalTrips` agrega `facturacion_estado`/`facturacion_label`
+por fila visible.
 
 ## 5. Lo que falta implementar
 

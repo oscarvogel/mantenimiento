@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Application\Trips;
 
+use App\Application\Facturacion\Port\EstadoFacturacionDeViaje;
+use App\Application\Facturacion\Port\TramoFacturableReader;
 use App\Application\Identity\ActorContext;
 use App\Application\Trips\Port\OperationalTripReadModel;
 use App\Application\Trips\Port\TripOdometerTelemetry;
@@ -26,6 +28,8 @@ final class GetOperationalTrip
         private readonly OperationalTripReadModel $readModel,
         private readonly ?TripOdometerTelemetry $telemetry = null,
         private readonly ?string $localTimezone = null,
+        private readonly ?TramoFacturableReader $tramosFacturables = null,
+        private readonly ?EstadoFacturacionDeViaje $estadoFacturacion = null,
     ) {
     }
 
@@ -52,6 +56,7 @@ final class GetOperationalTrip
         $detail = $this->costs($detail);
         $detail = $this->financials($detail);
         $detail = $this->cierre($detail, (int) $actor->companyId());
+        $detail = $this->facturacion($detail, $actor, (int) $actor->companyId());
         $detail['links'] = [
             'detail' => base_url('viajes/operativos/' . $tripId),
             'localities' => base_url('viajes/operativos/localidades'),
@@ -78,6 +83,8 @@ final class GetOperationalTrip
             'update' => base_url('viajes/operativos/' . $tripId),
             'finish' => base_url('viajes/operativos/' . $tripId . '/cerrar'),
             'fuelPending' => base_url('viajes/operativos/combustible-sin-precio'),
+            'billingCreate' => base_url('mantenimiento/facturacion/emitir'),
+            'billingBase' => base_url('mantenimiento/facturacion/'),
         ];
         $detail['canOperate'] = $actor->hasPermission('viajes.operar');
         // El concepto se puede dar de alta en el lugar: no hace falta salir
@@ -111,6 +118,69 @@ final class GetOperationalTrip
             && ! $settlementPaid;
         $detail['canVoidSettlementPayment'] = $actor->hasPermission(MarkTripSettlementPaid::PERMISSION)
             && $settlementPaid;
+
+        return $detail;
+    }
+
+    /**
+     * Estado de facturación por tramo y agregado del viaje.
+     *
+     * La pantalla necesita, por tramo, si se puede facturar, el motivo cuando
+     * no, y el comprobante que lo facturó. El agregado lo decide
+     * `EstadoFacturacionDeViajeResumen` a partir de esos datos. Sin los
+     * puertos, el detalle queda como antes.
+     *
+     * @param array<string,mixed> $detail
+     * @return array<string,mixed>
+     */
+    private function facturacion(array $detail, ActorContext $actor, int $companyId): array
+    {
+        if ($this->tramosFacturables === null && $this->estadoFacturacion === null) {
+            return $detail;
+        }
+
+        $tripId = (int) ($detail['trip']['id'] ?? 0);
+        $cancelado = (string) ($detail['trip']['estado'] ?? '') === Trip::CANCELADO;
+        $branchIds = $actor->hasAllCompanyBranches() ? null : $actor->branchIds();
+
+        $facturables = $this->tramosFacturables?->tramosDeViaje($companyId, $tripId, $branchIds) ?? [];
+        $tramoIds = array_map(static fn (array $leg): int => (int) $leg['id'], $detail['legs'] ?? []);
+        $estados = $this->estadoFacturacion?->porTramos($companyId, $tramoIds) ?? [];
+
+        $legs = [];
+        $resumenTramos = [];
+        foreach ($detail['legs'] ?? [] as $leg) {
+            $legId = (int) $leg['id'];
+            $facturable = $facturables[$legId] ?? null;
+            $estado = $estados[$legId] ?? null;
+
+            $leg['facturacion'] = $estado === null ? null : [
+                'comprobante_id' => $estado->comprobanteId,
+                'numero' => $estado->numero,
+                'numero_visible' => $estado->numeroVisible,
+                'estado' => $estado->estado,
+                'cae' => $estado->cae,
+            ];
+            $leg['puede_facturar'] = $facturable?->puedeFacturar ?? false;
+            $leg['motivo_bloqueo'] = $facturable?->motivoBloqueo;
+            $leg['cliente_facturacion_id'] = $facturable?->clienteId;
+            $leg['flete_facturacion_ars'] = $facturable?->fleteFacturacionArs
+                ?? ($leg['flete_facturacion_ars'] ?? null);
+
+            $resumenTramos[] = [
+                'facturable' => $leg['puede_facturar'],
+                'estado' => $estado?->estado,
+            ];
+            $legs[] = $leg;
+        }
+
+        $estadoViaje = EstadoFacturacionDeViajeResumen::porTramos($cancelado, $resumenTramos);
+        $detail['legs'] = $legs;
+        $detail['facturacion'] = [
+            'estado' => $estadoViaje,
+            'estado_label' => EstadoFacturacionDeViajeResumen::label($estadoViaje),
+            'puede_emitir' => ! $cancelado && $actor->hasPermission('facturacion.emitir'),
+        ];
 
         return $detail;
     }

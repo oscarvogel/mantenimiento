@@ -6,6 +6,7 @@ namespace App\Application\Facturacion;
 
 use App\Application\Facturacion\Port\ArcaGateway;
 use App\Application\Facturacion\Port\ComprobanteRepository;
+use App\Application\Facturacion\Port\ComprobanteViajeRepository;
 use App\Application\Facturacion\Port\FacturacionClock;
 use App\Application\Facturacion\Port\FacturacionUnitOfWork;
 use App\Application\Identity\ActorContext;
@@ -20,6 +21,11 @@ use DomainException;
  * autorizado, rechazado o con error confirmado no vuelve a consultarse: su
  * estado es definitivo. La consulta no reemite: si el portal sigue pendiente,
  * el comprobante sigue pendiente.
+ *
+ * Cuando la consulta deja el comprobante en `RECHAZADO` o `ERROR` definitivo,
+ * dentro de la misma transacción se liberan los tramos de viaje que había
+ * vinculado: un pendiente que ARCA rechaza después vuelve a ser facturable.
+ * Si sigue `PENDIENTE`, el vínculo se conserva y no se puede reemitir.
  */
 final class ConsultarEstadoComprobante
 {
@@ -29,6 +35,7 @@ final class ConsultarEstadoComprobante
         private readonly FacturacionClock $clock,
         private readonly ArcaGateway $arca,
         private readonly AplicadorResultadoArca $aplicador,
+        private readonly ?ComprobanteViajeRepository $comprobantesViaje = null,
     ) {
     }
 
@@ -56,6 +63,12 @@ final class ConsultarEstadoComprobante
 
             if ($this->aplicador->aplicar($comprobante, $resultado, $this->clock->now())) {
                 $this->comprobantes->save($comprobante);
+            }
+
+            // Un rechazo o un error definitivo libera los tramos del viaje: la
+            // factura no existe para el tramo y se puede volver a facturar.
+            if (in_array($comprobante->estado(), [Comprobante::RECHAZADO, Comprobante::ERROR], true)) {
+                $this->comprobantesViaje?->liberarPorComprobante($companyId, $comprobanteId);
             }
 
             return $this->aplicador->resumen($comprobante);
