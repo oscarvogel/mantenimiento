@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Application\Trips;
 
+use App\Application\Facturacion\Port\EstadoFacturacionDeViaje;
 use App\Application\Identity\ActorContext;
 use App\Application\Trips\Port\OperationalTripReadModel;
 use App\Domain\Trips\Trip;
@@ -32,8 +33,10 @@ final class ListOperationalTrips
         OperationalTripFilters::PENDIENTE_CIERRE => 'Recorrido cerrado, falta cerrar el viaje',
     ];
 
-    public function __construct(private readonly OperationalTripReadModel $readModel)
-    {
+    public function __construct(
+        private readonly OperationalTripReadModel $readModel,
+        private readonly ?EstadoFacturacionDeViaje $estadoFacturacion = null,
+    ) {
     }
 
     /** @return array<string,mixed> */
@@ -70,7 +73,44 @@ final class ListOperationalTrips
             $result = $this->readModel->list($companyId, $branchIds, $filters, $page, $perPage);
         }
 
+        $result['items'] = $this->conFacturacion($companyId, $result['items']);
+
         return $this->payload($filters, $branches, $equipment, $drivers, $result['items'], $result['total'], $page, $perPage, $canOperate);
+    }
+
+    /**
+     * Indicador de facturación para los viajes visibles. En esta versión es
+     * solo un indicador: no se filtra por estado de facturación. Se resuelve
+     * con los conteos del vínculo y la cantidad de tramos activos que ya trae
+     * el listado, sin abrir cada viaje.
+     *
+     * @param list<array<string,mixed>> $items
+     * @return list<array<string,mixed>>
+     */
+    private function conFacturacion(int $companyId, array $items): array
+    {
+        if ($this->estadoFacturacion === null || $items === []) {
+            return $items;
+        }
+
+        $viajeIds = array_map(static fn (array $item): int => (int) $item['id'], $items);
+        $resumen = $this->estadoFacturacion->resumenPorViajes($companyId, $viajeIds);
+
+        foreach ($items as &$item) {
+            $id = (int) $item['id'];
+            $conteos = $resumen[$id] ?? ['autorizados' => 0, 'pendientes' => 0];
+            $estado = EstadoFacturacionDeViajeResumen::porConteos(
+                (string) ($item['estado'] ?? '') === Trip::CANCELADO,
+                (int) ($item['tramos'] ?? 0),
+                (int) $conteos['autorizados'],
+                (int) $conteos['pendientes'],
+            );
+            $item['facturacion_estado'] = $estado;
+            $item['facturacion_label'] = EstadoFacturacionDeViajeResumen::label($estado);
+        }
+        unset($item);
+
+        return $items;
     }
 
     /**

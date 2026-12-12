@@ -12,6 +12,7 @@ import TripExpenseCategoryCreateModal from './components/TripExpenseCategoryCrea
 import TripSettlementPaymentModal from './components/TripSettlementPaymentModal.vue'
 import TripLegLiquidationBasisFields from './components/TripLegLiquidationBasisFields.vue'
 import { fieldClass, primaryButton, secondaryButton, dangerButton, nowLocal } from './helpers.js'
+import { billingStateLabel, billingStateTone, puedeSeleccionarAhora, puedeSeleccionarTramo, facturaDeViajeUrl, comprobanteUrl } from './facturacionViaje.js'
 import { useAlerts } from '../../composables/useAlerts.js'
 import {
   effectiveLiquidationRate,
@@ -64,6 +65,21 @@ const openSettlementPayment = () => { settlementDialog.value = 'pay' }
 const openSettlementVoid = () => { settlementDialog.value = 'void' }
 const totals = computed(() => props.data.totals ?? {})
 const legs = computed(() => props.data.legs ?? [])
+// Facturación desde el viaje (H3c): el backend dice qué tramo es facturable,
+// con qué comprobante y el estado agregado. La selección se limita a un
+// cliente por factura, igual que la regla del servidor.
+const facturacion = computed(() => props.data.facturacion ?? null)
+const canInvoice = computed(() => Boolean(facturacion.value?.puede_emitir && props.data.links?.billingCreate))
+const seleccion = reactive({})
+const tramosSeleccionados = computed(() => legs.value.filter((leg) => Boolean(seleccion[leg.id])))
+const facturarSeleccionadosUrl = computed(() => facturaDeViajeUrl(
+  props.data.links?.billingCreate,
+  trip.value.id,
+  tramosSeleccionados.value.map((leg) => leg.id),
+))
+const puedeSeleccionarLeg = (leg) => puedeSeleccionarAhora(leg, tramosSeleccionados.value)
+const facturarUnoUrl = (leg) => facturaDeViajeUrl(props.data.links?.billingCreate, trip.value.id, [leg.id])
+const facturaLink = (leg) => comprobanteUrl(props.data.links?.billingBase, leg.facturacion?.comprobante_id)
 const consumption = computed(() => props.data.consumption ?? {})
 const options = computed(() => props.data.options ?? { expenseCategories: [], paymentMethods: [], currencies: [] })
 // El listado de viajes envía su propia URL en «volver» para que este regreso
@@ -1228,26 +1244,57 @@ const facts = computed(() => {
 
     <PanelCard id="viaje-tramos" title="Tramos" :count="legs.length" class="mb-5 scroll-mt-[calc(var(--trip-scroll-offset))]" allow-overflow>
       <template #header-actions>
-        <span class="rounded-pill bg-surface-muted px-2.5 py-1 text-xs font-bold text-ink-muted">Recorrido</span>
+        <div class="flex flex-wrap items-center justify-end gap-2">
+          <span v-if="facturacion" class="rounded-pill px-2.5 py-1 text-xs font-bold" :class="billingStateTone(facturacion.estado)" data-testid="viaje-facturacion-estado">{{ facturacion.estado_label || billingStateLabel(facturacion.estado) }}</span>
+          <a v-else class="rounded-pill bg-surface-muted px-2.5 py-1 text-xs font-bold text-ink-muted">Recorrido</a>
+          <a
+            v-if="canInvoice && tramosSeleccionados.length"
+            :href="facturarSeleccionadosUrl"
+            :class="primaryButton"
+            data-testid="facturar-seleccionados"
+          >
+            Facturar seleccionados ({{ tramosSeleccionados.length }})
+          </a>
+        </div>
       </template>
+      <p v-if="canInvoice" class="mb-4 rounded-lg border border-info/30 bg-info-subtle px-3 py-2 text-xs text-info-strong">
+        Elegí tramos cerrados del mismo cliente para emitir una factura con un renglón por tramo. Un tramo ya facturado no se vuelve a facturar.
+      </p>
+      <p v-else-if="facturacion && !facturacion.puede_emitir" class="mb-4 rounded-lg border border-border bg-surface-muted px-3 py-2 text-xs text-ink-muted">
+        Podés ver la facturación del viaje, pero no tenés permiso para emitir comprobantes de venta.
+      </p>
       <p v-if="legs.length === 0" class="mb-4 text-sm text-ink-muted">Cargá el primer tramo con origen, destino, el flete de facturación y el acuerdo con el chofer.</p>
       <div v-else class="mb-4 overflow-x-auto">
         <table class="ui-table w-full min-w-[52rem] text-left text-sm">
           <thead class="text-xs font-semibold text-ink-subtle">
             <tr>
               <th class="px-3 py-2">#</th>
+              <th v-if="canInvoice" class="px-3 py-2 text-center">Facturar</th>
               <th class="px-3 py-2">Recorrido</th>
               <th class="px-3 py-2">Fechas</th>
               <th class="px-3 py-2 text-right">Toneladas</th>
               <th class="px-3 py-2 text-right">Km</th>
               <th class="px-3 py-2 text-right">Flete liquidación (ARS)</th>
               <th class="px-3 py-2 text-right">Comisión</th>
+              <th class="px-3 py-2">Facturación</th>
               <th v-if="canEdit" class="px-3 py-2">Acciones</th>
             </tr>
           </thead>
           <tbody class="divide-y divide-border-subtle">
             <tr v-for="leg in legs" :key="leg.id">
               <td class="px-3 py-2 text-ink-muted">{{ leg.orden }}</td>
+              <td v-if="canInvoice" class="px-3 py-2 text-center">
+                <input
+                  v-if="puedeSeleccionarTramo(leg)"
+                  v-model="seleccion[leg.id]"
+                  type="checkbox"
+                  class="size-4 rounded border-border text-primary"
+                  :disabled="!puedeSeleccionarLeg(leg)"
+                  :aria-label="`Facturar tramo ${leg.orden}`"
+                  :data-testid="`facturar-tramo-${leg.id}`"
+                />
+                <span v-else class="text-xs text-ink-muted">—</span>
+              </td>
               <td class="px-3 py-2">
                 <p class="font-semibold text-ink">{{ leg.origen }} → {{ leg.destino }}</p>
                 <p v-if="leg.cliente" class="mt-0.5 text-xs text-ink-muted"><span v-if="leg.cliente_codigo">{{ leg.cliente_codigo }} · </span>{{ leg.cliente }}</p>
@@ -1257,6 +1304,23 @@ const facts = computed(() => {
               <td class="px-3 py-2 text-right text-ink-muted">{{ leg.km === null ? '—' : number(leg.km) }}</td>
               <td class="px-3 py-2 text-right text-ink" :title="legAmountTitle(leg, 'liquidation')">{{ moneyOrNoData(leg.flete_liquidacion_ars) }}<span class="block text-xs font-normal text-ink-muted" data-testid="leg-basis-mode">{{ leg.modo_liquidacion_label || 'Monto acordado' }}</span></td>
               <td class="px-3 py-2 text-right text-ink-muted">{{ moneyOrNoData(leg.commission_ars) }}</td>
+              <td class="px-3 py-2 text-xs">
+                <template v-if="leg.facturacion?.comprobante_id">
+                  <span class="block font-semibold" :class="leg.facturacion.estado === 'AUTORIZADO' ? 'text-success-strong' : 'text-info-strong'">
+                    {{ leg.facturacion.estado === 'AUTORIZADO' ? 'Facturado' : 'En proceso' }}
+                  </span>
+                  <a :href="facturaLink(leg)" class="font-semibold text-primary hover:text-primary-hover" :data-testid="`leg-factura-${leg.id}`">
+                    {{ leg.facturacion.numero_visible ? `Factura ${leg.facturacion.numero_visible}` : 'Emisión pendiente' }}
+                  </a>
+                  <span v-if="leg.facturacion.cae" class="mt-0.5 block text-ink-muted">CAE {{ leg.facturacion.cae }}</span>
+                  <span v-else class="mt-0.5 block text-ink-muted">Pendiente de ARCA</span>
+                </template>
+                <template v-else-if="leg.puede_facturar">
+                  <span class="inline-flex rounded-full bg-success-subtle px-2 py-0.5 font-semibold text-success-strong">Listo para facturar</span>
+                  <a v-if="canInvoice" :href="facturarUnoUrl(leg)" class="mt-1 block font-semibold text-primary hover:text-primary-hover" :data-testid="`facturar-solo-${leg.id}`">Facturar</a>
+                </template>
+                <span v-else class="text-ink-muted">{{ leg.motivo_bloqueo || 'No facturable' }}</span>
+              </td>
               <td v-if="canEdit" class="whitespace-nowrap px-3 py-2"><div class="flex gap-2"><button type="button" :class="secondaryButton" @click="openLegEdit(leg)">Editar</button><button v-if="canCancelLegs" type="button" aria-haspopup="dialog" :class="dangerButton" :data-testid="`leg-cancel-${leg.id}`" @click="openLegCancel(leg)">Anular</button></div></td>
             </tr>
           </tbody>
