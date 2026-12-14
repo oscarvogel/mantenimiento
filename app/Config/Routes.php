@@ -327,6 +327,9 @@ $routes->get('telemetria', 'Telemetria::flota', ['filter' => 'permission:equipos
     // lo resuelve el servidor a partir del equipo; el cliente solo manda
     // equipmentId. CSRF se aplica globalmente en Config\Filters.
     $routes->post('lecturas/control/reclamar', 'ReadingControl::claim', ['filter' => ['auth', 'permission:lecturas.cargar']]);
+    // Aceptación manual de kilometraje desde telemetría. POST, permiso de carga
+    // de lecturas y confirmación explícita; el servidor resuelve el dato.
+    $routes->post('lecturas/control/telemetria', 'ReadingControl::acceptTelemetry', ['filter' => ['auth', 'permission:lecturas.cargar']]);
     $routes->get('lecturas/(:num)/evidencia', 'PublicEquipmentReadings::evidence/$1', ['filter' => ['auth', 'permission:equipos.ver']]);
     $routes->post('lecturas/(:num)/evidencia/revisar', 'PublicEquipmentReadings::reviewEvidence/$1', ['filter' => ['auth', 'permission:lecturas.cargar']]);
     $routes->get('equipos/(:num)/operar', 'EquipmentOperations::show/$1', ['filter' => 'permission:equipos.ver']);

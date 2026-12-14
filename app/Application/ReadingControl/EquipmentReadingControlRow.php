@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Application\ReadingControl;
 
+use App\Domain\Measurement\TelemetryReadingAssessment;
+
 /**
  * Fila de la pantalla de control de lecturas.
  *
@@ -41,7 +43,19 @@ final readonly class EquipmentReadingControlRow
         public ?string $evidenceReviewedByName = null,
         public ?string $evidenceReviewReason = null,
         public ?string $evidenceReviewObservation = null,
+        public ?int $telemetryKm = null,
+        public ?string $telemetryObservedAt = null,
+        public ?string $telemetryProvider = null,
+        public ?string $telemetryUnit = null,
+        public ?int $telemetryDifference = null,
+        public string $telemetryStatus = TelemetryReadingAssessment::NO_TELEMETRY,
+        public ?string $telemetryMessage = null,
     ) {
+    }
+
+    public function telemetryCanAccept(): bool
+    {
+        return $this->telemetryStatus === TelemetryReadingAssessment::ACCEPTABLE;
     }
 
     public function hasDriver(): bool

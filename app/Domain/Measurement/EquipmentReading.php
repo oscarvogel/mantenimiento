@@ -17,6 +17,7 @@ final class EquipmentReading
     public const QR_ANONYMOUS = 'QR_ANONIMO';
     public const TRIP = 'VIAJE';
     public const TIRE = 'NEUMATICO';
+    public const TELEMETRY = 'TELEMETRIA';
 
     private function __construct(
         private readonly ?int $id,
@@ -40,7 +41,7 @@ final class EquipmentReading
             || ($userId === null && $origin !== self::QR_ANONYMOUS)) {
             throw new DomainException('El alcance y autor de la lectura deben ser válidos.');
         }
-        if (! in_array($origin, [self::MANUAL, self::WORK_ORDER, self::IMPORT, self::QUICK_ENTRY, self::INITIAL_ENTRY, self::QR_ANONYMOUS, self::TRIP, self::TIRE], true)) {
+        if (! in_array($origin, [self::MANUAL, self::WORK_ORDER, self::IMPORT, self::QUICK_ENTRY, self::INITIAL_ENTRY, self::QR_ANONYMOUS, self::TRIP, self::TIRE, self::TELEMETRY], true)) {
             throw new DomainException('El origen de la lectura no es válido.');
         }
         if ($originReference !== null && mb_strlen($originReference) > 100) {

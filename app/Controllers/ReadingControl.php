@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Controllers;
 
 use App\Application\Identity\ActorContext;
+use App\Application\ReadingControl\AcceptTelemetryReading;
 use App\Application\ReadingControl\ClaimReadingReminder;
 use App\Application\ReadingControl\ListReadingControl;
 use App\Application\ReadingControl\ReadingControlQuery;
@@ -95,8 +96,45 @@ final class ReadingControl extends BaseController
                     $actor->hasAllCompanyBranches() ? null : $actor->branchIds(),
                     new \DateTimeImmutable('now'),
                 ),
+                $this->telemetryAvailability($actor),
             ),
         );
+    }
+
+    /**
+     * Acepta manualmente el kilometraje de la última instantánea de
+     * telemetría de un equipo como lectura nueva.
+     *
+     * POST exclusivamente. El navegador solo envía `equipmentId`: el servidor
+     * resuelve la telemetría y valida la regla de dominio, el permiso, la
+     * empresa y la sucursal.
+     */
+    public function acceptTelemetry(): ResponseInterface
+    {
+        try {
+            $actor = $this->actor();
+            $equipmentId = (int) $this->request->getPost('equipmentId');
+
+            $result = $this->acceptTelemetryReading()->execute($actor, $equipmentId);
+
+            return $this->response->setStatusCode(201)->setJSON([
+                'ok' => true,
+                'message' => 'Lectura aceptada desde telemetría: '
+                    . number_format((float) $result->currentKilometers, 0, ',', '.') . ' km.',
+                'readingId' => $result->readingId,
+                'equipmentId' => $result->equipmentId,
+                'kilometers' => $result->currentKilometers,
+                'csrf' => ['name' => csrf_token(), 'hash' => csrf_hash()],
+            ]);
+        } catch (DomainException $exception) {
+            return $this->jsonError($exception->getMessage(), 422);
+        } catch (Throwable $exception) {
+            log_message('error', 'Falló la aceptación manual de telemetría: {message}', [
+                'message' => $exception->getMessage(),
+            ]);
+
+            return $this->jsonError('No se pudo aceptar la lectura de telemetría.', 500);
+        }
     }
 
     /**
@@ -187,6 +225,21 @@ final class ReadingControl extends BaseController
         }
     }
 
+    /**
+     * La aceptación manual de telemetría crea una lectura, pero solo con
+     * permiso explícito de carga y acción del operador.
+     *
+     * @return array{enabled: bool, reason: string|null}
+     */
+    private function telemetryAvailability(ActorContext $actor): array
+    {
+        if (! $actor->hasPermission(AcceptTelemetryReading::PERMISSION)) {
+            return ['enabled' => false, 'reason' => 'No tenés permiso para aceptar lecturas desde telemetría.'];
+        }
+
+        return ['enabled' => true, 'reason' => null];
+    }
+
     private function jsonError(string $message, int $status): ResponseInterface
     {
         return $this->response->setStatusCode($status)->setJSON([
@@ -213,5 +266,10 @@ final class ReadingControl extends BaseController
     private function claimReadingReminder(): ClaimReadingReminder
     {
         return service('claimReadingReminder');
+    }
+
+    private function acceptTelemetryReading(): AcceptTelemetryReading
+    {
+        return service('acceptTelemetryReading');
     }
 }
