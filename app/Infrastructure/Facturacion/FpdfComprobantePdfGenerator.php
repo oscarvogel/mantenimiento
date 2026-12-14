@@ -65,7 +65,7 @@ final class FpdfComprobantePdfGenerator implements ComprobantePdfRenderer
             throw new RuntimeException('El comprobante no tiene URL de QR fiscal.');
         }
 
-        $png = (new PngWriter())->write(QrCode::create($qrUrl)->setSize(300)->setMargin(8))->getString();
+        $png = (new PngWriter())->write(new QrCode(data: $qrUrl, size: 300, margin: 8))->getString();
         $temporal = tempnam(sys_get_temp_dir(), 'facturacion-qr-');
         if ($temporal === false) {
             throw new RuntimeException('No se pudo preparar el archivo temporal del QR fiscal.');
@@ -180,7 +180,6 @@ final class FpdfComprobantePdfGenerator implements ComprobantePdfRenderer
 
         $this->bloqueCliente($pdf, $cliente, $header);
         $this->renglones($pdf, $renglones, $header);
-        $this->totales($pdf, $header, $renglones);
 
         if (($header['observaciones'] ?? null) !== null && $header['observaciones'] !== '') {
             $this->asegurarEspacio($pdf, 16);
@@ -190,6 +189,11 @@ final class FpdfComprobantePdfGenerator implements ComprobantePdfRenderer
             $pdf->MultiCell(0, 4, $pdf->encode('Observaciones: ' . (string) $header['observaciones']), 0, 'L');
             $pdf->SetTextColor(30, 30, 30);
         }
+
+        // Los totales van una sola vez, anclados al pie de la última página.
+        // Si los renglones llegaron hasta ese espacio, se abre una página
+        // nueva y los totales quedan al fondo de esa página.
+        $this->totales($pdf, $header, $renglones);
 
         return $pdf;
     }
@@ -367,8 +371,6 @@ final class FpdfComprobantePdfGenerator implements ComprobantePdfRenderer
         foreach ($renglones as $renglon) {
             $this->filaRenglon($pdf, $columnas, $renglon, $discriminaIva);
         }
-
-        $pdf->Ln(4);
     }
 
     /**
@@ -470,39 +472,79 @@ final class FpdfComprobantePdfGenerator implements ComprobantePdfRenderer
      */
     private function totales(FPDF $pdf, array $header, array $renglones): void
     {
-        $tipo = (int) ($header['tipo_comprobante'] ?? 0);
-        $discriminaIva = $this->discriminaIva($tipo);
         $moneda = (string) ($header['moneda'] ?? 'PES');
+        $lineas = $this->lineasTotales($header, $renglones);
 
-        $this->asegurarEspacio($pdf, $discriminaIva ? 70 : 60);
-
-        if ($discriminaIva) {
-            $this->lineaTotal($pdf, 'Neto gravado', $this->importe($header['imp_neto'] ?? 0));
-            foreach ($this->ivaPorAlicuota($renglones) as $alicuota) {
-                $this->lineaTotal($pdf, 'IVA ' . $alicuota['porcentaje'] . ' %', $this->importe($alicuota['iva']));
-            }
-        } else {
-            $this->lineaTotal($pdf, 'Subtotal', $this->importe($header['imp_neto'] ?? 0));
+        $alto = 4.5 + ($moneda !== 'PES' ? 4.5 : 0);
+        foreach ($lineas as $linea) {
+            $alto += $linea['destacado'] ? 8.0 : 6.0;
         }
 
-        $this->lineaTotal($pdf, 'No gravado', $this->importe($header['imp_tot_conc'] ?? 0));
-        $this->lineaTotal($pdf, 'Exento', $this->importe($header['imp_op_ex'] ?? 0));
+        $fondo = $pdf->GetPageHeight() - 10.0;
+        $tope = $fondo - $alto;
 
-        if ((float) ($header['imp_trib'] ?? 0) > 0) {
-            $this->lineaTotal($pdf, 'Otros tributos', $this->importe($header['imp_trib']));
+        if ($pdf->GetY() + 2.0 > $tope) {
+            $pdf->AddPage();
         }
 
-        $this->lineaTotal($pdf, 'Total', $this->importe($header['imp_total'] ?? 0), true);
+        $pdf->SetAutoPageBreak(false);
+        $pdf->SetY($tope);
+
+        foreach ($lineas as $linea) {
+            $this->lineaTotal($pdf, $linea['etiqueta'], $linea['valor'], $linea['destacado']);
+        }
 
         $pdf->SetFont('Arial', '', 7);
         $pdf->SetTextColor(90, 100, 112);
-        $pdf->SetX(110);
-        $pdf->Cell(55, 4.5, $pdf->encode('Moneda: ' . (self::MONEDAS[$moneda] ?? $moneda)), 0, 2, 'L');
+        $y = $pdf->GetY();
+        $pdf->SetXY(110, $y);
+        $pdf->Cell(55, 4.5, $pdf->encode('Moneda: ' . (self::MONEDAS[$moneda] ?? $moneda)), 0, 0, 'L');
+        $y += 4.5;
         if ($moneda !== 'PES') {
-            $pdf->SetX(110);
-            $pdf->Cell(90, 4.5, $pdf->encode('Cotización: ' . $this->cotizacion($header['cotizacion'] ?? 1)), 0, 2, 'L');
+            $pdf->SetXY(110, $y);
+            $pdf->Cell(90, 4.5, $pdf->encode('Cotización: ' . $this->cotizacion($header['cotizacion'] ?? 1)), 0, 0, 'L');
+            $y += 4.5;
         }
+        $pdf->SetY($y);
+        $pdf->SetAutoPageBreak(true, 44);
         $pdf->SetTextColor(30, 40, 52);
+        $pdf->SetFont('Arial', '', 8);
+    }
+
+    /**
+     * @param array<string,mixed> $header
+     * @param list<array<string,mixed>> $renglones
+     * @return list<array{etiqueta:string, valor:string, destacado:bool}>
+     */
+    private function lineasTotales(array $header, array $renglones): array
+    {
+        $tipo = (int) ($header['tipo_comprobante'] ?? 0);
+        $discriminaIva = $this->discriminaIva($tipo);
+        $lineas = [];
+
+        if ($discriminaIva) {
+            $lineas[] = ['etiqueta' => 'Neto gravado', 'valor' => $this->importe($header['imp_neto'] ?? 0), 'destacado' => false];
+            foreach ($this->ivaPorAlicuota($renglones) as $alicuota) {
+                $lineas[] = [
+                    'etiqueta' => 'IVA ' . $alicuota['porcentaje'] . ' %',
+                    'valor' => $this->importe($alicuota['iva']),
+                    'destacado' => false,
+                ];
+            }
+        } else {
+            $lineas[] = ['etiqueta' => 'Subtotal', 'valor' => $this->importe($header['imp_neto'] ?? 0), 'destacado' => false];
+        }
+
+        $lineas[] = ['etiqueta' => 'No gravado', 'valor' => $this->importe($header['imp_tot_conc'] ?? 0), 'destacado' => false];
+        $lineas[] = ['etiqueta' => 'Exento', 'valor' => $this->importe($header['imp_op_ex'] ?? 0), 'destacado' => false];
+
+        if ((float) ($header['imp_trib'] ?? 0) > 0) {
+            $lineas[] = ['etiqueta' => 'Otros tributos', 'valor' => $this->importe($header['imp_trib']), 'destacado' => false];
+        }
+
+        $lineas[] = ['etiqueta' => 'Total', 'valor' => $this->importe($header['imp_total'] ?? 0), 'destacado' => true];
+
+        return $lineas;
     }
 
     private function lineaTotal(FPDF $pdf, string $etiqueta, string $valor, bool $destacado = false): void
@@ -545,8 +587,11 @@ final class FpdfComprobantePdfGenerator implements ComprobantePdfRenderer
         $altoPagina = $pdf->GetPageHeight();
         $y = $altoPagina - 38;
 
+        // El pie se reparte en dos columnas: QR/CAE a la izquierda y los
+        // totales anclados a la derecha. La franja dorada queda sobre la
+        // columna izquierda para no cruzar el bloque de totales.
         $pdf->SetFillColor(214, 178, 66);
-        $pdf->Rect(10, $y, 190, 0.7, 'F');
+        $pdf->Rect(10, $y, 95, 0.7, 'F');
 
         $pdf->Image($qrPath, 10, $y + 3, 26, 26, 'PNG');
 
@@ -563,17 +608,14 @@ final class FpdfComprobantePdfGenerator implements ComprobantePdfRenderer
         $pdf->SetFont('Arial', '', 8);
         $pdf->Cell(35, 4.5, $pdf->encode($this->fecha($header['cae_vencimiento'] ?? null)), 0, 0, 'L');
 
-        if ($numerarPaginas) {
-            $pdf->SetFont('Arial', '', 7);
-            $pdf->SetTextColor(110, 120, 132);
-            $pdf->SetXY(120, $y + 7);
-            $pdf->Cell(80, 4.5, $pdf->encode('Página ' . $pdf->PageNo() . ' de {nb}'), 0, 0, 'R');
-        }
-
         $pdf->SetFont('Arial', '', 6.5);
         $pdf->SetTextColor(110, 120, 132);
         $pdf->SetXY(10, $altoPagina - 7);
-        $pdf->Cell(0, 4, $pdf->encode('Comprobante generado por Vogel Consultoría - vogelconsultoria.com.ar'), 0, 0, 'L');
+        $pdf->Cell(130, 4, $pdf->encode('Comprobante generado por Vogel Consultoría - vogelconsultoria.com.ar'), 0, 0, 'L');
+        if ($numerarPaginas) {
+            $pdf->SetXY(140, $altoPagina - 7);
+            $pdf->Cell(60, 4, $pdf->encode('Página ' . $pdf->PageNo() . ' de {nb}'), 0, 0, 'R');
+        }
     }
 
     private function parEtiquetaValor(FPDF $pdf, float $x, float $y, float $anchoEtiqueta, string $etiqueta, string $valor): void

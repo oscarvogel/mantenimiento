@@ -243,6 +243,104 @@ final class FpdfComprobantePdfGeneratorTest extends TestCase
         self::assertStringNotContainsString('null', $texto);
     }
 
+    public function testLosTotalesQuedanAncladosAlPieEnLaUltimaPagina(): void
+    {
+        $casos = [
+            'Factura C con un renglón' => [
+                'tipo_comprobante' => 11,
+                'tipo_label' => 'Factura C',
+                'renglones' => 1,
+                'paginas_minimas' => 1,
+            ],
+            'Factura C multipágina' => [
+                'tipo_comprobante' => 11,
+                'tipo_label' => 'Factura C',
+                'renglones' => 80,
+                'paginas_minimas' => 2,
+            ],
+            'Factura A con IVA' => [
+                'tipo_comprobante' => 1,
+                'tipo_label' => 'Factura A',
+                'renglones' => 1,
+                'paginas_minimas' => 1,
+            ],
+        ];
+
+        foreach ($casos as $nombre => $caso) {
+            $renglones = [];
+            for ($i = 1; $i <= $caso['renglones']; $i++) {
+                $renglones[] = [
+                    'secuencia' => $i,
+                    'descripcion' => 'Servicio profesional ' . $i,
+                    'cantidad' => '1.0000',
+                    'precio_unitario' => '1000.0000',
+                    'alicuota_porcentaje' => $caso['tipo_comprobante'] === 1 ? '21.000' : '0.000',
+                    'importe' => '1000.00',
+                ];
+            }
+
+            $datos = $this->datos([
+                'tipo_comprobante' => $caso['tipo_comprobante'],
+                'tipo_label' => $caso['tipo_label'],
+                'imp_neto' => $caso['tipo_comprobante'] === 1 ? (string) (1000 * $caso['renglones']) : '200.00',
+                'imp_iva' => $caso['tipo_comprobante'] === 1 ? (string) (210 * $caso['renglones']) : '0.00',
+                'imp_total' => $caso['tipo_comprobante'] === 1 ? (string) (1210 * $caso['renglones']) : '200.00',
+                'renglones' => $renglones,
+            ]);
+            $pdf = (new FpdfComprobantePdfGenerator())->render($datos);
+            $stream = $this->contenido($pdf);
+
+            preg_match_all('~\/Type\s*\/Page\b~', $pdf, $paginas);
+            self::assertGreaterThanOrEqual(
+                $caso['paginas_minimas'],
+                count($paginas[0]),
+                $nombre . ': cantidad de páginas inesperada.',
+            );
+
+            $totalY = $this->coordenadaYTexto($stream, 'Total');
+            self::assertLessThan(
+                300.0,
+                $totalY,
+                $nombre . ': el texto "Total" debe quedar en el tercio inferior de la página (coordenada Y PDF < 300 pt).',
+            );
+
+            // Los totales se dibujan una sola vez: nunca en páginas anteriores.
+            self::assertSame(
+                1,
+                preg_match_all('/BT\s+[\d.]+\s+[\d.]+\s+Td\s+\(Total\)\s+Tj/', $stream),
+                $nombre . ': los totales solo se dibujan en la última página.',
+            );
+
+            if ($caso['tipo_comprobante'] === 1) {
+                $ivaY = $this->coordenadaYTexto($stream, 'IVA 21 %');
+                self::assertLessThan(300.0, $ivaY, $nombre . ': el IVA también integra el bloque anclado.');
+            }
+        }
+    }
+
+    public function testLaGeneracionNoImprimeAvisosFueraDelContenidoPdf(): void
+    {
+        $nivel = error_reporting(E_ALL);
+        $displayErrors = ini_set('display_errors', '1');
+        $salida = '';
+        $pdf = '';
+
+        ob_start();
+        try {
+            $pdf = (new FpdfComprobantePdfGenerator())->render($this->datos());
+            $salida = ob_get_contents();
+        } finally {
+            ob_end_clean();
+            error_reporting($nivel);
+            if ($displayErrors !== false) {
+                ini_set('display_errors', $displayErrors);
+            }
+        }
+
+        self::assertSame('', $salida, 'No debe imprimirse ningún aviso antes del PDF.');
+        self::assertStringStartsWith('%PDF', $pdf);
+    }
+
     public function testSinQrNoGeneraUnPdfIncompleto(): void
     {
         $datos = $this->datos();
@@ -271,6 +369,18 @@ final class FpdfComprobantePdfGeneratorTest extends TestCase
         preg_match_all('~stream\r?\n(.*?)\r?\nendstream~s', $pdf, $streams);
 
         return implode("\n", $streams[1]);
+    }
+
+    private function coordenadaYTexto(string $stream, string $texto): float
+    {
+        $patron = '/BT\s+([\d.]+)\s+([\d.]+)\s+Td\s+\(' . preg_quote($texto, '/') . '\)\s+Tj/';
+        self::assertSame(
+            1,
+            preg_match($patron, $stream, $coincidencia),
+            'No se encontró una única coordenada para "' . $texto . '".',
+        );
+
+        return (float) $coincidencia[2];
     }
 
     /** @return list<array{0:float,1:float,2:float,3:float}> [x1, y1, x2, y2] */
