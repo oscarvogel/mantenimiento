@@ -6,6 +6,8 @@ namespace App\Application\ReadingControl;
 
 use App\Application\Identity\ActorContext;
 use App\Application\ReadingControl\Port\Clock;
+use App\Application\ReadingControl\Port\TelemetryReadingLookup;
+use App\Domain\Measurement\TelemetryReadingPolicy;
 use CodeIgniter\Database\BaseBuilder;
 use CodeIgniter\Database\BaseConnection;
 use DateTimeImmutable;
@@ -93,6 +95,7 @@ final class ListReadingControl
     public function __construct(
         private readonly BaseConnection $database,
         private readonly Clock $clock,
+        private readonly ?TelemetryReadingLookup $telemetry = null,
     ) {
     }
 
@@ -121,8 +124,18 @@ final class ListReadingControl
             ->get()
             ->getResultArray();
 
+        $telemetryByEquipment = [];
+        if ($this->telemetry !== null && $rows !== []) {
+            $equipmentIds = array_map(static fn (array $row): int => (int) $row['id'], $rows);
+            $telemetryByEquipment = $this->telemetry->snapshotsFor($companyId, $equipmentIds);
+        }
+
         $items = array_map(
-            fn (array $row): EquipmentReadingControlRow => $this->toRow($row, $filter),
+            fn (array $row): EquipmentReadingControlRow => $this->toRow(
+                $row,
+                $filter,
+                $telemetryByEquipment[(int) $row['id']] ?? null,
+            ),
             $rows,
         );
 
@@ -156,6 +169,7 @@ final class ListReadingControl
             'e.id',
             'e.codigo',
             'e.patente',
+            'e.km_actual',
             'te.nombre tipo_nombre',
             'te.controla_km',
             's.id sucursal_id',
@@ -301,12 +315,29 @@ final class ListReadingControl
     /**
      * @param array<string, mixed> $row
      */
-    private function toRow(array $row, ReadingControlFilter $filter): EquipmentReadingControlRow
-    {
+    private function toRow(
+        array $row,
+        ReadingControlFilter $filter,
+        ?\App\Application\ReadingControl\TelemetryReadingSnapshot $telemetry = null,
+    ): EquipmentReadingControlRow {
         $lastReadingAt = isset($row['ultima_lectura']) && $row['ultima_lectura'] !== null
             ? (string) $row['ultima_lectura']
             : null;
         $lastKm = $row['ultima_kilometraje'] === null ? null : (int) $row['ultima_kilometraje'];
+        $currentKm = isset($row['km_actual']) && $row['km_actual'] !== null
+            ? (int) $row['km_actual']
+            : $lastKm;
+        $lastReadingDate = $this->toDate($lastReadingAt);
+        $telemetryAssessment = (new TelemetryReadingPolicy())->evaluate(
+            $currentKm,
+            $lastReadingDate,
+            $telemetry?->kilometers,
+            $telemetry?->observedAt,
+            $telemetry?->absent ?? false,
+        );
+        $telemetryDifference = $telemetry?->kilometers !== null && $currentKm !== null
+            ? $telemetry->kilometers - $currentKm
+            : null;
 
         $driverName = trim(
             (string) ($row['emp_nombre'] ?? '') . ' ' . (string) ($row['emp_apellido'] ?? ''),
@@ -344,6 +375,13 @@ final class ListReadingControl
             evidenceReviewedByName: ($row['evidencia_revisada_por'] ?? null) === null ? null : (string) $row['evidencia_revisada_por'],
             evidenceReviewReason: ($row['evidencia_revision_motivo'] ?? null) === null ? null : (string) $row['evidencia_revision_motivo'],
             evidenceReviewObservation: ($row['evidencia_revision_observacion'] ?? null) === null ? null : (string) $row['evidencia_revision_observacion'],
+            telemetryKm: $telemetry?->kilometers,
+            telemetryObservedAt: $telemetry?->observedAt?->format('Y-m-d H:i:s'),
+            telemetryProvider: $telemetry?->provider,
+            telemetryUnit: $telemetry?->externalUnitId,
+            telemetryDifference: $telemetryDifference,
+            telemetryStatus: $telemetryAssessment->status,
+            telemetryMessage: $telemetryAssessment->message,
         );
     }
 

@@ -92,9 +92,10 @@ final class ReadingControlControllerContractTest extends TestCase
         $publicMethods = array_values(array_diff($matches[1], $inherited));
         sort($publicMethods);
 
-        // index() es la consulta. claim() es la unica accion mutante, y solo
-        // envia WhatsApp bajo confirmacion explicita del operador.
-        self::assertSame(['claim', 'index'], $publicMethods);
+        // index() es la consulta. claim() envia WhatsApp y acceptTelemetry()
+        // acepta una lectura de telemetria; ambas solo bajo confirmacion
+        // explicita del operador.
+        self::assertSame(['acceptTelemetry', 'claim', 'index'], $publicMethods);
     }
 
     public function testClaimUsesServerSideRecipientAndNeverAClientPhone(): void

@@ -94,6 +94,21 @@ final class ReadingControlReadOnlyContractTest extends TestCase
         );
     }
 
+    public function testTelemetryAcceptanceRouteIsPostOnlyAndRequiresLoadingPermission(): void
+    {
+        $routes = (string) file_get_contents(APPPATH . 'Config/Routes.php');
+
+        self::assertStringContainsString(
+            "\$routes->post('lecturas/control/telemetria', 'ReadingControl::acceptTelemetry'",
+            $routes,
+        );
+        self::assertStringNotContainsString("\$routes->get('lecturas/control/telemetria'", $routes);
+        self::assertMatchesRegularExpression(
+            "/post\('lecturas\/control\/telemetria'.*permission:lecturas\.cargar/",
+            $routes,
+        );
+    }
+
     /**
      * `lecturas.controlar` no existe en migraciones ni en InitialSeeder:
      * usarlo dejaria la pantalla inaccesible.
@@ -196,6 +211,16 @@ final class ReadingControlReadOnlyContractTest extends TestCase
         self::assertStringNotContainsString('sendText', $useCase);
         self::assertStringNotContainsString('insert(', $useCase);
         self::assertStringNotContainsString('->update(', $useCase);
+        self::assertStringNotContainsString('RegisterReading', $useCase);
+    }
+
+    public function testIndexNeverAcceptsTelemetryAutomatically(): void
+    {
+        $controller = PhpSource::codeOf(APPPATH . 'Controllers/ReadingControl.php');
+        $body = $this->methodBody($controller, 'index');
+
+        self::assertStringNotContainsString('acceptTelemetryReading', $body);
+        self::assertStringNotContainsString('acceptTelemetry', $body);
     }
 
     public function testNavigationStillUsesTheEquipmentViewPermission(): void

@@ -5,6 +5,8 @@ declare(strict_types=1);
 use App\Application\Identity\ActorContext;
 use App\Application\ReadingControl\ListReadingControl;
 use App\Application\ReadingControl\ReadingControlQuery;
+use App\Domain\Measurement\TelemetryReadingAssessment;
+use App\Infrastructure\ReadingControl\CodeIgniterTelemetryReadingLookup;
 use CodeIgniter\Database\BaseConnection;
 use Config\Database;
 use PHPUnit\Framework\TestCase;
@@ -68,6 +70,17 @@ final class CodeIgniterListReadingControlTest extends TestCase
             'CREATE TABLE lecturas_equipo (id INTEGER PRIMARY KEY, empresa_id INTEGER, sucursal_id INTEGER, equipo_id INTEGER,'
             . ' fecha_lectura TEXT, kilometraje INTEGER NULL, horometro REAL NULL, origen TEXT, usuario_id INTEGER, anulada INTEGER)',
         );
+        $this->database->query(
+            'CREATE TABLE integraciones_telemetria (id INTEGER PRIMARY KEY, empresa_id INTEGER, proveedor TEXT, nombre TEXT, activo INTEGER)',
+        );
+        $this->database->query(
+            'CREATE TABLE equipo_telemetria (id INTEGER PRIMARY KEY, empresa_id INTEGER, integracion_id INTEGER, equipo_id INTEGER,'
+            . ' unidad_externa TEXT, rol TEXT, activo INTEGER)',
+        );
+        $this->database->query(
+            'CREATE TABLE telematia_ultima_lectura (id INTEGER PRIMARY KEY, empresa_id INTEGER, integracion_id INTEGER, equipo_id INTEGER,'
+            . ' unidad_externa TEXT, proveedor TEXT, observada_en TEXT, kilometraje INTEGER NULL, ausente INTEGER)',
+        );
     }
 
     /**
@@ -93,7 +106,7 @@ final class CodeIgniterListReadingControlTest extends TestCase
             ['id' => 9, 'empresa_id' => 99, 'nombre' => 'Otra empresa', 'estado' => 1, 'deleted_at' => null],
         ]);
         $this->database->table('equipos')->insertBatch([
-            ['id' => 10, 'empresa_id' => 5, 'sucursal_id' => 7, 'tipo_equipo_id' => 1, 'codigo' => 'CAM-01', 'patente' => 'AA123BB', 'chasis' => 'CH-10', 'km_actual' => 999999, 'estado' => 'ACTIVO', 'deleted_at' => null],
+            ['id' => 10, 'empresa_id' => 5, 'sucursal_id' => 7, 'tipo_equipo_id' => 1, 'codigo' => 'CAM-01', 'patente' => 'AA123BB', 'chasis' => 'CH-10', 'km_actual' => 185000, 'estado' => 'ACTIVO', 'deleted_at' => null],
             ['id' => 11, 'empresa_id' => 5, 'sucursal_id' => 7, 'tipo_equipo_id' => 1, 'codigo' => 'CAM-02', 'patente' => null, 'chasis' => 'CH-11', 'km_actual' => null, 'estado' => 'ACTIVO', 'deleted_at' => null],
             ['id' => 12, 'empresa_id' => 5, 'sucursal_id' => 8, 'tipo_equipo_id' => 2, 'codigo' => 'CAM-03', 'patente' => 'ZZ999XX', 'chasis' => 'CH-12', 'km_actual' => null, 'estado' => 'ACTIVO', 'deleted_at' => null],
             ['id' => 13, 'empresa_id' => 5, 'sucursal_id' => 7, 'tipo_equipo_id' => 1, 'codigo' => 'CAM-04', 'patente' => 'UU111VV', 'chasis' => 'CH-13', 'km_actual' => null, 'estado' => 'ACTIVO', 'deleted_at' => null],
@@ -115,6 +128,19 @@ final class CodeIgniterListReadingControlTest extends TestCase
             ['id' => 103, 'empresa_id' => 5, 'sucursal_id' => 7, 'equipo_id' => 11, 'fecha_lectura' => '2026-09-01 10:00:00', 'kilometraje' => 120000, 'horometro' => null, 'origen' => 'MANUAL', 'usuario_id' => 55, 'anulada' => 0],
             ['id' => 104, 'empresa_id' => 5, 'sucursal_id' => 8, 'equipo_id' => 12, 'fecha_lectura' => '2026-09-23 08:00:00', 'kilometraje' => 90000, 'horometro' => null, 'origen' => 'MANUAL', 'usuario_id' => 56, 'anulada' => 0],
         ]);
+        $this->database->table('integraciones_telemetria')->insertBatch([
+            ['id' => 1, 'empresa_id' => 5, 'proveedor' => 'wialon', 'nombre' => 'Obersat', 'activo' => 1],
+        ]);
+        $this->database->table('equipo_telemetria')->insertBatch([
+            ['id' => 1, 'empresa_id' => 5, 'integracion_id' => 1, 'equipo_id' => 10, 'unidad_externa' => 'U-10', 'rol' => 'PRINCIPAL', 'activo' => 1],
+            ['id' => 2, 'empresa_id' => 5, 'integracion_id' => 1, 'equipo_id' => 13, 'unidad_externa' => 'U-13', 'rol' => 'PRINCIPAL', 'activo' => 1],
+            ['id' => 3, 'empresa_id' => 5, 'integracion_id' => 1, 'equipo_id' => 11, 'unidad_externa' => 'U-11', 'rol' => 'PRINCIPAL', 'activo' => 1],
+        ]);
+        $this->database->table('telematia_ultima_lectura')->insertBatch([
+            ['id' => 1, 'empresa_id' => 5, 'integracion_id' => 1, 'equipo_id' => 10, 'unidad_externa' => 'U-10', 'proveedor' => 'wialon', 'observada_en' => '2026-09-28 09:00:00', 'kilometraje' => 186000, 'ausente' => 0],
+            ['id' => 2, 'empresa_id' => 5, 'integracion_id' => 1, 'equipo_id' => 11, 'unidad_externa' => 'U-11', 'proveedor' => 'wialon', 'observada_en' => '2026-09-28 09:00:00', 'kilometraje' => 125000, 'ausente' => 0],
+            ['id' => 3, 'empresa_id' => 5, 'integracion_id' => 1, 'equipo_id' => 13, 'unidad_externa' => 'U-13', 'proveedor' => 'wialon', 'observada_en' => '2026-09-28 09:00:00', 'kilometraje' => 5000, 'ausente' => 0],
+        ]);
     }
 
     private function useCase(): ListReadingControl
@@ -122,6 +148,15 @@ final class CodeIgniterListReadingControlTest extends TestCase
         return new ListReadingControl(
             $this->database,
             new ReadingControlClockFake(new DateTimeImmutable(self::NOW, new DateTimeZone('UTC'))),
+        );
+    }
+
+    private function useCaseWithTelemetry(): ListReadingControl
+    {
+        return new ListReadingControl(
+            $this->database,
+            new ReadingControlClockFake(new DateTimeImmutable(self::NOW, new DateTimeZone('UTC'))),
+            new CodeIgniterTelemetryReadingLookup($this->database),
         );
     }
 
@@ -311,5 +346,26 @@ final class CodeIgniterListReadingControlTest extends TestCase
         self::assertSame(4, $summary['total']);
         self::assertSame(1, $summary['sinLectura']);
         self::assertSame(1, $summary['antiguos']);
+    }
+
+    public function testRowsIncludeTelemetryKmStatusAndDifference(): void
+    {
+        $result = $this->useCaseWithTelemetry()->execute($this->actor(), new ReadingControlQuery());
+        $byCode = [];
+        foreach ($result['items'] as $item) {
+            $byCode[$item->equipmentCode] = $item;
+        }
+
+        self::assertSame(186000, $byCode['CAM-01']->telemetryKm);
+        self::assertSame('2026-09-28 09:00:00', $byCode['CAM-01']->telemetryObservedAt);
+        self::assertSame('wialon', $byCode['CAM-01']->telemetryProvider);
+        self::assertSame(1000, $byCode['CAM-01']->telemetryDifference);
+        self::assertSame(TelemetryReadingAssessment::ACCEPTABLE, $byCode['CAM-01']->telemetryStatus);
+        self::assertTrue($byCode['CAM-01']->telemetryCanAccept());
+
+        self::assertSame(TelemetryReadingAssessment::ACCEPTABLE, $byCode['CAM-02']->telemetryStatus);
+        self::assertSame(TelemetryReadingAssessment::ACCEPTABLE, $byCode['CAM-04']->telemetryStatus);
+        self::assertSame(TelemetryReadingAssessment::NO_TELEMETRY, $byCode['CAM-03']->telemetryStatus);
+        self::assertFalse($byCode['CAM-03']->telemetryCanAccept());
     }
 }
