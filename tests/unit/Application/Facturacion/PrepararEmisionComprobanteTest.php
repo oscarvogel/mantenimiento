@@ -128,6 +128,81 @@ final class PrepararEmisionComprobanteTest extends TestCase
         self::assertSame(100, $filters->perPage);
     }
 
+    public function testUnComprobanteDeServiciosExigeElPeriodoYElVencimiento(): void
+    {
+        $this->expectException(DomainException::class);
+        $this->expectExceptionMessage('desde cuándo');
+
+        $this->preparer()->execute($this->actor(), $this->input(
+            [new ComprobanteLineaInput('Servicio', '1', '100', 2)],
+            tipo: 6,
+            concepto: 2,
+        ));
+    }
+
+    public function testElPeriodoNoPuedeTerminarAntesDeEmpezar(): void
+    {
+        $this->expectException(DomainException::class);
+        $this->expectExceptionMessage('no puede ser posterior');
+
+        $this->preparer()->execute($this->actor(), $this->input(
+            [new ComprobanteLineaInput('Servicio', '1', '100', 2)],
+            tipo: 6,
+            concepto: 2,
+            desde: new DateTimeImmutable('2026-12-31'),
+            hasta: new DateTimeImmutable('2026-12-01'),
+            vencimiento: new DateTimeImmutable('2026-12-11'),
+        ));
+    }
+
+    public function testElVencimientoNoPuedeSerAnteriorALaFechaDelComprobante(): void
+    {
+        $this->expectException(DomainException::class);
+        $this->expectExceptionMessage('anterior a la fecha del comprobante');
+
+        $this->preparer()->execute($this->actor(), $this->input(
+            [new ComprobanteLineaInput('Servicio', '1', '100', 2)],
+            tipo: 6,
+            concepto: 2,
+            desde: new DateTimeImmutable('2026-11-01'),
+            hasta: new DateTimeImmutable('2026-11-30'),
+            vencimiento: new DateTimeImmutable('2026-12-01'),
+        ));
+    }
+
+    public function testUnServicioValidoLlevaLasTresFechasAlComando(): void
+    {
+        $command = $this->preparer()->execute($this->actor(), $this->input(
+            [new ComprobanteLineaInput('Servicio', '1', '100', 2)],
+            tipo: 6,
+            concepto: 2,
+            desde: new DateTimeImmutable('2026-11-01'),
+            hasta: new DateTimeImmutable('2026-11-30'),
+            vencimiento: new DateTimeImmutable('2026-12-11'),
+        ));
+
+        self::assertSame(2, $command->concepto);
+        self::assertSame('2026-11-01', $command->fechaServicioDesde?->format('Y-m-d'));
+        self::assertSame('2026-11-30', $command->fechaServicioHasta?->format('Y-m-d'));
+        self::assertSame('2026-12-11', $command->fechaVencimientoPago?->format('Y-m-d'));
+    }
+
+    public function testUnComprobanteDeProductosDescartaLasFechasDeServicio(): void
+    {
+        $command = $this->preparer()->execute($this->actor(), $this->input(
+            [new ComprobanteLineaInput('Producto', '1', '100', 2)],
+            tipo: 6,
+            concepto: 1,
+            desde: new DateTimeImmutable('2026-11-01'),
+            hasta: new DateTimeImmutable('2026-11-30'),
+            vencimiento: new DateTimeImmutable('2026-12-11'),
+        ));
+
+        self::assertNull($command->fechaServicioDesde);
+        self::assertNull($command->fechaServicioHasta);
+        self::assertNull($command->fechaVencimientoPago);
+    }
+
     private function preparer(): PrepararEmisionComprobante
     {
         return new PrepararEmisionComprobante(new FacturacionReadModelStub());
@@ -139,8 +214,14 @@ final class PrepararEmisionComprobanteTest extends TestCase
     }
 
     /** @param list<ComprobanteLineaInput> $lineas */
-    private function input(array $lineas, int $tipo = 11): ComprobanteEmisionInput
-    {
+    private function input(
+        array $lineas,
+        int $tipo = 11,
+        int $concepto = 1,
+        ?DateTimeImmutable $desde = null,
+        ?DateTimeImmutable $hasta = null,
+        ?DateTimeImmutable $vencimiento = null,
+    ): ComprobanteEmisionInput {
         return new ComprobanteEmisionInput(
             clienteId: 10,
             tipoComprobante: $tipo,
@@ -148,6 +229,10 @@ final class PrepararEmisionComprobanteTest extends TestCase
             fecha: new DateTimeImmutable('2026-12-11'),
             referenciaExterna: 'fact-prueba',
             renglones: $lineas,
+            concepto: $concepto,
+            fechaServicioDesde: $desde,
+            fechaServicioHasta: $hasta,
+            fechaVencimientoPago: $vencimiento,
         );
     }
 }

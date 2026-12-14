@@ -47,7 +47,7 @@ final class CodeIgniterComprobanteReadModelTest extends TestCase
         self::assertSame([100, 101, 102], array_column($page['rows'], 'id'));
         self::assertSame('Acme S.A.', $page['rows'][0]['cliente']);
         self::assertSame('00000042', $page['rows'][0]['numero_visible']);
-        self::assertSame('Borrador', $page['rows'][1]['numero_visible']);
+        self::assertSame('Sin número', $page['rows'][1]['numero_visible']);
         self::assertSame('AUTORIZADO', $page['rows'][0]['estado']);
     }
 
@@ -98,9 +98,15 @@ final class CodeIgniterComprobanteReadModelTest extends TestCase
         self::assertSame('Acme S.A.', $ficha['cliente']['nombre']);
         self::assertSame('CUIT', $ficha['cliente']['tipo_documento_label']);
         self::assertSame('Responsable Inscripto', $ficha['cliente']['condicion_iva_label']);
+        self::assertSame('Av. Siempre Viva 742', $ficha['cliente']['direccion']);
+        self::assertSame('Posadas', $ficha['cliente']['localidad']);
+        self::assertSame('Misiones', $ficha['cliente']['provincia']);
         self::assertSame('Factura C', $ficha['tipo_label']);
         self::assertSame('74123456789012', $ficha['cae']);
         self::assertSame('2026-12-11', $ficha['cae_vencimiento']);
+        self::assertSame('2026-11-01', $ficha['fecha_servicio_desde']);
+        self::assertSame('2026-11-30', $ficha['fecha_servicio_hasta']);
+        self::assertSame('2026-12-11', $ficha['fecha_vencimiento_pago']);
         self::assertSame('100.00', $ficha['imp_neto']);
         self::assertSame('21.00', $ficha['imp_iva']);
         self::assertSame('121.00', $ficha['imp_total']);
@@ -176,7 +182,8 @@ final class CodeIgniterComprobanteReadModelTest extends TestCase
             'CREATE TABLE clientes ('
             . 'id INTEGER PRIMARY KEY, empresa_id INTEGER NOT NULL, nombre VARCHAR(255) NOT NULL, '
             . 'identificacion_fiscal VARCHAR(50) NULL, identificacion_fiscal_tipo INT NULL, '
-            . 'condicion_iva_receptor_id INT NULL, activo TINYINT DEFAULT 1, deleted_at DATETIME NULL)'
+            . 'condicion_iva_receptor_id INT NULL, activo TINYINT DEFAULT 1, deleted_at DATETIME NULL, '
+            . 'direccion VARCHAR(500) NULL, localidad VARCHAR(255) NULL, provincia VARCHAR(255) NULL)'
         );
         $this->database->query(
             'CREATE TABLE facturacion_referencias_contables ('
@@ -198,6 +205,7 @@ final class CodeIgniterComprobanteReadModelTest extends TestCase
             . 'emisor_razon_social VARCHAR(180) NULL, emisor_domicilio VARCHAR(240) NULL, '
             . 'emisor_condicion_iva_id INT NULL, emisor_ingresos_brutos VARCHAR(40) NULL, '
             . 'emisor_inicio_actividades DATE NULL, emisor_cuit_certificado VARCHAR(11) NULL, '
+            . 'fecha_servicio_desde DATE NULL, fecha_servicio_hasta DATE NULL, fecha_vencimiento_pago DATE NULL, '
             . 'created_at DATETIME NULL, updated_at DATETIME NULL)'
         );
         $this->database->query(
@@ -221,11 +229,11 @@ final class CodeIgniterComprobanteReadModelTest extends TestCase
             ['id' => 2, 'razon_social' => 'Empresa Dos S.A.', 'nombre_fantasia' => 'Empresa Dos'],
         ]);
         $this->database->table('clientes')->insertBatch([
-            ['id' => 10, 'empresa_id' => 1, 'nombre' => 'Acme S.A.', 'identificacion_fiscal' => '30-71234567-8', 'identificacion_fiscal_tipo' => 80, 'condicion_iva_receptor_id' => 1, 'activo' => 1, 'deleted_at' => null],
-            ['id' => 11, 'empresa_id' => 1, 'nombre' => 'Cliente Incompleto', 'identificacion_fiscal' => null, 'identificacion_fiscal_tipo' => null, 'condicion_iva_receptor_id' => null, 'activo' => 1, 'deleted_at' => null],
-            ['id' => 12, 'empresa_id' => 1, 'nombre' => 'Cliente Inactivo', 'identificacion_fiscal' => '20111111112', 'identificacion_fiscal_tipo' => 80, 'condicion_iva_receptor_id' => 1, 'activo' => 0, 'deleted_at' => null],
-            ['id' => 13, 'empresa_id' => 1, 'nombre' => 'Cliente Dado de Baja', 'identificacion_fiscal' => '20111111113', 'identificacion_fiscal_tipo' => 80, 'condicion_iva_receptor_id' => 1, 'activo' => 1, 'deleted_at' => '2026-01-01 00:00:00'],
-            ['id' => 20, 'empresa_id' => 2, 'nombre' => 'Otra Empresa SRL', 'identificacion_fiscal' => '20111111114', 'identificacion_fiscal_tipo' => 80, 'condicion_iva_receptor_id' => 1, 'activo' => 1, 'deleted_at' => null],
+            ['id' => 10, 'empresa_id' => 1, 'nombre' => 'Acme S.A.', 'identificacion_fiscal' => '30-71234567-8', 'identificacion_fiscal_tipo' => 80, 'condicion_iva_receptor_id' => 1, 'activo' => 1, 'deleted_at' => null, 'direccion' => 'Av. Siempre Viva 742', 'localidad' => 'Posadas', 'provincia' => 'Misiones'],
+            ['id' => 11, 'empresa_id' => 1, 'nombre' => 'Cliente Incompleto', 'identificacion_fiscal' => null, 'identificacion_fiscal_tipo' => null, 'condicion_iva_receptor_id' => null, 'activo' => 1, 'deleted_at' => null, 'direccion' => null, 'localidad' => null, 'provincia' => null],
+            ['id' => 12, 'empresa_id' => 1, 'nombre' => 'Cliente Inactivo', 'identificacion_fiscal' => '20111111112', 'identificacion_fiscal_tipo' => 80, 'condicion_iva_receptor_id' => 1, 'activo' => 0, 'deleted_at' => null, 'direccion' => null, 'localidad' => null, 'provincia' => null],
+            ['id' => 13, 'empresa_id' => 1, 'nombre' => 'Cliente Dado de Baja', 'identificacion_fiscal' => '20111111113', 'identificacion_fiscal_tipo' => 80, 'condicion_iva_receptor_id' => 1, 'activo' => 1, 'deleted_at' => '2026-01-01 00:00:00', 'direccion' => null, 'localidad' => null, 'provincia' => null],
+            ['id' => 20, 'empresa_id' => 2, 'nombre' => 'Otra Empresa SRL', 'identificacion_fiscal' => '20111111114', 'identificacion_fiscal_tipo' => 80, 'condicion_iva_receptor_id' => 1, 'activo' => 1, 'deleted_at' => null, 'direccion' => null, 'localidad' => null, 'provincia' => null],
         ]);
         $this->database->table('facturacion_referencias_contables')->insertBatch([
             ['id' => 1, 'empresa_id' => 1, 'codigo_arca' => 3, 'nombre' => 'IVA 0%', 'porcentaje' => '0.000', 'activo' => 1],
@@ -236,7 +244,9 @@ final class CodeIgniterComprobanteReadModelTest extends TestCase
             [
                 'id' => 100, 'empresa_id' => 1, 'cliente_id' => 10, 'tipo_comprobante' => 11,
                 'punto_venta' => 1, 'numero' => 42, 'external_reference' => 'fact-a', 'fecha' => '2026-12-01',
-                'concepto' => 1, 'moneda' => 'PES', 'cotizacion' => '1.0000', 'imp_total' => '121.00',
+                'concepto' => 2, 'moneda' => 'PES', 'cotizacion' => '1.0000', 'imp_total' => '121.00',
+                'fecha_servicio_desde' => '2026-11-01', 'fecha_servicio_hasta' => '2026-11-30',
+                'fecha_vencimiento_pago' => '2026-12-11',
                 'imp_neto' => '100.00', 'imp_iva' => '21.00', 'imp_trib' => '0.00', 'imp_tot_conc' => '0.00',
                 'imp_op_ex' => '0.00', 'estado' => 'AUTORIZADO', 'cae' => '74123456789012',
                 'cae_vencimiento' => '2026-12-11', 'observaciones' => null, 'anulado' => 0,
@@ -253,6 +263,7 @@ final class CodeIgniterComprobanteReadModelTest extends TestCase
                 'concepto' => 1, 'moneda' => 'PES', 'cotizacion' => '1.0000', 'imp_total' => '0.00',
                 'imp_neto' => '0.00', 'imp_iva' => '0.00', 'imp_trib' => '0.00', 'imp_tot_conc' => '0.00',
                 'imp_op_ex' => '0.00', 'estado' => 'RECHAZADO', 'cae' => null, 'cae_vencimiento' => null,
+                'fecha_servicio_desde' => null, 'fecha_servicio_hasta' => null, 'fecha_vencimiento_pago' => null,
                 'observaciones' => 'El comprobante no cumple con los requisitos.', 'anulado' => 0,
                 'anulacion_motivo' => null,
                 'emisor_cuit' => null, 'emisor_razon_social' => null, 'emisor_domicilio' => null,
@@ -266,6 +277,7 @@ final class CodeIgniterComprobanteReadModelTest extends TestCase
                 'concepto' => 1, 'moneda' => 'PES', 'cotizacion' => '1.0000', 'imp_total' => '50.00',
                 'imp_neto' => '50.00', 'imp_iva' => '0.00', 'imp_trib' => '0.00', 'imp_tot_conc' => '0.00',
                 'imp_op_ex' => '0.00', 'estado' => 'PENDIENTE', 'cae' => null, 'cae_vencimiento' => null,
+                'fecha_servicio_desde' => null, 'fecha_servicio_hasta' => null, 'fecha_vencimiento_pago' => null,
                 'observaciones' => null, 'anulado' => 0, 'anulacion_motivo' => null,
                 'emisor_cuit' => null, 'emisor_razon_social' => null, 'emisor_domicilio' => null,
                 'emisor_condicion_iva_id' => null, 'emisor_ingresos_brutos' => null,
@@ -279,6 +291,7 @@ final class CodeIgniterComprobanteReadModelTest extends TestCase
                 'imp_neto' => '999.00', 'imp_iva' => '0.00', 'imp_trib' => '0.00', 'imp_tot_conc' => '0.00',
                 'imp_op_ex' => '0.00', 'estado' => 'AUTORIZADO', 'cae' => '74999999999999',
                 'cae_vencimiento' => '2026-12-11', 'observaciones' => null, 'anulado' => 0,
+                'fecha_servicio_desde' => null, 'fecha_servicio_hasta' => null, 'fecha_vencimiento_pago' => null,
                 'anulacion_motivo' => null,
                 'emisor_cuit' => null, 'emisor_razon_social' => null, 'emisor_domicilio' => null,
                 'emisor_condicion_iva_id' => null, 'emisor_ingresos_brutos' => null,

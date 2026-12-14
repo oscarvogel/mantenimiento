@@ -54,6 +54,12 @@ final class Comprobante
 
     private ?DateTimeImmutable $caeVencimiento;
 
+    private ?DateTimeImmutable $fechaServicioDesde;
+
+    private ?DateTimeImmutable $fechaServicioHasta;
+
+    private ?DateTimeImmutable $fechaVencimientoPago;
+
     private ?string $observaciones;
 
     /** @var list<DetalleComprobante> */
@@ -88,6 +94,9 @@ final class Comprobante
         string $estado,
         ?string $cae,
         ?DateTimeImmutable $caeVencimiento,
+        ?DateTimeImmutable $fechaServicioDesde,
+        ?DateTimeImmutable $fechaServicioHasta,
+        ?DateTimeImmutable $fechaVencimientoPago,
         ?string $observaciones,
         array $historial,
     ) {
@@ -200,6 +209,9 @@ final class Comprobante
         $this->estado = $estado;
         $this->cae = $estado === self::AUTORIZADO ? trim((string) $cae) : null;
         $this->caeVencimiento = $estado === self::AUTORIZADO ? $caeVencimiento : null;
+        $this->fechaServicioDesde = $fechaServicioDesde;
+        $this->fechaServicioHasta = $fechaServicioHasta;
+        $this->fechaVencimientoPago = $fechaVencimientoPago;
         $this->observaciones = self::limpiar($observaciones);
         $this->renglones = array_values($renglones);
         $this->historial = $historial;
@@ -223,8 +235,18 @@ final class Comprobante
         array $renglones,
         string $moneda = 'PES',
         string $cotizacion = '1.0000',
+        ?DateTimeImmutable $fechaServicioDesde = null,
+        ?DateTimeImmutable $fechaServicioHasta = null,
+        ?DateTimeImmutable $fechaVencimientoPago = null,
     ): self {
         $calculo = (new CalculoDeNetos())->calcular($renglones);
+        [$fechaServicioDesde, $fechaServicioHasta, $fechaVencimientoPago] = self::fechasDeServicio(
+            $concepto,
+            $fecha,
+            $fechaServicioDesde,
+            $fechaServicioHasta,
+            $fechaVencimientoPago,
+        );
 
         return new self(
             empresaId: $empresaId,
@@ -248,6 +270,9 @@ final class Comprobante
             estado: self::BORRADOR,
             cae: null,
             caeVencimiento: null,
+            fechaServicioDesde: $fechaServicioDesde,
+            fechaServicioHasta: $fechaServicioHasta,
+            fechaVencimientoPago: $fechaVencimientoPago,
             observaciones: null,
             historial: [],
         );
@@ -285,6 +310,9 @@ final class Comprobante
         ?string $observaciones,
         array $renglones,
         array $historial,
+        ?DateTimeImmutable $fechaServicioDesde = null,
+        ?DateTimeImmutable $fechaServicioHasta = null,
+        ?DateTimeImmutable $fechaVencimientoPago = null,
     ): self {
         return new self(
             empresaId: $empresaId,
@@ -308,6 +336,9 @@ final class Comprobante
             estado: $estado,
             cae: $cae,
             caeVencimiento: $caeVencimiento,
+            fechaServicioDesde: $fechaServicioDesde,
+            fechaServicioHasta: $fechaServicioHasta,
+            fechaVencimientoPago: $fechaVencimientoPago,
             observaciones: $observaciones,
             historial: $historial,
         );
@@ -462,6 +493,21 @@ final class Comprobante
         return $this->caeVencimiento;
     }
 
+    public function fechaServicioDesde(): ?DateTimeImmutable
+    {
+        return $this->fechaServicioDesde;
+    }
+
+    public function fechaServicioHasta(): ?DateTimeImmutable
+    {
+        return $this->fechaServicioHasta;
+    }
+
+    public function fechaVencimientoPago(): ?DateTimeImmutable
+    {
+        return $this->fechaVencimientoPago;
+    }
+
     public function observaciones(): ?string
     {
         return $this->observaciones;
@@ -537,5 +583,47 @@ final class Comprobante
         $valor = $valor === null ? null : trim($valor);
 
         return $valor === '' ? null : $valor;
+    }
+
+    /**
+     * Fechas de servicio de ARCA (campos 10049): con concepto 2 o 3 son
+     * obligatorias y deben ser coherentes; con concepto 1 se descartan. La
+     * regla vive en el dominio porque un comprobante de servicios sin período
+     * no es un comprobante válido, venga de la pantalla que venga.
+     *
+     * @return array{0:?DateTimeImmutable,1:?DateTimeImmutable,2:?DateTimeImmutable}
+     */
+    private static function fechasDeServicio(
+        int $concepto,
+        DateTimeImmutable $fecha,
+        ?DateTimeImmutable $desde,
+        ?DateTimeImmutable $hasta,
+        ?DateTimeImmutable $vencimientoPago,
+    ): array {
+        if ($concepto === 1) {
+            return [null, null, null];
+        }
+
+        if ($desde === null) {
+            throw new DomainException('Indicá desde cuándo se prestó el servicio.');
+        }
+
+        if ($hasta === null) {
+            throw new DomainException('Indicá hasta cuándo se prestó el servicio.');
+        }
+
+        if ($vencimientoPago === null) {
+            throw new DomainException('Indicá la fecha de vencimiento del pago.');
+        }
+
+        if ($desde->format('Y-m-d') > $hasta->format('Y-m-d')) {
+            throw new DomainException('La fecha de inicio del servicio no puede ser posterior a la de fin.');
+        }
+
+        if ($vencimientoPago->format('Y-m-d') < $fecha->format('Y-m-d')) {
+            throw new DomainException('El vencimiento del pago no puede ser anterior a la fecha del comprobante.');
+        }
+
+        return [$desde, $hasta, $vencimientoPago];
     }
 }

@@ -111,6 +111,8 @@ final class PrepararEmisionComprobante
             $cotizacion = '1.0000';
         }
 
+        [$fechaServicioDesde, $fechaServicioHasta, $fechaVencimientoPago] = $this->fechasDeServicio($input);
+
         return new EmitirComprobanteCommand(
             clienteId: $input->clienteId,
             tipoComprobante: $input->tipoComprobante,
@@ -121,6 +123,45 @@ final class PrepararEmisionComprobante
             concepto: $input->concepto,
             moneda: $moneda,
             cotizacion: $cotizacion,
+            fechaServicioDesde: $fechaServicioDesde,
+            fechaServicioHasta: $fechaServicioHasta,
+            fechaVencimientoPago: $fechaVencimientoPago,
         );
+    }
+
+    /**
+     * ARCA exige el período del servicio y el vencimiento del pago cuando el
+     * concepto es 2 o 3 (rechazo 10049). Con concepto 1 no se envían. El
+     * servidor vuelve a validar todo: el navegador no es la fuente de verdad.
+     *
+     * @return array{0:?DateTimeImmutable,1:?DateTimeImmutable,2:?DateTimeImmutable}
+     */
+    private function fechasDeServicio(ComprobanteEmisionInput $input): array
+    {
+        if ($input->concepto === 1) {
+            return [null, null, null];
+        }
+
+        if ($input->fechaServicioDesde === null) {
+            throw new DomainException('Indicá desde cuándo se prestó el servicio.');
+        }
+
+        if ($input->fechaServicioHasta === null) {
+            throw new DomainException('Indicá hasta cuándo se prestó el servicio.');
+        }
+
+        if ($input->fechaVencimientoPago === null) {
+            throw new DomainException('Indicá la fecha de vencimiento del pago.');
+        }
+
+        if ($input->fechaServicioDesde->format('Y-m-d') > $input->fechaServicioHasta->format('Y-m-d')) {
+            throw new DomainException('La fecha de inicio del servicio no puede ser posterior a la de fin.');
+        }
+
+        if ($input->fechaVencimientoPago->format('Y-m-d') < $input->fecha->format('Y-m-d')) {
+            throw new DomainException('El vencimiento del pago no puede ser anterior a la fecha del comprobante.');
+        }
+
+        return [$input->fechaServicioDesde, $input->fechaServicioHasta, $input->fechaVencimientoPago];
     }
 }

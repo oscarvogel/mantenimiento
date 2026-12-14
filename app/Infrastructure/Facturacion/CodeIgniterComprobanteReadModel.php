@@ -143,6 +143,7 @@ final class CodeIgniterComprobanteReadModel implements ComprobanteReadModel
         $row = $this->database->table('comprobantes_venta c')
             ->select('c.*')
             ->select('cl.nombre AS cliente, cl.identificacion_fiscal, cl.identificacion_fiscal_tipo, cl.condicion_iva_receptor_id')
+            ->select('cl.direccion AS cliente_direccion, cl.localidad AS cliente_localidad, cl.provincia AS cliente_provincia')
             ->select('COALESCE(e.nombre_fantasia, e.razon_social) AS empresa_nombre', false)
             ->join('clientes cl', 'cl.id = c.cliente_id AND cl.empresa_id = c.empresa_id', 'left')
             ->join('empresas e', 'e.id = c.empresa_id', 'left')
@@ -173,15 +174,21 @@ final class CodeIgniterComprobanteReadModel implements ComprobanteReadModel
                 'tipo_documento_label' => self::DOCUMENTOS[(int) ($row['identificacion_fiscal_tipo'] ?? 0)] ?? null,
                 'condicion_iva_id' => $row['condicion_iva_receptor_id'] === null ? null : (int) $row['condicion_iva_receptor_id'],
                 'condicion_iva_label' => self::CONDICIONES_IVA[(int) ($row['condicion_iva_receptor_id'] ?? 0)] ?? null,
+                'direccion' => $row['cliente_direccion'] === null ? null : (string) $row['cliente_direccion'],
+                'localidad' => $row['cliente_localidad'] === null ? null : (string) $row['cliente_localidad'],
+                'provincia' => $row['cliente_provincia'] === null ? null : (string) $row['cliente_provincia'],
             ],
             'tipo_comprobante' => (int) $row['tipo_comprobante'],
             'tipo_label' => self::TIPOS[(int) $row['tipo_comprobante']] ?? 'Comprobante',
             'punto_venta' => (int) $row['punto_venta'],
             'numero' => $numero,
-            'numero_visible' => $numero === null ? 'Borrador' : $this->numeroVisible($numero),
+            'numero_visible' => $this->numeroVisible($numero, (string) $row['estado']),
             'fecha' => $this->date($row['fecha']),
             'concepto' => (int) $row['concepto'],
             'concepto_label' => self::CONCEPTOS[(int) $row['concepto']] ?? null,
+            'fecha_servicio_desde' => $this->date($row['fecha_servicio_desde'] ?? null),
+            'fecha_servicio_hasta' => $this->date($row['fecha_servicio_hasta'] ?? null),
+            'fecha_vencimiento_pago' => $this->date($row['fecha_vencimiento_pago'] ?? null),
             'moneda' => (string) $row['moneda'],
             'cotizacion' => $this->decimal($row['cotizacion'], 4, '1.0000'),
             'imp_neto' => $this->money($row['imp_neto']),
@@ -348,7 +355,7 @@ final class CodeIgniterComprobanteReadModel implements ComprobanteReadModel
             'tipo_label' => self::TIPOS[(int) $row['tipo_comprobante']] ?? 'Comprobante',
             'punto_venta' => (int) $row['punto_venta'],
             'numero' => $numero,
-            'numero_visible' => $numero === null ? 'Borrador' : $this->numeroVisible($numero),
+            'numero_visible' => $this->numeroVisible($numero, (string) $row['estado']),
             'cliente' => (string) ($row['cliente'] ?? ''),
             'cliente_documento' => $row['identificacion_fiscal'] === null ? null : (string) $row['identificacion_fiscal'],
             'total' => $this->money($row['imp_total']),
@@ -459,8 +466,14 @@ final class CodeIgniterComprobanteReadModel implements ComprobanteReadModel
         return substr((string) $value, 0, 10);
     }
 
-    private function numeroVisible(int $numero): string
+    private function numeroVisible(?int $numero, string $estado): string
     {
-        return str_pad((string) $numero, 8, '0', STR_PAD_LEFT);
+        if ($numero !== null) {
+            return str_pad((string) $numero, 8, '0', STR_PAD_LEFT);
+        }
+
+        // Solo un borrador todavía no intentó autorizarse. Un rechazado, un
+        // pendiente o un error no son borradores: no tienen número de ARCA.
+        return $estado === 'BORRADOR' ? 'Borrador' : 'Sin número';
     }
 }

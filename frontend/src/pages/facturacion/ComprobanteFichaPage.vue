@@ -24,6 +24,7 @@ const viajes = computed(() => props.data.viajes ?? [])
 const resultado = computed(() => props.data.resultado ?? null)
 const tripUrl = (viajeId) => `${links.value.trips ?? '/viajes/operativos/'}${viajeId}`
 const currencyLabel = (currency) => ({ PES: 'ARS', DOL: 'USD', EUR: 'EUR' }[currency] ?? currency ?? 'ARS')
+const currencyName = (currency) => ({ PES: 'Pesos', DOL: 'Dólares', EUR: 'Euros' }[currency] ?? currency ?? 'Pesos')
 
 const money = (value, currency = props.data.moneda) => formatMoney(Number(value ?? 0), currencyLabel(currency))
 const fmtDate = (value) => {
@@ -41,6 +42,12 @@ const fmtDateTime = (value) => {
 
   return time ? `${date} ${time}` : date
 }
+const periodoServicio = computed(() => {
+  const desde = props.data.fecha_servicio_desde ? fmtDate(props.data.fecha_servicio_desde) : ''
+  const hasta = props.data.fecha_servicio_hasta ? fmtDate(props.data.fecha_servicio_hasta) : ''
+
+  return desde && hasta ? `${desde} – ${hasta}` : (desde || hasta)
+})
 </script>
 
 <template>
@@ -99,8 +106,10 @@ const fmtDateTime = (value) => {
             <div><dt class="text-xs font-semibold text-ink-muted">Fecha</dt><dd class="mt-0.5 font-semibold text-ink">{{ fmtDate(data.fecha) }}</dd></div>
             <div><dt class="text-xs font-semibold text-ink-muted">Concepto</dt><dd class="mt-0.5 font-semibold text-ink">{{ data.concepto_label || '—' }}</dd></div>
             <div class="sm:col-span-2"><dt class="text-xs font-semibold text-ink-muted">Cliente</dt><dd class="mt-0.5 font-semibold text-ink">{{ cliente.nombre || '—' }}</dd><dd class="text-xs text-ink-muted">{{ cliente.tipo_documento_label ? `${cliente.tipo_documento_label} ` : '' }}{{ cliente.documento || 'Sin documento fiscal' }}<template v-if="cliente.condicion_iva_label"> · {{ cliente.condicion_iva_label }}</template></dd></div>
-            <div><dt class="text-xs font-semibold text-ink-muted">Moneda</dt><dd class="mt-0.5 font-semibold text-ink">{{ data.moneda }}<span class="block text-xs font-normal text-ink-muted">Cotización {{ data.cotizacion }}</span></dd></div>
+            <div><dt class="text-xs font-semibold text-ink-muted">Moneda</dt><dd class="mt-0.5 font-semibold text-ink">{{ currencyName(data.moneda) }}<span v-if="data.moneda !== 'PES'" class="block text-xs font-normal text-ink-muted">Cotización {{ data.cotizacion }}</span></dd></div>
             <div><dt class="text-xs font-semibold text-ink-muted">CAE</dt><dd class="mt-0.5 font-mono text-sm font-semibold text-ink">{{ data.cae || 'Sin CAE' }}</dd><dd v-if="data.cae_vencimiento" class="text-xs text-ink-muted">Vence {{ fmtDate(data.cae_vencimiento) }}</dd></div>
+            <div v-if="data.fecha_servicio_desde || data.fecha_servicio_hasta"><dt class="text-xs font-semibold text-ink-muted">Período del servicio</dt><dd class="mt-0.5 font-semibold text-ink" data-testid="ficha-periodo-servicio">{{ periodoServicio }}</dd></div>
+            <div v-if="data.fecha_vencimiento_pago"><dt class="text-xs font-semibold text-ink-muted">Vencimiento del pago</dt><dd class="mt-0.5 font-semibold text-ink" data-testid="ficha-vencimiento-pago">{{ fmtDate(data.fecha_vencimiento_pago) }}</dd></div>
             <div><dt class="text-xs font-semibold text-ink-muted">Estado</dt><dd class="mt-1"><StatusBadge :status="data.estado" /></dd></div>
             <div class="sm:col-span-2 lg:col-span-3"><dt class="text-xs font-semibold text-ink-muted">Referencia externa</dt><dd class="mt-0.5 break-all font-mono text-xs text-ink-muted">{{ data.referencia_externa }}</dd></div>
             <div v-if="data.observaciones" class="sm:col-span-2 lg:col-span-3"><dt class="text-xs font-semibold text-ink-muted">Observaciones</dt><dd class="mt-0.5 whitespace-pre-line text-sm text-ink">{{ data.observaciones }}</dd></div>
@@ -163,7 +172,6 @@ const fmtDateTime = (value) => {
                 <span class="text-xs text-ink-muted">{{ fmtDateTime(estado.fecha) }}</span>
               </div>
               <p v-if="estado.codigo" class="mt-1 text-xs font-semibold text-ink">Código {{ estado.codigo }}</p>
-              <p v-if="estado.detalle" class="mt-1 whitespace-pre-line text-sm text-ink-muted">{{ estado.detalle }}</p>
             </li>
           </ol>
         </PanelCard>

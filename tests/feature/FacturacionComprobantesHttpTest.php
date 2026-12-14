@@ -215,6 +215,75 @@ final class FacturacionComprobantesHttpTest extends CIUnitTestCase
         self::assertSame('Acme S.A.', $ficha['data']['cliente']['nombre']);
     }
 
+    public function testOperatorEmitsABillOfServicesWithTheThreeServiceDates(): void
+    {
+        $response = $this->actingAs(12)->post('mantenimiento/facturacion', $this->form($this->formPayload([
+            'referencia_externa' => 'fact-servicios',
+            'concepto' => '2',
+            'fecha_servicio_desde' => '2026-12-01',
+            'fecha_servicio_hasta' => '2026-12-10',
+            'fecha_vencimiento_pago' => '2026-12-20',
+        ])));
+
+        $row = $this->database->table('comprobantes_venta')
+            ->where('external_reference', 'fact-servicios')
+            ->get()->getRowArray();
+
+        self::assertNotNull($row);
+        $response->assertRedirectTo(base_url('mantenimiento/facturacion/' . $row['id']));
+        self::assertSame('AUTORIZADO', $row['estado']);
+        self::assertSame('2026-12-01', substr((string) $row['fecha_servicio_desde'], 0, 10));
+        self::assertSame('2026-12-10', substr((string) $row['fecha_servicio_hasta'], 0, 10));
+        self::assertSame('2026-12-20', substr((string) $row['fecha_vencimiento_pago'], 0, 10));
+
+        $sent = $this->gateway->authorized[0];
+        self::assertSame(2, $sent->concepto);
+        self::assertSame('2026-12-01', $sent->fechaServicioDesde?->format('Y-m-d'));
+        self::assertSame('2026-12-10', $sent->fechaServicioHasta?->format('Y-m-d'));
+        self::assertSame('2026-12-20', $sent->fechaVencimientoPago?->format('Y-m-d'));
+
+        $this->actingAs(12)->get('mantenimiento/facturacion/' . $row['id'])->assertStatus(200);
+        $ficha = $this->payload()['data'];
+        self::assertSame('2026-12-01', $ficha['fecha_servicio_desde']);
+        self::assertSame('2026-12-20', $ficha['fecha_vencimiento_pago']);
+    }
+
+    public function testAServiceBillWithoutAllDatesIsRejectedBeforeThePortal(): void
+    {
+        $response = $this->actingAs(12)->post('mantenimiento/facturacion', $this->form($this->formPayload([
+            'referencia_externa' => 'fact-servicios-sin-fechas',
+            'concepto' => '2',
+            'fecha_servicio_desde' => '2026-12-01',
+            'fecha_servicio_hasta' => '2026-12-10',
+        ])));
+
+        $response->assertRedirectTo(base_url('mantenimiento/facturacion/emitir'));
+        self::assertStringContainsString('fecha de vencimiento del pago', (string) session()->getFlashdata('error'));
+        self::assertCount(0, $this->gateway->authorized);
+        self::assertSame(0, $this->database->table('comprobantes_venta')->countAllResults());
+    }
+
+    public function testAProductBillDiscardsTheServiceDatesEvenIfTheFormSendsThem(): void
+    {
+        $this->actingAs(12)->post('mantenimiento/facturacion', $this->form($this->formPayload([
+            'referencia_externa' => 'fact-productos-con-fechas',
+            'concepto' => '1',
+            'fecha_servicio_desde' => '2026-12-01',
+            'fecha_servicio_hasta' => '2026-12-10',
+            'fecha_vencimiento_pago' => '2026-12-20',
+        ])))->assertRedirect();
+
+        $row = $this->database->table('comprobantes_venta')
+            ->where('external_reference', 'fact-productos-con-fechas')
+            ->get()->getRowArray();
+
+        self::assertNotNull($row);
+        self::assertNull($row['fecha_servicio_desde']);
+        self::assertNull($row['fecha_servicio_hasta']);
+        self::assertNull($row['fecha_vencimiento_pago']);
+        self::assertNull($this->gateway->authorized[0]->fechaServicioDesde);
+    }
+
     public function testArcaRejectionIsAResultAndAppearsInTheFicha(): void
     {
         $this->gateway->mode = 'rechazado';
@@ -521,6 +590,9 @@ final class FacturacionComprobantesHttpTest extends CIUnitTestCase
         self::assertSame('Acme S.A.', $prefill['cliente_nombre']);
         self::assertSame('PES', $prefill['moneda']);
         self::assertSame('1.0000', $prefill['cotizacion']);
+        self::assertSame('2026-12-10', $prefill['fecha_servicio_desde']);
+        self::assertSame('2026-12-10', $prefill['fecha_servicio_hasta']);
+        self::assertSame(date('Y-m-d'), $prefill['fecha_vencimiento_pago']);
         self::assertCount(2, $prefill['renglones']);
         self::assertSame('Flete viaje #9 tramo 1: Oberá → Posadas', $prefill['renglones'][0]['descripcion']);
         self::assertSame('1000.0000', $prefill['renglones'][0]['precio_unitario']);
@@ -842,7 +914,8 @@ final class FacturacionComprobantesHttpTest extends CIUnitTestCase
             'CREATE TABLE clientes ('
             . 'id INTEGER PRIMARY KEY, empresa_id INTEGER NOT NULL, nombre VARCHAR(255) NOT NULL, '
             . 'identificacion_fiscal VARCHAR(50) NULL, identificacion_fiscal_tipo INT NULL, '
-            . 'condicion_iva_receptor_id INT NULL, activo TINYINT DEFAULT 1, deleted_at DATETIME NULL)'
+            . 'condicion_iva_receptor_id INT NULL, activo TINYINT DEFAULT 1, deleted_at DATETIME NULL, '
+            . 'direccion VARCHAR(500) NULL, localidad VARCHAR(255) NULL, provincia VARCHAR(255) NULL)'
         );
         $this->database->query(
             'CREATE TABLE facturacion_referencias_contables ('
@@ -864,6 +937,7 @@ final class FacturacionComprobantesHttpTest extends CIUnitTestCase
             . 'emisor_razon_social VARCHAR(180) NULL, emisor_domicilio VARCHAR(240) NULL, '
             . 'emisor_condicion_iva_id INT NULL, emisor_ingresos_brutos VARCHAR(40) NULL, '
             . 'emisor_inicio_actividades DATE NULL, emisor_cuit_certificado VARCHAR(11) NULL, '
+            . 'fecha_servicio_desde DATE NULL, fecha_servicio_hasta DATE NULL, fecha_vencimiento_pago DATE NULL, '
             . 'created_at DATETIME NULL, updated_at DATETIME NULL)'
         );
         $this->database->query('CREATE UNIQUE INDEX uq_comprobantes_venta_referencia ON comprobantes_venta (empresa_id, external_reference)');
