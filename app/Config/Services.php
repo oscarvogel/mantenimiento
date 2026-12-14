@@ -1930,6 +1930,7 @@ public static function getEquipmentTelemetry(bool $getShared = true): \App\Appli
 
         return new \App\Application\Trips\ListOperationalTrips(
             new \App\Infrastructure\Trips\CodeIgniterOperationalTripReadModel(db_connect()),
+            static::estadoFacturacionDeViaje(false),
         );
     }
 
@@ -1954,6 +1955,8 @@ public static function getEquipmentTelemetry(bool $getShared = true): \App\Appli
             new \App\Infrastructure\Trips\CodeIgniterOperationalTripReadModel(db_connect()),
             new \App\Infrastructure\Trips\CodeIgniterTripOdometerTelemetry(db_connect()),
             config('App')->appTimezone,
+            static::tramoFacturableReader(false),
+            static::estadoFacturacionDeViaje(false),
         );
     }
 
@@ -3842,6 +3845,7 @@ return new AsignarPlan(
             static::facturacionClock(false),
             static::arcaGateway(false),
             static::aplicadorResultadoArca(false),
+            static::comprobanteViajeRepository(false),
         );
     }
 
@@ -3869,7 +3873,11 @@ return new AsignarPlan(
             return static::getSharedInstance('getFacturacionComprobanteFicha');
         }
 
-        return new \App\Application\Facturacion\GetComprobanteFicha(static::facturacionComprobanteReadModel(false));
+        return new \App\Application\Facturacion\GetComprobanteFicha(
+            static::facturacionComprobanteReadModel(false),
+            static::comprobanteViajeRepository(false),
+            static::tramoFacturableReader(false),
+        );
     }
 
     public static function getFacturacionComprobanteForm(bool $getShared = true): \App\Application\Facturacion\GetComprobanteForm
@@ -3897,5 +3905,68 @@ return new AsignarPlan(
         }
 
         return new \App\Application\Facturacion\PrepararEmisionComprobante(static::facturacionComprobanteReadModel(false));
+    }
+
+    /**
+     * Lectura de tramos facturables de Viajes, para Facturación (H3c).
+     * Responde Viajes: el adaptador conoce sus tablas y filtra por empresa.
+     */
+    public static function tramoFacturableReader(bool $getShared = true): \App\Application\Facturacion\Port\TramoFacturableReader
+    {
+        if ($getShared) {
+            return static::getSharedInstance('tramoFacturableReader');
+        }
+
+        return new \App\Infrastructure\Trips\CodeIgniterTramoFacturableReader(db_connect());
+    }
+
+    /** Vínculo comprobante ↔ tramo de viaje (H3c). Persistencia propia de Facturación. */
+    public static function comprobanteViajeRepository(bool $getShared = true): \App\Application\Facturacion\Port\ComprobanteViajeRepository
+    {
+        if ($getShared) {
+            return static::getSharedInstance('comprobanteViajeRepository');
+        }
+
+        return new \App\Infrastructure\Facturacion\CodeIgniterComprobanteViajeRepository(db_connect());
+    }
+
+    /** Estado de facturación por tramo y por viaje, que responde Facturación a Viajes. */
+    public static function estadoFacturacionDeViaje(bool $getShared = true): \App\Application\Facturacion\Port\EstadoFacturacionDeViaje
+    {
+        if ($getShared) {
+            return static::getSharedInstance('estadoFacturacionDeViaje');
+        }
+
+        return new \App\Infrastructure\Facturacion\CodeIgniterEstadoFacturacionDeViaje(
+            db_connect(),
+            static::comprobanteViajeRepository(false),
+        );
+    }
+
+    public static function prepararFacturaDeViajeForm(bool $getShared = true): \App\Application\Facturacion\PrepararFacturaDeViajeForm
+    {
+        if ($getShared) {
+            return static::getSharedInstance('prepararFacturaDeViajeForm');
+        }
+
+        return new \App\Application\Facturacion\PrepararFacturaDeViajeForm(
+            static::tramoFacturableReader(false),
+            static::facturacionComprobanteReadModel(false),
+        );
+    }
+
+    public static function emitirFacturaDeViaje(bool $getShared = true): \App\Application\Facturacion\EmitirFacturaDeViaje
+    {
+        if ($getShared) {
+            return static::getSharedInstance('emitirFacturaDeViaje');
+        }
+
+        return new \App\Application\Facturacion\EmitirFacturaDeViaje(
+            static::prepararEmisionComprobante(false),
+            static::emitirComprobante(false),
+            static::tramoFacturableReader(false),
+            static::comprobanteViajeRepository(false),
+            static::facturacionUnitOfWork(false),
+        );
     }
 }

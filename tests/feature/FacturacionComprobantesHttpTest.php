@@ -10,6 +10,7 @@ use App\Application\Facturacion\BuscarClientesFacturacion;
 use App\Application\Facturacion\ComprobanteParaAutorizar;
 use App\Application\Facturacion\ConsultarEstadoComprobante;
 use App\Application\Facturacion\EmitirComprobante;
+use App\Application\Facturacion\EmitirFacturaDeViaje;
 use App\Application\Facturacion\GetComprobanteFicha;
 use App\Application\Facturacion\GetComprobanteForm;
 use App\Application\Facturacion\GenerateComprobantePdf;
@@ -17,10 +18,18 @@ use App\Application\Facturacion\ListComprobantes;
 use App\Application\Facturacion\Port\ArcaGateway;
 use App\Application\Facturacion\Port\ComprobantePdfRenderer;
 use App\Application\Facturacion\PrepararEmisionComprobante;
+use App\Application\Facturacion\PrepararFacturaDeViajeForm;
+use App\Application\Trips\GetOperationalTrip;
+use App\Application\Trips\OperationalTripFilters;
+use App\Application\Trips\Port\OperationalTripReadModel;
 use App\Infrastructure\Facturacion\CodeIgniterClienteFiscalReader;
+use App\Infrastructure\Facturacion\CodeIgniterComprobanteReadModel;
 use App\Infrastructure\Facturacion\CodeIgniterComprobanteRepository;
+use App\Infrastructure\Facturacion\CodeIgniterComprobanteViajeRepository;
+use App\Infrastructure\Facturacion\CodeIgniterEstadoFacturacionDeViaje;
 use App\Infrastructure\Facturacion\CodeIgniterFacturacionUnitOfWork;
 use App\Infrastructure\Facturacion\SystemFacturacionClock;
+use App\Infrastructure\Trips\CodeIgniterTramoFacturableReader;
 use CodeIgniter\Test\CIUnitTestCase;
 use CodeIgniter\Test\FeatureTestTrait;
 use CodeIgniter\View\RendererInterface;
@@ -44,6 +53,7 @@ final class FacturacionComprobantesHttpTest extends CIUnitTestCase
     private FacturacionFakeArcaGateway $gateway;
     private FacturacionPayloadCapturingRenderer $renderer;
     private FacturacionPdfRendererFake $pdfRenderer;
+    private CodeIgniterComprobanteViajeRepository $vinculos;
     private string $originalPrefix = '';
 
     protected function setUp(): void
@@ -58,22 +68,44 @@ final class FacturacionComprobantesHttpTest extends CIUnitTestCase
 
         $this->buildIdentitySchema();
         $this->buildFacturacionSchema();
+        $this->buildTripSchema();
 
         $this->gateway = new FacturacionFakeArcaGateway();
-        Services::injectMock('emitirComprobante', new EmitirComprobante(
+        $this->vinculos = new CodeIgniterComprobanteViajeRepository($this->database);
+        $emitir = new EmitirComprobante(
             new CodeIgniterComprobanteRepository($this->database),
             new CodeIgniterClienteFiscalReader($this->database),
             new CodeIgniterFacturacionUnitOfWork($this->database),
             new SystemFacturacionClock(),
             $this->gateway,
             new AplicadorResultadoArca(),
-        ));
+        );
+        Services::injectMock('emitirComprobante', $emitir);
         Services::injectMock('consultarEstadoComprobante', new ConsultarEstadoComprobante(
             new CodeIgniterComprobanteRepository($this->database),
             new CodeIgniterFacturacionUnitOfWork($this->database),
             new SystemFacturacionClock(),
             $this->gateway,
             new AplicadorResultadoArca(),
+            $this->vinculos,
+        ));
+        Services::injectMock('prepararFacturaDeViajeForm', new PrepararFacturaDeViajeForm(
+            new CodeIgniterTramoFacturableReader($this->database),
+            new CodeIgniterComprobanteReadModel($this->database),
+        ));
+        Services::injectMock('emitirFacturaDeViaje', new EmitirFacturaDeViaje(
+            new PrepararEmisionComprobante(new CodeIgniterComprobanteReadModel($this->database)),
+            $emitir,
+            new CodeIgniterTramoFacturableReader($this->database),
+            $this->vinculos,
+            new CodeIgniterFacturacionUnitOfWork($this->database),
+        ));
+        Services::injectMock('getOperationalTrip', new GetOperationalTrip(
+            new FacturacionTripDetailFakeReadModel($this->tripDetail()),
+            null,
+            null,
+            new CodeIgniterTramoFacturableReader($this->database),
+            new CodeIgniterEstadoFacturacionDeViaje($this->database, $this->vinculos),
         ));
         Services::injectMock('renderer', $this->renderer = new FacturacionPayloadCapturingRenderer());
         Services::injectMock('comprobantePdfRenderer', $this->pdfRenderer = new FacturacionPdfRendererFake());
@@ -98,6 +130,8 @@ final class FacturacionComprobantesHttpTest extends CIUnitTestCase
         self::assertInstanceOf(BuscarClientesFacturacion::class, service('buscarClientesFacturacion'));
         self::assertInstanceOf(PrepararEmisionComprobante::class, service('prepararEmisionComprobante'));
         self::assertInstanceOf(GenerateComprobantePdf::class, service('generateComprobantePdf'));
+        self::assertInstanceOf(PrepararFacturaDeViajeForm::class, service('prepararFacturaDeViajeForm'));
+        self::assertInstanceOf(EmitirFacturaDeViaje::class, service('emitirFacturaDeViaje'));
     }
 
     public function testAnonymousIsSentToLogin(): void
@@ -446,6 +480,186 @@ final class FacturacionComprobantesHttpTest extends CIUnitTestCase
         $this->actingAs(14)->get('mantenimiento/facturacion/500')->assertStatus(403);
     }
 
+    public function testTripDetailShowsTheBillingStateAndTheInvoiceLink(): void
+    {
+        $this->insertComprobante(700, 7, 10, 'AUTORIZADO', 'fact-detalle-viaje');
+        foreach ([11, 12] as $tramoId) {
+            $this->database->table('comprobantes_venta_viajes')->insert([
+                'empresa_id' => 7,
+                'comprobante_id' => 700,
+                'viaje_id' => 1,
+                'tramo_id' => $tramoId,
+                'cliente_id' => 10,
+                'importe_facturado' => '1000.00',
+            ]);
+        }
+
+        $this->actingAs(12)->get('viajes/operativos/1')->assertStatus(200);
+        $detalle = $this->payload()['data'];
+
+        self::assertSame('facturado', $detalle['facturacion']['estado']);
+        self::assertSame('Facturado', $detalle['facturacion']['estado_label']);
+        self::assertTrue($detalle['facturacion']['puede_emitir']);
+        self::assertSame(700, $detalle['legs'][0]['facturacion']['comprobante_id']);
+        self::assertSame('74000000000001', $detalle['legs'][0]['facturacion']['cae']);
+        self::assertSame('00001600', $detalle['legs'][0]['facturacion']['numero_visible']);
+        self::assertFalse($detalle['legs'][0]['puede_facturar']);
+        self::assertArrayHasKey('billingCreate', $detalle['links']);
+        self::assertArrayHasKey('billingBase', $detalle['links']);
+    }
+
+    public function testPrefillFromTripOpensTheFormWithClientAndOneLinePerLeg(): void
+    {
+        $this->actingAs(12)->get('mantenimiento/facturacion/emitir?viaje=1&tramos[]=11&tramos[]=12')
+            ->assertStatus(200);
+
+        $prefill = $this->payload()['data']['prefill'];
+        self::assertSame(1, $prefill['viaje_id']);
+        self::assertSame(9, $prefill['viaje_numero']);
+        self::assertSame([11, 12], $prefill['tramos']);
+        self::assertSame(10, $prefill['cliente_id']);
+        self::assertSame('Acme S.A.', $prefill['cliente_nombre']);
+        self::assertSame('PES', $prefill['moneda']);
+        self::assertSame('1.0000', $prefill['cotizacion']);
+        self::assertCount(2, $prefill['renglones']);
+        self::assertSame('Flete viaje #9 tramo 1: Oberá → Posadas', $prefill['renglones'][0]['descripcion']);
+        self::assertSame('1000.0000', $prefill['renglones'][0]['precio_unitario']);
+        self::assertSame('1500.00', $prefill['total_neto']);
+    }
+
+    public function testPrefillRejectsLegsOfDifferentClients(): void
+    {
+        $response = $this->actingAs(12)->get('mantenimiento/facturacion/emitir?viaje=1&tramos[]=11&tramos[]=13');
+
+        $response->assertRedirectTo(base_url('viajes/operativos/1'));
+        self::assertStringContainsString('clientes distintos', (string) session()->getFlashdata('error'));
+    }
+
+    public function testOperatorEmitsFromTripAndTheLegsAppearInTheFicha(): void
+    {
+        $payload = $this->formPayload([
+            'referencia_externa' => 'fact-viaje-1',
+            'viaje' => '1',
+            'tramos' => ['11', '12'],
+            'renglones' => [
+                ['descripcion' => 'Flete viaje #9 tramo 1: Oberá → Posadas', 'cantidad' => '1', 'precio_unitario' => '1000', 'alicuota_iva_id' => '1'],
+                ['descripcion' => 'Flete viaje #9 tramo 2: Posadas → Encarnación', 'cantidad' => '1', 'precio_unitario' => '500', 'alicuota_iva_id' => '1'],
+            ],
+        ]);
+
+        $response = $this->actingAs(12)->post('mantenimiento/facturacion', $this->form($payload));
+
+        $row = $this->database->table('comprobantes_venta')
+            ->where('external_reference', 'fact-viaje-1')
+            ->get()->getRowArray();
+        self::assertNotNull($row);
+        $response->assertRedirectTo(base_url('mantenimiento/facturacion/' . $row['id']));
+        self::assertSame('AUTORIZADO', $row['estado']);
+
+        $links = $this->database->table('comprobantes_venta_viajes')
+            ->where('comprobante_id', $row['id'])
+            ->orderBy('tramo_id', 'ASC')
+            ->get()->getResultArray();
+        self::assertCount(2, $links);
+        self::assertSame(11, (int) $links[0]['tramo_id']);
+        self::assertSame('1000.00', number_format((float) $links[0]['importe_facturado'], 2, '.', ''));
+        self::assertSame(12, (int) $links[1]['tramo_id']);
+        self::assertSame('500.00', number_format((float) $links[1]['importe_facturado'], 2, '.', ''));
+
+        $this->actingAs(12)->get('mantenimiento/facturacion/' . $row['id'])->assertStatus(200);
+        $ficha = $this->payload()['data'];
+        self::assertCount(1, $ficha['viajes']);
+        self::assertSame(1, $ficha['viajes'][0]['viaje_id']);
+        self::assertSame(9, $ficha['viajes'][0]['viaje_numero']);
+        self::assertCount(2, $ficha['viajes'][0]['tramos']);
+        self::assertSame('1500.00', $ficha['viajes'][0]['total']);
+    }
+
+    public function testEmittingFromATripOfAnotherCompanyIsRejected(): void
+    {
+        $payload = $this->formPayload([
+            'referencia_externa' => 'fact-cruzado',
+            'viaje' => '2',
+            'tramos' => ['21'],
+        ]);
+
+        $response = $this->actingAs(12)->post('mantenimiento/facturacion', $this->form($payload));
+
+        $response->assertRedirectTo(base_url('mantenimiento/facturacion/emitir'));
+        self::assertStringContainsString('no existe, no pertenece al viaje', (string) session()->getFlashdata('error'));
+        self::assertSame(0, $this->database->table('comprobantes_venta')->countAllResults());
+        self::assertSame(0, $this->database->table('comprobantes_venta_viajes')->countAllResults());
+    }
+
+    public function testEmittingFromATripRequiresTheTripsPermission(): void
+    {
+        $payload = $this->formPayload([
+            'referencia_externa' => 'fact-sin-viajes',
+            'viaje' => '1',
+            'tramos' => ['11'],
+        ]);
+
+        $response = $this->actingAs(16)->post('mantenimiento/facturacion', $this->form($payload));
+
+        $response->assertRedirectTo(base_url('mantenimiento/facturacion/emitir'));
+        self::assertStringContainsString('permiso para consultar el viaje', (string) session()->getFlashdata('error'));
+        self::assertSame(0, $this->database->table('comprobantes_venta')->countAllResults());
+    }
+
+    public function testArcaRejectionDoesNotLinkTheLegs(): void
+    {
+        $this->gateway->mode = 'rechazado';
+
+        $payload = $this->formPayload([
+            'referencia_externa' => 'fact-viaje-rechazo',
+            'viaje' => '1',
+            'tramos' => ['11'],
+        ]);
+
+        $this->actingAs(12)->post('mantenimiento/facturacion', $this->form($payload))->assertRedirect();
+
+        $row = $this->database->table('comprobantes_venta')
+            ->where('external_reference', 'fact-viaje-rechazo')
+            ->get()->getRowArray();
+        self::assertSame('RECHAZADO', $row['estado']);
+        self::assertSame(0, $this->database->table('comprobantes_venta_viajes')->countAllResults());
+    }
+
+    public function testConsultingARejectedPendingEmissionReleasesTheLeg(): void
+    {
+        $this->gateway->mode = 'caido';
+
+        $this->actingAs(12)->post('mantenimiento/facturacion', $this->form($this->formPayload([
+            'referencia_externa' => 'fact-viaje-pendiente',
+            'viaje' => '1',
+            'tramos' => ['11'],
+        ])))->assertRedirect();
+
+        $row = $this->database->table('comprobantes_venta')
+            ->where('external_reference', 'fact-viaje-pendiente')
+            ->get()->getRowArray();
+        self::assertSame('PENDIENTE', $row['estado']);
+        self::assertSame(1, $this->database->table('comprobantes_venta_viajes')->countAllResults());
+
+        $this->gateway->statusMode = 'rechazado';
+        $this->actingAs(12)->post('mantenimiento/facturacion/' . $row['id'] . '/consultar', $this->form([]))
+            ->assertRedirectTo(base_url('mantenimiento/facturacion/' . $row['id']));
+
+        $actualizado = $this->database->table('comprobantes_venta')->where('id', $row['id'])->get()->getRowArray();
+        self::assertSame('RECHAZADO', $actualizado['estado']);
+        self::assertSame(0, $this->database->table('comprobantes_venta_viajes')->countAllResults());
+    }
+
+    public function testPostFromTripWithoutCsrfIsRejected(): void
+    {
+        $this->expectException(\CodeIgniter\Security\Exceptions\SecurityException::class);
+        $this->actingAs(12)->post('mantenimiento/facturacion', $this->formPayload([
+            'referencia_externa' => 'fact-viaje-sin-csrf',
+            'viaje' => '1',
+            'tramos' => ['11'],
+        ]));
+    }
+
     private function actingAs(int $userId): self
     {
         $this->withSession(['usuario_id' => $userId]);
@@ -486,6 +700,40 @@ final class FacturacionComprobantesHttpTest extends CIUnitTestCase
     private function payload(): array
     {
         return $this->renderer->data['appPayload'] ?? [];
+    }
+
+    /** @return array<string,mixed> */
+    private function tripDetail(): array
+    {
+        return [
+            'company' => ['name' => 'TSA S.A.'],
+            'trip' => [
+                'id' => 1, 'numero' => 9, 'estado' => 'EN_CURSO', 'estado_label' => 'En curso',
+                'sucursal_id' => 1, 'sucursal' => 'Oberá', 'km_salida' => 1000, 'km_regreso' => null,
+            ],
+            'assignments' => [],
+            'legs' => [
+                [
+                    'id' => 11, 'orden' => 1, 'origen' => 'Oberá', 'destino' => 'Posadas',
+                    'fecha_inicio' => '2026-12-09', 'fecha_fin' => '2026-12-10',
+                    'flete_facturacion_ars' => 1000.0, 'flete_liquidacion_ars' => 800.0,
+                ],
+                [
+                    'id' => 12, 'orden' => 2, 'origen' => 'Posadas', 'destino' => 'Encarnación',
+                    'fecha_inicio' => '2026-12-09', 'fecha_fin' => '2026-12-10',
+                    'flete_facturacion_ars' => 500.0, 'flete_liquidacion_ars' => 400.0,
+                ],
+            ],
+            'cancelled_legs' => [],
+            'stops' => [],
+            'fuel' => [],
+            'expenses' => [],
+            'cashMovements' => [],
+            'otherEarnings' => [],
+            'logbook' => [],
+            'settlement_payment' => null,
+            'options' => [],
+        ];
     }
 
     private function insertComprobante(
@@ -551,32 +799,40 @@ final class FacturacionComprobantesHttpTest extends CIUnitTestCase
             ['id' => 13, 'empresa_id' => 7, 'nombre' => 'Consulta', 'email' => 'consulta@example.test', 'activo' => 1, 'es_superadmin' => 0, 'deleted_at' => null],
             ['id' => 14, 'empresa_id' => 7, 'nombre' => 'Sin permisos', 'email' => 'sinpermisos@example.test', 'activo' => 1, 'es_superadmin' => 0, 'deleted_at' => null],
             ['id' => 15, 'empresa_id' => null, 'nombre' => 'Superadmin', 'email' => 'super@example.test', 'activo' => 1, 'es_superadmin' => 1, 'deleted_at' => null],
+            ['id' => 16, 'empresa_id' => 7, 'nombre' => 'Factura sin viajes', 'email' => 'factura@example.test', 'activo' => 1, 'es_superadmin' => 0, 'deleted_at' => null],
         ]);
         $this->database->table('roles')->insertBatch([
             ['id' => 1, 'nombre' => 'Operador de facturación'],
             ['id' => 2, 'nombre' => 'Consulta de facturación'],
             ['id' => 3, 'nombre' => 'Sin permisos'],
+            ['id' => 4, 'nombre' => 'Solo facturación'],
         ]);
         $this->database->table('permisos')->insertBatch([
             ['id' => 1, 'clave' => 'facturacion.ver'],
             ['id' => 2, 'clave' => 'facturacion.emitir'],
             ['id' => 3, 'clave' => 'facturacion.imprimir'],
+            ['id' => 4, 'clave' => 'viajes.ver'],
         ]);
         $this->database->table('usuario_roles')->insertBatch([
             ['usuario_id' => 12, 'rol_id' => 1],
             ['usuario_id' => 13, 'rol_id' => 2],
             ['usuario_id' => 14, 'rol_id' => 3],
+            ['usuario_id' => 16, 'rol_id' => 4],
         ]);
         $this->database->table('rol_permisos')->insertBatch([
             ['rol_id' => 1, 'permiso_id' => 1],
             ['rol_id' => 1, 'permiso_id' => 2],
             ['rol_id' => 1, 'permiso_id' => 3],
+            ['rol_id' => 1, 'permiso_id' => 4],
             ['rol_id' => 2, 'permiso_id' => 1],
+            ['rol_id' => 2, 'permiso_id' => 4],
+            ['rol_id' => 4, 'permiso_id' => 2],
         ]);
         $this->database->table('usuario_sucursales')->insertBatch([
             ['usuario_id' => 12, 'sucursal_id' => 1],
             ['usuario_id' => 13, 'sucursal_id' => 1],
             ['usuario_id' => 14, 'sucursal_id' => 1],
+            ['usuario_id' => 16, 'sucursal_id' => 1],
         ]);
     }
 
@@ -657,6 +913,7 @@ final class FacturacionComprobantesHttpTest extends CIUnitTestCase
             ['id' => 10, 'empresa_id' => 7, 'nombre' => 'Acme S.A.', 'identificacion_fiscal' => '30-71234567-8', 'identificacion_fiscal_tipo' => 80, 'condicion_iva_receptor_id' => 1, 'activo' => 1, 'deleted_at' => null],
             ['id' => 11, 'empresa_id' => 7, 'nombre' => 'Cliente Incompleto', 'identificacion_fiscal' => null, 'identificacion_fiscal_tipo' => null, 'condicion_iva_receptor_id' => null, 'activo' => 1, 'deleted_at' => null],
             ['id' => 12, 'empresa_id' => 8, 'nombre' => 'Otra Empresa SRL', 'identificacion_fiscal' => '20111111114', 'identificacion_fiscal_tipo' => 80, 'condicion_iva_receptor_id' => 1, 'activo' => 1, 'deleted_at' => null],
+            ['id' => 17, 'empresa_id' => 7, 'nombre' => 'Otro Cliente S.A.', 'identificacion_fiscal' => '20111111116', 'identificacion_fiscal_tipo' => 80, 'condicion_iva_receptor_id' => 1, 'activo' => 1, 'deleted_at' => null],
         ]);
         $this->database->table('facturacion_referencias_contables')->insertBatch([
             ['id' => 1, 'empresa_id' => 7, 'codigo_arca' => 3, 'nombre' => 'IVA 0%', 'porcentaje' => '0.000', 'activo' => 1],
@@ -665,9 +922,44 @@ final class FacturacionComprobantesHttpTest extends CIUnitTestCase
         ]);
     }
 
+    private function buildTripSchema(): void
+    {
+        $this->database->query(
+            'CREATE TABLE viajes_operativos ('
+            . 'id INTEGER PRIMARY KEY, empresa_id INTEGER NOT NULL, sucursal_id INTEGER NOT NULL, '
+            . 'numero INTEGER NOT NULL, estado VARCHAR(20) NOT NULL)'
+        );
+        $this->database->query(
+            'CREATE TABLE viaje_operativo_tramos ('
+            . 'id INTEGER PRIMARY KEY, viaje_id INTEGER NOT NULL, empresa_id INTEGER NOT NULL, '
+            . 'sucursal_id INTEGER NOT NULL, orden INTEGER NOT NULL, cliente_id INTEGER NULL, '
+            . 'origen VARCHAR(200) NOT NULL, destino VARCHAR(200) NOT NULL, fecha_fin DATE NULL, '
+            . 'flete_facturacion_ars DECIMAL(18,4) NOT NULL DEFAULT 0, anulado_at DATETIME NULL)'
+        );
+        $this->database->query(
+            'CREATE TABLE comprobantes_venta_viajes ('
+            . 'id INTEGER PRIMARY KEY AUTOINCREMENT, empresa_id INTEGER NOT NULL, '
+            . 'comprobante_id INTEGER NOT NULL, viaje_id INTEGER NOT NULL, tramo_id INTEGER NOT NULL, '
+            . 'cliente_id INTEGER NOT NULL, importe_facturado DECIMAL(18,2) NOT NULL, created_at DATETIME NULL)'
+        );
+        $this->database->query('CREATE UNIQUE INDEX uq_comprobantes_venta_viajes_tramo ON comprobantes_venta_viajes (empresa_id, tramo_id)');
+
+        $this->database->table('viajes_operativos')->insertBatch([
+            ['id' => 1, 'empresa_id' => 7, 'sucursal_id' => 1, 'numero' => 9, 'estado' => 'EN_CURSO'],
+            ['id' => 2, 'empresa_id' => 8, 'sucursal_id' => 9, 'numero' => 10, 'estado' => 'EN_CURSO'],
+        ]);
+        $this->database->table('viaje_operativo_tramos')->insertBatch([
+            ['id' => 11, 'viaje_id' => 1, 'empresa_id' => 7, 'sucursal_id' => 1, 'orden' => 1, 'cliente_id' => 10, 'origen' => 'Oberá', 'destino' => 'Posadas', 'fecha_fin' => '2026-12-10', 'flete_facturacion_ars' => '1000.0000', 'anulado_at' => null],
+            ['id' => 12, 'viaje_id' => 1, 'empresa_id' => 7, 'sucursal_id' => 1, 'orden' => 2, 'cliente_id' => 10, 'origen' => 'Posadas', 'destino' => 'Encarnación', 'fecha_fin' => '2026-12-10', 'flete_facturacion_ars' => '500.0000', 'anulado_at' => null],
+            ['id' => 13, 'viaje_id' => 1, 'empresa_id' => 7, 'sucursal_id' => 1, 'orden' => 3, 'cliente_id' => 17, 'origen' => 'Encarnación', 'destino' => 'Asunción', 'fecha_fin' => '2026-12-10', 'flete_facturacion_ars' => '700.0000', 'anulado_at' => null],
+            ['id' => 21, 'viaje_id' => 2, 'empresa_id' => 8, 'sucursal_id' => 9, 'orden' => 1, 'cliente_id' => 12, 'origen' => 'Posadas', 'destino' => 'Corrientes', 'fecha_fin' => '2026-12-10', 'flete_facturacion_ars' => '900.0000', 'anulado_at' => null],
+        ]);
+    }
+
     private function dropTables(): void
     {
         $tables = [
+            'comprobantes_venta_viajes', 'viaje_operativo_tramos', 'viajes_operativos',
             'comprobantes_venta_estados', 'comprobantes_venta_detalle', 'comprobantes_venta',
             'facturacion_emisores', 'facturacion_conexiones',
             'facturacion_referencias_contables', 'clientes',
@@ -741,6 +1033,19 @@ final class FacturacionFakeArcaGateway implements ArcaGateway
             );
         }
 
+        if ($this->statusMode === 'rechazado') {
+            return new AutorizacionResult(
+                false,
+                null,
+                null,
+                '10016',
+                'El comprobante no cumple con los requisitos.',
+                AutorizacionResult::ESTADO_RECHAZADO,
+                null,
+                $externalReference,
+            );
+        }
+
         return new AutorizacionResult(
             false,
             null,
@@ -803,5 +1108,39 @@ final class FacturacionPdfRendererFake implements ComprobantePdfRenderer
         $this->recibidoComprobante = $comprobante;
 
         return '%PDF-1.4 prueba';
+    }
+}
+
+/** Detalle mínimo del viaje para probar el enriquecimiento de facturación en HTTP. */
+final class FacturacionTripDetailFakeReadModel implements OperationalTripReadModel
+{
+    /** @param array<string,mixed> $detail */
+    public function __construct(private readonly array $detail)
+    {
+    }
+
+    public function branches(int $companyId, ?array $branchIds): array
+    {
+        return [];
+    }
+
+    public function equipmentOptions(int $companyId, ?array $branchIds): array
+    {
+        return [];
+    }
+
+    public function driverOptions(int $companyId, ?array $branchIds): array
+    {
+        return [];
+    }
+
+    public function list(int $companyId, ?array $branchIds, OperationalTripFilters $filters, int $page, int $perPage): array
+    {
+        return ['items' => [], 'total' => 0];
+    }
+
+    public function find(int $companyId, ?array $branchIds, int $tripId): ?array
+    {
+        return $this->detail;
     }
 }

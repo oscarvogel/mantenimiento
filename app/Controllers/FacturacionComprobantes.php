@@ -70,7 +70,20 @@ final class FacturacionComprobantes extends BaseController
             $actor = $this->actor();
             $payload = service('getFacturacionComprobanteForm')->execute($actor);
             $payload['links'] = $this->links();
-            $payload['old'] = $this->oldFormInput();
+            $old = $this->oldFormInput();
+
+            // Emisión desde un viaje: el prellenado revalida los tramos y
+            // arma los renglones. Sin viaje/tramos, es el formulario manual.
+            $viajeId = $this->getInt('viaje') ?? ((int) ($old['viaje'] ?? 0) ?: null);
+            $tramos = $this->request->getGet('tramos');
+            if (! is_array($tramos) || $tramos === []) {
+                $tramos = $old['tramos'] ?? [];
+            }
+            if ($viajeId !== null && $viajeId > 0 && $tramos !== []) {
+                $payload['prefill'] = service('prepararFacturaDeViajeForm')->execute($actor, $viajeId, $tramos);
+            }
+
+            $payload['old'] = $old;
             if (($payload['old']['referencia_externa'] ?? '') === '') {
                 $payload['old']['referencia_externa'] = $payload['referenciaExterna'];
             }
@@ -83,7 +96,10 @@ final class FacturacionComprobantes extends BaseController
                 $payload,
             );
         } catch (Throwable $exception) {
-            return $this->failure($exception, 'No se pudo preparar la emisión del comprobante.', '/inicio');
+            $viajeId = $this->getInt('viaje') ?? (int) (old('viaje', null, 'raw') ?? 0);
+            $location = $viajeId > 0 ? '/viajes/operativos/' . $viajeId : '/inicio';
+
+            return $this->failure($exception, 'No se pudo preparar la emisión del comprobante.', $location);
         }
     }
 
@@ -102,8 +118,19 @@ final class FacturacionComprobantes extends BaseController
                 cotizacion: (string) ($this->request->getPost('cotizacion') ?? '1.0000'),
             );
             $actor = $this->actor();
-            $command = service('prepararEmisionComprobante')->execute($actor, $input);
-            $resultado = service('emitirComprobante')->execute($actor, $command);
+
+            $viajeId = (int) ($this->request->getPost('viaje') ?? 0);
+            $tramos = $this->request->getPost('tramos');
+            $tramos = is_array($tramos) ? array_values($tramos) : [];
+
+            if ($viajeId > 0 && $tramos !== []) {
+                // El formulario es editable, pero los tramos se revalidan en
+                // el servidor antes de autorizar contra ARCA.
+                $resultado = service('emitirFacturaDeViaje')->execute($actor, $input, $viajeId, $tramos);
+            } else {
+                $command = service('prepararEmisionComprobante')->execute($actor, $input);
+                $resultado = service('emitirComprobante')->execute($actor, $command);
+            }
 
             [$level, $message] = $this->emissionMessage($resultado);
 
@@ -275,6 +302,7 @@ final class FacturacionComprobantes extends BaseController
             'store' => base_url('mantenimiento/facturacion'),
             'clientsSearch' => base_url('mantenimiento/facturacion/clientes'),
             'base' => base_url('mantenimiento/facturacion/'),
+            'trips' => base_url('viajes/operativos/'),
             'portal' => base_url('inicio'),
         ];
     }
@@ -324,6 +352,11 @@ final class FacturacionComprobantes extends BaseController
             'moneda' => (string) (old('moneda', null, 'raw') ?? ''),
             'cotizacion' => (string) (old('cotizacion', null, 'raw') ?? ''),
             'referencia_externa' => (string) (old('referencia_externa', null, 'raw') ?? ''),
+            'viaje' => (string) (old('viaje', null, 'raw') ?? ''),
+            'tramos' => array_values(array_map(
+                static fn (mixed $id): string => (string) $id,
+                is_array(old('tramos', [], 'raw')) ? old('tramos', [], 'raw') : [],
+            )),
             'renglones' => $renglones,
         ];
     }

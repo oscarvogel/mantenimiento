@@ -1,0 +1,183 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Application\Facturacion;
+
+use App\Application\Facturacion\Port\ComprobanteReadModel;
+use App\Application\Facturacion\Port\TramoFacturableReader;
+use App\Application\Identity\ActorContext;
+use App\Domain\Facturacion\Decimal;
+use DomainException;
+
+/**
+ * Arma el prellenado del formulario de emisión a partir de tramos de un viaje.
+ *
+ * La acción del viaje abre el formulario de H3a con todo cargado: cliente,
+ * tipo, renglones (uno por tramo), importes netos en pesos, moneda y
+ * cotización. El operador puede modificar todo; la validación de los tramos
+ * se repite en `EmitirFacturaDeViaje`, porque el formulario es editable y el
+ * navegador no es una fuente de verdad.
+ *
+ * Reglas:
+ * - Todos los tramos deben ser de la empresa y del viaje del actor.
+ * - Deben estar cerrados, no anulados, sin vínculo vigente, con flete en pesos
+ *   y con datos fiscales del cliente.
+ * - Todos deben compartir el mismo cliente: se factura uno por cliente.
+ * - La alícuota sugerida es 0 % para Factura C y 21 % para A/B; el operador la
+ *   puede cambiar en el formulario.
+ */
+final class PrepararFacturaDeViajeForm
+{
+    /** Código de ARCA de la alícuota 0 %. */
+    private const ARCA_IVA_CERO = 3;
+
+    /** Código de ARCA de la alícuota 21 %. */
+    private const ARCA_IVA_VEINTIUNO = 5;
+
+    public function __construct(
+        private readonly TramoFacturableReader $tramos,
+        private readonly ComprobanteReadModel $readModel,
+    ) {
+    }
+
+    /** @return array<string,mixed> */
+    public function execute(ActorContext $actor, int $viajeId, array $tramoIds): array
+    {
+        $companyId = FacturacionAccess::emit($actor);
+        $this->requireTripPermission($actor);
+
+        if ($viajeId <= 0) {
+            throw new DomainException('El viaje indicado no es válido.');
+        }
+
+        $ids = $this->normalizarIds($tramoIds);
+        if ($ids === []) {
+            throw new DomainException('Elegí al menos un tramo para facturar.');
+        }
+
+        $branchIds = $actor->hasAllCompanyBranches() ? null : $actor->branchIds();
+        if ($branchIds === []) {
+            throw new DomainException('El viaje solicitado no existe o no está autorizado.');
+        }
+
+        $todos = $this->tramos->tramosDeViaje($companyId, $viajeId, $branchIds);
+        $elegidos = $this->seleccionar($todos, $ids);
+        $this->validarConjunto($elegidos);
+
+        $primero = $elegidos[0];
+        $tipo = 11;
+        $alicuotaId = $this->alicuotaSugerida($companyId, $tipo);
+
+        $renglones = [];
+        foreach ($elegidos as $tramo) {
+            $renglones[] = [
+                'descripcion' => $tramo->descripcion($tramo->viajeNumero, $tramo->orden),
+                'cantidad' => '1.0000',
+                'precio_unitario' => $tramo->fleteFacturacionArs,
+                'alicuota_iva_id' => $alicuotaId,
+                'tramo_id' => $tramo->tramoId,
+            ];
+        }
+
+        return [
+            'viaje_id' => $viajeId,
+            'viaje_numero' => $primero->viajeNumero,
+            'tramos' => array_map(static fn (TramoFacturable $tramo): int => $tramo->tramoId, $elegidos),
+            'cliente_id' => $primero->clienteId,
+            'cliente_nombre' => $primero->clienteNombre,
+            'cliente_documento' => $primero->documento,
+            'tipo_comprobante' => $tipo,
+            'punto_venta' => 1,
+            'concepto' => 2,
+            'fecha' => date('Y-m-d'),
+            'moneda' => 'PES',
+            'cotizacion' => '1.0000',
+            'renglones' => $renglones,
+            'total_neto' => $this->sumarNeto($elegidos),
+        ];
+    }
+
+    private function requireTripPermission(ActorContext $actor): void
+    {
+        if (! $actor->hasPermission('viajes.ver')) {
+            throw new DomainException('No tenés permiso para consultar el viaje del que querés facturar.');
+        }
+    }
+
+    /**
+     * @param array<int, TramoFacturable> $todos
+     * @param list<int> $ids
+     * @return list<TramoFacturable>
+     */
+    private function seleccionar(array $todos, array $ids): array
+    {
+        $elegidos = [];
+        foreach ($ids as $id) {
+            if (! isset($todos[$id])) {
+                throw new DomainException('Uno de los tramos elegidos no existe, no pertenece al viaje o fue anulado.');
+            }
+            $elegidos[] = $todos[$id];
+        }
+
+        usort($elegidos, static fn (TramoFacturable $a, TramoFacturable $b): int => $a->orden <=> $b->orden);
+
+        return $elegidos;
+    }
+
+    /** @param list<TramoFacturable> $elegidos */
+    private function validarConjunto(array $elegidos): void
+    {
+        $clientes = [];
+        foreach ($elegidos as $tramo) {
+            if (! $tramo->puedeFacturar) {
+                throw new DomainException(
+                    'El tramo ' . $tramo->orden . ' no se puede facturar: ' . ($tramo->motivoBloqueo ?? 'revisá sus datos.')
+                );
+            }
+            $clientes[(int) $tramo->clienteId] = true;
+        }
+
+        if (count($clientes) > 1) {
+            throw new DomainException('Los tramos elegidos son de clientes distintos: facturá un cliente por comprobante.');
+        }
+    }
+
+    private function alicuotaSugerida(int $companyId, int $tipo): int
+    {
+        $codigo = in_array($tipo, [11, 12, 13], true) ? self::ARCA_IVA_CERO : self::ARCA_IVA_VEINTIUNO;
+        $alicuotas = $this->readModel->alicuotas($companyId);
+        foreach ($alicuotas as $alicuota) {
+            if ((int) $alicuota['codigo_arca'] === $codigo) {
+                return (int) $alicuota['id'];
+            }
+        }
+
+        return $alicuotas === [] ? 0 : (int) $alicuotas[0]['id'];
+    }
+
+    /** @param list<TramoFacturable> $tramos */
+    private function sumarNeto(array $tramos): string
+    {
+        $total = 0;
+        foreach ($tramos as $tramo) {
+            $total += Decimal::parse($tramo->importeNeto(), 2, 'neto del tramo');
+        }
+
+        return Decimal::format($total, 2);
+    }
+
+    /** @return list<int> */
+    private function normalizarIds(array $tramoIds): array
+    {
+        $ids = [];
+        foreach ($tramoIds as $id) {
+            $valor = (int) $id;
+            if ($valor > 0) {
+                $ids[$valor] = true;
+            }
+        }
+
+        return array_keys($ids);
+    }
+}

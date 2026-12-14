@@ -19,6 +19,7 @@ use DomainException;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\Facturacion\GuionArcaGateway;
 use Tests\Support\Facturacion\InMemoryComprobanteRepository;
+use Tests\Support\Facturacion\InMemoryComprobanteViajeRepository;
 use Tests\Support\Facturacion\InmediataFacturacionUnitOfWork;
 use Tests\Support\Facturacion\RelojFacturacionFijo;
 
@@ -93,14 +94,70 @@ final class ConsultarEstadoComprobanteTest extends TestCase
         }
     }
 
-    private function caso(InMemoryComprobanteRepository $repositorio, GuionArcaGateway $arca): ConsultarEstadoComprobante
+    public function testUnRechazoDefinitivoLiberaLosTramosDelViaje(): void
     {
+        $repositorio = new InMemoryComprobanteRepository();
+        $id = $repositorio->createDraft($this->comprobantePendiente());
+
+        $vinculos = new InMemoryComprobanteViajeRepository();
+        $vinculos->sembrar(7, $id, 11);
+
+        $arca = new GuionArcaGateway();
+        $arca->encolarConsulta($this->rechazado());
+
+        $resultado = $this->caso($repositorio, $arca, $vinculos)->execute($this->actor(), $id);
+
+        self::assertSame(Comprobante::RECHAZADO, $resultado->estado);
+        self::assertSame(1, $vinculos->liberaciones);
+        self::assertSame([], $vinculos->links());
+    }
+
+    public function testUnPendienteQueSiguePendienteConservaElVinculo(): void
+    {
+        $repositorio = new InMemoryComprobanteRepository();
+        $id = $repositorio->createDraft($this->comprobantePendiente());
+
+        $vinculos = new InMemoryComprobanteViajeRepository();
+        $vinculos->sembrar(7, $id, 11);
+
+        $arca = new GuionArcaGateway();
+        $arca->encolarConsulta($this->pendiente());
+
+        $this->caso($repositorio, $arca, $vinculos)->execute($this->actor(), $id);
+
+        self::assertSame(0, $vinculos->liberaciones);
+        self::assertCount(1, $vinculos->links());
+    }
+
+    public function testUnAutorizadoConservaElVinculo(): void
+    {
+        $repositorio = new InMemoryComprobanteRepository();
+        $id = $repositorio->createDraft($this->comprobantePendiente());
+
+        $vinculos = new InMemoryComprobanteViajeRepository();
+        $vinculos->sembrar(7, $id, 11);
+
+        $arca = new GuionArcaGateway();
+        $arca->encolarConsulta($this->autorizado());
+
+        $this->caso($repositorio, $arca, $vinculos)->execute($this->actor(), $id);
+
+        self::assertSame(0, $vinculos->liberaciones);
+        self::assertCount(1, $vinculos->links());
+    }
+
+    private function caso(
+        InMemoryComprobanteRepository $repositorio,
+        GuionArcaGateway $arca,
+        ?InMemoryComprobanteViajeRepository $vinculos = null,
+    ): ConsultarEstadoComprobante {
         return new ConsultarEstadoComprobante(
             $repositorio,
             new InmediataFacturacionUnitOfWork(),
             new RelojFacturacionFijo(new DateTimeImmutable('2026-12-11 10:00:00')),
             $arca,
             new AplicadorResultadoArca(),
+            $vinculos,
         );
     }
 
@@ -153,6 +210,17 @@ final class ConsultarEstadoComprobanteTest extends TestCase
             aprobado: false,
             mensaje: 'El portal todavía está procesando el comprobante.',
             estado: AutorizacionResult::ESTADO_PENDIENTE,
+            referenciaExterna: 'ref-1',
+        );
+    }
+
+    private function rechazado(): AutorizacionResult
+    {
+        return new AutorizacionResult(
+            aprobado: false,
+            codigo: '10016',
+            mensaje: 'El comprobante no cumple con los requisitos.',
+            estado: AutorizacionResult::ESTADO_RECHAZADO,
             referenciaExterna: 'ref-1',
         );
     }

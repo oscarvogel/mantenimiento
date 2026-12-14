@@ -5,8 +5,11 @@ declare(strict_types=1);
 namespace App\Application\Facturacion;
 
 use App\Application\Facturacion\Port\ComprobanteReadModel;
+use App\Application\Facturacion\Port\ComprobanteViajeRepository;
+use App\Application\Facturacion\Port\TramoFacturableReader;
 use App\Application\Identity\ActorContext;
 use App\Domain\Facturacion\Comprobante;
+use App\Domain\Facturacion\Decimal;
 use DomainException;
 
 /**
@@ -19,8 +22,11 @@ use DomainException;
  */
 final class GetComprobanteFicha
 {
-    public function __construct(private readonly ComprobanteReadModel $readModel)
-    {
+    public function __construct(
+        private readonly ComprobanteReadModel $readModel,
+        private readonly ?ComprobanteViajeRepository $vinculos = null,
+        private readonly ?TramoFacturableReader $tramos = null,
+    ) {
     }
 
     /** @return array<string,mixed> */
@@ -52,8 +58,71 @@ final class GetComprobanteFicha
                 ? 'Solo se puede reimprimir un comprobante autorizado por ARCA, con número y CAE.'
                 : 'No tenés permiso para reimprimir comprobantes de venta.');
         $ficha['resultado'] = $this->resultado($ficha);
+        $ficha['viajes'] = $this->viajes($companyId, $comprobanteId);
 
         return $ficha;
+    }
+
+    /**
+     * Viajes y tramos vinculados a la factura. Viajes responde por el tramo
+     * (número de viaje, origen y destino); Facturación solo aporta el vínculo
+     * y el importe.
+     *
+     * @return list<array<string,mixed>>
+     */
+    private function viajes(int $companyId, int $comprobanteId): array
+    {
+        if ($this->vinculos === null || $this->tramos === null) {
+            return [];
+        }
+
+        $links = $this->vinculos->porComprobante($companyId, $comprobanteId);
+        if ($links === []) {
+            return [];
+        }
+
+        $descripciones = $this->tramos->porIds($companyId, array_column($links, 'tramo_id'));
+
+        $viajes = [];
+        foreach ($links as $link) {
+            $tramo = $descripciones[$link['tramo_id']] ?? null;
+            $viajeId = $link['viaje_id'];
+            $viajes[$viajeId] ??= [
+                'viaje_id' => $viajeId,
+                'viaje_numero' => $tramo?->viajeNumero,
+                'total' => '0.00',
+                'tramos' => [],
+            ];
+
+            $importe = $this->decimal($link['importe_facturado']);
+            $viajes[$viajeId]['tramos'][] = [
+                'tramo_id' => $link['tramo_id'],
+                'orden' => $tramo?->orden,
+                'origen' => $tramo?->origen,
+                'destino' => $tramo?->destino,
+                'cliente_id' => $link['cliente_id'],
+                'importe' => $importe,
+            ];
+            $viajes[$viajeId]['total'] = Decimal::format(
+                Decimal::parse($viajes[$viajeId]['total'], 2, 'total vinculado')
+                    + Decimal::parse($importe, 2, 'importe vinculado'),
+                2,
+            );
+        }
+
+        return array_values($viajes);
+    }
+
+    private function decimal(mixed $valor): string
+    {
+        $texto = trim((string) ($valor ?? ''));
+        if (preg_match('/^\d+(?:\.\d+)?$/', $texto) !== 1) {
+            return '0.00';
+        }
+
+        [$entero, $fraccion] = array_pad(explode('.', $texto, 2), 2, '');
+
+        return $entero . '.' . str_pad(substr($fraccion, 0, 2), 2, '0', STR_PAD_RIGHT);
     }
 
     /** @param array<string,mixed> $ficha @return array<string,string>|null */

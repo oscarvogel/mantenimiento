@@ -23,6 +23,11 @@ const conceptos = computed(() => props.data.conceptos ?? [])
 const monedas = computed(() => props.data.monedas ?? [])
 const alicuotas = computed(() => props.data.alicuotas ?? [])
 const old = props.data.old ?? {}
+// Prellenado cuando la emisión viene de un viaje (H3c). El operador puede
+// modificar todo; los ids de viaje y tramos viajan ocultos y el servidor los
+// revalida.
+const prefill = props.data.prefill ?? null
+const prefilled = Boolean(prefill && prefill.viaje_id && (prefill.tramos ?? []).length > 0)
 
 const currencyLabel = (currency) => ({ PES: 'ARS', DOL: 'USD', EUR: 'EUR' }[currency] ?? currency ?? 'ARS')
 
@@ -47,20 +52,30 @@ const emptyLine = () => ({
 })
 
 const form = reactive({
-  clienteId: old.cliente_id || '',
-  clienteNombre: old.cliente_nombre || '',
-  clienteDocumento: old.cliente_documento || '',
-  puedeFacturar: null,
-  tipoComprobante: Number(old.tipo_comprobante || props.data.defaultTipo || 11),
-  puntoVenta: String(old.punto_venta || props.data.defaultPuntoVenta || 1),
-  concepto: Number(old.concepto || 1),
-  fecha: old.fecha || props.data.today || new Date().toISOString().slice(0, 10),
-  moneda: old.moneda || 'PES',
-  cotizacion: old.cotizacion || '1.0000',
+  clienteId: old.cliente_id || prefill?.cliente_id || '',
+  clienteNombre: old.cliente_nombre || prefill?.cliente_nombre || '',
+  clienteDocumento: old.cliente_documento || prefill?.cliente_documento || '',
+  puedeFacturar: prefilled ? true : null,
+  tipoComprobante: Number(old.tipo_comprobante || prefill?.tipo_comprobante || props.data.defaultTipo || 11),
+  puntoVenta: String(old.punto_venta || prefill?.punto_venta || props.data.defaultPuntoVenta || 1),
+  concepto: Number(old.concepto || prefill?.concepto || 1),
+  fecha: old.fecha || prefill?.fecha || props.data.today || new Date().toISOString().slice(0, 10),
+  moneda: old.moneda || prefill?.moneda || 'PES',
+  cotizacion: old.cotizacion || prefill?.cotizacion || '1.0000',
   referenciaExterna: old.referencia_externa || props.data.referenciaExterna || '',
 })
 
+const viajeId = computed(() => String(old.viaje || prefill?.viaje_id || ''))
+const tramoIds = computed(() => {
+  const desdeOld = Array.isArray(old.tramos) ? old.tramos.filter((id) => String(id ?? '') !== '') : []
+  const ids = desdeOld.length > 0 ? desdeOld : (prefill?.tramos ?? [])
+
+  return ids.map((id) => String(id))
+})
+const facturandoViaje = computed(() => viajeId.value !== '' && tramoIds.value.length > 0)
+
 const oldLines = Array.isArray(old.renglones) && old.renglones.length > 0 ? old.renglones : null
+const prefillLines = Array.isArray(prefill?.renglones) && prefill.renglones.length > 0 ? prefill.renglones : null
 const lines = ref(oldLines
   ? oldLines.map((line) => ({
       descripcion: line.descripcion ?? '',
@@ -68,7 +83,14 @@ const lines = ref(oldLines
       precioUnitario: line.precio_unitario ?? '',
       alicuotaIvaId: line.alicuota_iva_id ?? recommendedAlicuotaId(form.tipoComprobante),
     }))
-  : [emptyLine()])
+  : prefillLines
+    ? prefillLines.map((line) => ({
+        descripcion: line.descripcion ?? '',
+        cantidad: line.cantidad ?? '1',
+        precioUnitario: line.precio_unitario ?? '',
+        alicuotaIvaId: line.alicuota_iva_id ?? recommendedAlicuotaId(form.tipoComprobante),
+      }))
+    : [emptyLine()])
 
 const initialOptions = computed(() => {
   if (!form.clienteId) return []
@@ -172,11 +194,21 @@ const canSubmit = computed(() => Boolean(form.clienteId)
       :back="{ href: links.list ?? '/mantenimiento/facturacion', label: 'Volver a comprobantes' }"
     />
 
+    <p v-if="facturandoViaje && prefill" class="mb-4 rounded-xl border border-info/30 bg-info-subtle px-4 py-3 text-sm text-info-strong" data-testid="factura-viaje-prefill">
+      Estás facturando {{ tramoIds.length }} {{ tramoIds.length === 1 ? 'tramo' : 'tramos' }} del viaje
+      <strong>#{{ prefill?.viaje_numero ?? '' }}</strong>. Los importes son netos en pesos; revisá el tipo de comprobante y el IVA antes de autorizar.
+      <a :href="`${links.trips ?? '/viajes/operativos/'}${viajeId}`" class="font-semibold underline">Volver al viaje</a>
+    </p>
+
     <form method="post" :action="links.store ?? links.list" data-testid="comprobante-form">
       <input type="hidden" :name="csrf.name" :value="csrf.hash" />
       <input type="hidden" name="referencia_externa" :value="form.referenciaExterna" />
       <input type="hidden" name="cliente_nombre" :value="form.clienteNombre" />
       <input type="hidden" name="cliente_documento" :value="form.clienteDocumento" />
+      <template v-if="facturandoViaje">
+        <input type="hidden" name="viaje" :value="viajeId" />
+        <input v-for="tramoId in tramoIds" :key="tramoId" type="hidden" name="tramos[]" :value="tramoId" />
+      </template>
 
       <PanelCard title="Datos del comprobante">
         <div class="grid gap-4 lg:grid-cols-[minmax(0,1.4fr)_repeat(3,minmax(0,1fr))]">

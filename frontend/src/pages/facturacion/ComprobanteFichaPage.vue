@@ -20,7 +20,9 @@ const csrf = computed(() => props.data.csrf ?? {})
 const cliente = computed(() => props.data.cliente ?? {})
 const renglones = computed(() => props.data.renglones ?? [])
 const historial = computed(() => props.data.historial ?? [])
+const viajes = computed(() => props.data.viajes ?? [])
 const resultado = computed(() => props.data.resultado ?? null)
+const tripUrl = (viajeId) => `${links.value.trips ?? '/viajes/operativos/'}${viajeId}`
 const currencyLabel = (currency) => ({ PES: 'ARS', DOL: 'USD', EUR: 'EUR' }[currency] ?? currency ?? 'ARS')
 
 const money = (value, currency = props.data.moneda) => formatMoney(Number(value ?? 0), currencyLabel(currency))
@@ -106,6 +108,22 @@ const fmtDateTime = (value) => {
           <p v-if="data.estado === 'AUTORIZADO'" class="mt-4 rounded-lg border border-success/30 bg-success-subtle px-3 py-2 text-xs text-success-strong">
             Un comprobante autorizado no se reemite. Si necesitás revertirlo, se emite una nota de crédito asociada.
           </p>
+        </PanelCard>
+
+        <PanelCard v-if="viajes.length > 0" title="Viajes facturados" :count="viajes.length" data-testid="ficha-viajes">
+          <div v-for="viaje in viajes" :key="viaje.viaje_id" class="space-y-2 border-b border-border-subtle py-3 first:pt-0 last:border-0 last:pb-0">
+            <p class="flex flex-wrap items-center justify-between gap-2 text-sm">
+              <a :href="tripUrl(viaje.viaje_id)" class="font-semibold text-primary hover:text-primary-hover">
+                Viaje #{{ viaje.viaje_numero ?? viaje.viaje_id }}
+              </a>
+              <span class="text-xs text-ink-muted">Neto vinculado {{ money(viaje.total) }}</span>
+            </p>
+            <ul class="space-y-1 text-xs text-ink-muted">
+              <li v-for="tramo in viaje.tramos" :key="tramo.tramo_id">
+                Tramo {{ tramo.orden ?? '—' }}: {{ tramo.origen ?? '—' }} → {{ tramo.destino ?? '—' }} · {{ money(tramo.importe) }}
+              </li>
+            </ul>
+          </div>
         </PanelCard>
 
         <PanelCard title="Renglones" :count="renglones.length">
