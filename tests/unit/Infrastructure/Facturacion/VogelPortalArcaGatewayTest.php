@@ -200,6 +200,43 @@ final class VogelPortalArcaGatewayTest extends TestCase
         yield 'nota de credito C' => [13];
     }
 
+    public function testConceptoDosEnviaLasTresFechasDeServicioEnFormatoYmd(): void
+    {
+        $http = new VogelPortalFakeHttpClient();
+        $http->queuePost($this->response(200, $this->autorizada()));
+
+        $this->gateway($http)->authorize($this->comprobante([
+            'concepto' => 2,
+            'fechaServicioDesde' => new DateTimeImmutable('2026-12-01'),
+            'fechaServicioHasta' => new DateTimeImmutable('2026-12-31'),
+            'fechaVencimientoPago' => new DateTimeImmutable('2027-01-15'),
+        ]));
+
+        $body = $http->calls[0]['options']['json'];
+        self::assertSame(2, $body['concepto']);
+        self::assertSame('20261201', $body['fch_serv_desde']);
+        self::assertSame('20261231', $body['fch_serv_hasta']);
+        self::assertSame('20270115', $body['fch_vto_pago']);
+    }
+
+    public function testConceptoUnoNoEnviaFechasDeServicioAunqueVenganCargadas(): void
+    {
+        $http = new VogelPortalFakeHttpClient();
+        $http->queuePost($this->response(200, $this->autorizada()));
+
+        $this->gateway($http)->authorize($this->comprobante([
+            'concepto' => 1,
+            'fechaServicioDesde' => new DateTimeImmutable('2026-12-01'),
+            'fechaServicioHasta' => new DateTimeImmutable('2026-12-31'),
+            'fechaVencimientoPago' => new DateTimeImmutable('2027-01-15'),
+        ]));
+
+        $body = $http->calls[0]['options']['json'];
+        self::assertArrayNotHasKey('fch_serv_desde', $body);
+        self::assertArrayNotHasKey('fch_serv_hasta', $body);
+        self::assertArrayNotHasKey('fch_vto_pago', $body);
+    }
+
     public function testNotaDeCreditoIncluyeCbtesAsoc(): void
     {
         $http = new VogelPortalFakeHttpClient();

@@ -175,6 +175,52 @@ final class CodeIgniterComprobanteRepositoryTest extends CIUnitTestCase
         $repositorio->createDraft($this->comprobanteDePrueba(7, 5, 55, 'ref-unica'));
     }
 
+    public function testPersisteYLeeLasFechasDeServicio(): void
+    {
+        $repositorio = new CodeIgniterComprobanteRepository($this->database);
+        $id = $repositorio->createDraft(Comprobante::crearBorrador(
+            empresaId: 7,
+            clienteId: 5,
+            tipoComprobante: 11,
+            puntoVenta: 1,
+            referenciaExterna: ReferenciaExterna::desde('repo-servicios'),
+            fecha: new DateTimeImmutable('2026-12-11'),
+            concepto: 2,
+            renglones: [
+                new DetalleComprobante(
+                    1,
+                    'Servicio de transporte',
+                    Cantidad::desdeString('1.0000'),
+                    PrecioUnitario::desdeString('100.0000'),
+                    new AlicuotaIva(55, '21.000'),
+                ),
+            ],
+            fechaServicioDesde: new DateTimeImmutable('2026-11-01'),
+            fechaServicioHasta: new DateTimeImmutable('2026-11-30'),
+            fechaVencimientoPago: new DateTimeImmutable('2026-12-11'),
+        ));
+
+        $persistido = $repositorio->findForUpdate(7, $id);
+
+        self::assertNotNull($persistido);
+        self::assertSame('2026-11-01', $persistido->fechaServicioDesde()?->format('Y-m-d'));
+        self::assertSame('2026-11-30', $persistido->fechaServicioHasta()?->format('Y-m-d'));
+        self::assertSame('2026-12-11', $persistido->fechaVencimientoPago()?->format('Y-m-d'));
+    }
+
+    public function testUnComprobanteSinFechasDeServicioSeLeeConNull(): void
+    {
+        $repositorio = new CodeIgniterComprobanteRepository($this->database);
+        $id = $repositorio->createDraft($this->comprobanteDePrueba());
+
+        $persistido = $repositorio->findForUpdate(7, $id);
+
+        self::assertNotNull($persistido);
+        self::assertNull($persistido->fechaServicioDesde());
+        self::assertNull($persistido->fechaServicioHasta());
+        self::assertNull($persistido->fechaVencimientoPago());
+    }
+
     private function comprobanteDePrueba(
         int $empresaId = 7,
         int $clienteId = 5,
@@ -237,7 +283,8 @@ final class CodeIgniterComprobanteRepositoryTest extends CIUnitTestCase
             . 'observaciones TEXT NULL, anulado TINYINT NOT NULL DEFAULT 0, anulacion_motivo VARCHAR(255) NULL,'
             . 'emisor_cuit VARCHAR(11) NULL, emisor_razon_social VARCHAR(180) NULL, emisor_domicilio VARCHAR(240) NULL,'
             . 'emisor_condicion_iva_id INT NULL, emisor_ingresos_brutos VARCHAR(40) NULL, emisor_inicio_actividades DATE NULL,'
-            . 'emisor_cuit_certificado VARCHAR(11) NULL, created_at DATETIME NULL, updated_at DATETIME NULL)'
+            . 'emisor_cuit_certificado VARCHAR(11) NULL, fecha_servicio_desde DATE NULL, '
+            . 'fecha_servicio_hasta DATE NULL, fecha_vencimiento_pago DATE NULL, created_at DATETIME NULL, updated_at DATETIME NULL)'
         );
         $this->database->query(
             'CREATE UNIQUE INDEX uq_comprobantes_venta_numero'

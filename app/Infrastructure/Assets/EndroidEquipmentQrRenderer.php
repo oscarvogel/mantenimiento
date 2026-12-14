@@ -12,7 +12,7 @@ final class EndroidEquipmentQrRenderer implements EquipmentQrRenderer
 {
     public function renderSvg(string $value): string
     {
-        $qrCode = QrCode::create($value)->setSize(360)->setMargin(16);
+        $qrCode = new QrCode(data: $value, size: 360, margin: 16);
 
         return (new SvgWriter())->write($qrCode)->getString();
     }

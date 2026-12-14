@@ -20,8 +20,11 @@ const csrf = computed(() => props.data.csrf ?? {})
 const cliente = computed(() => props.data.cliente ?? {})
 const renglones = computed(() => props.data.renglones ?? [])
 const historial = computed(() => props.data.historial ?? [])
+const viajes = computed(() => props.data.viajes ?? [])
 const resultado = computed(() => props.data.resultado ?? null)
+const tripUrl = (viajeId) => `${links.value.trips ?? '/viajes/operativos/'}${viajeId}`
 const currencyLabel = (currency) => ({ PES: 'ARS', DOL: 'USD', EUR: 'EUR' }[currency] ?? currency ?? 'ARS')
+const currencyName = (currency) => ({ PES: 'Pesos', DOL: 'Dólares', EUR: 'Euros' }[currency] ?? currency ?? 'Pesos')
 
 const money = (value, currency = props.data.moneda) => formatMoney(Number(value ?? 0), currencyLabel(currency))
 const fmtDate = (value) => {
@@ -39,6 +42,12 @@ const fmtDateTime = (value) => {
 
   return time ? `${date} ${time}` : date
 }
+const periodoServicio = computed(() => {
+  const desde = props.data.fecha_servicio_desde ? fmtDate(props.data.fecha_servicio_desde) : ''
+  const hasta = props.data.fecha_servicio_hasta ? fmtDate(props.data.fecha_servicio_hasta) : ''
+
+  return desde && hasta ? `${desde} – ${hasta}` : (desde || hasta)
+})
 </script>
 
 <template>
@@ -97,8 +106,10 @@ const fmtDateTime = (value) => {
             <div><dt class="text-xs font-semibold text-ink-muted">Fecha</dt><dd class="mt-0.5 font-semibold text-ink">{{ fmtDate(data.fecha) }}</dd></div>
             <div><dt class="text-xs font-semibold text-ink-muted">Concepto</dt><dd class="mt-0.5 font-semibold text-ink">{{ data.concepto_label || '—' }}</dd></div>
             <div class="sm:col-span-2"><dt class="text-xs font-semibold text-ink-muted">Cliente</dt><dd class="mt-0.5 font-semibold text-ink">{{ cliente.nombre || '—' }}</dd><dd class="text-xs text-ink-muted">{{ cliente.tipo_documento_label ? `${cliente.tipo_documento_label} ` : '' }}{{ cliente.documento || 'Sin documento fiscal' }}<template v-if="cliente.condicion_iva_label"> · {{ cliente.condicion_iva_label }}</template></dd></div>
-            <div><dt class="text-xs font-semibold text-ink-muted">Moneda</dt><dd class="mt-0.5 font-semibold text-ink">{{ data.moneda }}<span class="block text-xs font-normal text-ink-muted">Cotización {{ data.cotizacion }}</span></dd></div>
+            <div><dt class="text-xs font-semibold text-ink-muted">Moneda</dt><dd class="mt-0.5 font-semibold text-ink">{{ currencyName(data.moneda) }}<span v-if="data.moneda !== 'PES'" class="block text-xs font-normal text-ink-muted">Cotización {{ data.cotizacion }}</span></dd></div>
             <div><dt class="text-xs font-semibold text-ink-muted">CAE</dt><dd class="mt-0.5 font-mono text-sm font-semibold text-ink">{{ data.cae || 'Sin CAE' }}</dd><dd v-if="data.cae_vencimiento" class="text-xs text-ink-muted">Vence {{ fmtDate(data.cae_vencimiento) }}</dd></div>
+            <div v-if="data.fecha_servicio_desde || data.fecha_servicio_hasta"><dt class="text-xs font-semibold text-ink-muted">Período del servicio</dt><dd class="mt-0.5 font-semibold text-ink" data-testid="ficha-periodo-servicio">{{ periodoServicio }}</dd></div>
+            <div v-if="data.fecha_vencimiento_pago"><dt class="text-xs font-semibold text-ink-muted">Vencimiento del pago</dt><dd class="mt-0.5 font-semibold text-ink" data-testid="ficha-vencimiento-pago">{{ fmtDate(data.fecha_vencimiento_pago) }}</dd></div>
             <div><dt class="text-xs font-semibold text-ink-muted">Estado</dt><dd class="mt-1"><StatusBadge :status="data.estado" /></dd></div>
             <div class="sm:col-span-2 lg:col-span-3"><dt class="text-xs font-semibold text-ink-muted">Referencia externa</dt><dd class="mt-0.5 break-all font-mono text-xs text-ink-muted">{{ data.referencia_externa }}</dd></div>
             <div v-if="data.observaciones" class="sm:col-span-2 lg:col-span-3"><dt class="text-xs font-semibold text-ink-muted">Observaciones</dt><dd class="mt-0.5 whitespace-pre-line text-sm text-ink">{{ data.observaciones }}</dd></div>
@@ -106,6 +117,22 @@ const fmtDateTime = (value) => {
           <p v-if="data.estado === 'AUTORIZADO'" class="mt-4 rounded-lg border border-success/30 bg-success-subtle px-3 py-2 text-xs text-success-strong">
             Un comprobante autorizado no se reemite. Si necesitás revertirlo, se emite una nota de crédito asociada.
           </p>
+        </PanelCard>
+
+        <PanelCard v-if="viajes.length > 0" title="Viajes facturados" :count="viajes.length" data-testid="ficha-viajes">
+          <div v-for="viaje in viajes" :key="viaje.viaje_id" class="space-y-2 border-b border-border-subtle py-3 first:pt-0 last:border-0 last:pb-0">
+            <p class="flex flex-wrap items-center justify-between gap-2 text-sm">
+              <a :href="tripUrl(viaje.viaje_id)" class="font-semibold text-primary hover:text-primary-hover">
+                Viaje #{{ viaje.viaje_numero ?? viaje.viaje_id }}
+              </a>
+              <span class="text-xs text-ink-muted">Neto vinculado {{ money(viaje.total) }}</span>
+            </p>
+            <ul class="space-y-1 text-xs text-ink-muted">
+              <li v-for="tramo in viaje.tramos" :key="tramo.tramo_id">
+                Tramo {{ tramo.orden ?? '—' }}: {{ tramo.origen ?? '—' }} → {{ tramo.destino ?? '—' }} · {{ money(tramo.importe) }}
+              </li>
+            </ul>
+          </div>
         </PanelCard>
 
         <PanelCard title="Renglones" :count="renglones.length">
@@ -145,7 +172,6 @@ const fmtDateTime = (value) => {
                 <span class="text-xs text-ink-muted">{{ fmtDateTime(estado.fecha) }}</span>
               </div>
               <p v-if="estado.codigo" class="mt-1 text-xs font-semibold text-ink">Código {{ estado.codigo }}</p>
-              <p v-if="estado.detalle" class="mt-1 whitespace-pre-line text-sm text-ink-muted">{{ estado.detalle }}</p>
             </li>
           </ol>
         </PanelCard>

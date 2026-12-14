@@ -307,6 +307,61 @@ final class EmitirComprobanteTest extends TestCase
         self::assertSame([], $repositorio->snapshotFor($resultado->comprobanteId));
     }
 
+    public function testUnConceptoServicioSinLasTresFechasFallaAntesDelPortal(): void
+    {
+        [$caso, $repositorio, $arca] = $this->armar();
+
+        try {
+            $caso->execute($this->actor(), $this->comando('ref-servicio-sin-fechas', concepto: 2));
+            self::fail('Un comprobante de servicios sin período no se emite.');
+        } catch (DomainException $exception) {
+            self::assertStringContainsString('desde cuándo', $exception->getMessage());
+            self::assertCount(0, $arca->authorizeCalls);
+            self::assertSame(0, $repositorio->count());
+        }
+    }
+
+    public function testUnConceptoServicioLlevaElPeriodoYElVencimientoAlPortal(): void
+    {
+        [$caso, , $arca] = $this->armar();
+        $arca->encolarAutorizacion($this->autorizado('ref-servicio'));
+
+        $resultado = $caso->execute($this->actor(), $this->comando(
+            referencia: 'ref-servicio',
+            concepto: 2,
+            desde: new DateTimeImmutable('2026-12-01'),
+            hasta: new DateTimeImmutable('2026-12-31'),
+            vencimientoPago: new DateTimeImmutable('2027-01-15'),
+        ));
+
+        self::assertSame(Comprobante::AUTORIZADO, $resultado->estado);
+        $enviado = $arca->authorizeCalls[0];
+        self::assertSame(2, $enviado->concepto);
+        self::assertSame('2026-12-01', $enviado->fechaServicioDesde?->format('Y-m-d'));
+        self::assertSame('2026-12-31', $enviado->fechaServicioHasta?->format('Y-m-d'));
+        self::assertSame('2027-01-15', $enviado->fechaVencimientoPago?->format('Y-m-d'));
+    }
+
+    public function testUnConceptoProductosDescartaLasFechasDeServicio(): void
+    {
+        [$caso, , $arca] = $this->armar();
+        $arca->encolarAutorizacion($this->autorizado('ref-producto'));
+
+        $caso->execute($this->actor(), $this->comando(
+            referencia: 'ref-producto',
+            concepto: 1,
+            desde: new DateTimeImmutable('2026-12-01'),
+            hasta: new DateTimeImmutable('2026-12-31'),
+            vencimientoPago: new DateTimeImmutable('2027-01-15'),
+        ));
+
+        $enviado = $arca->authorizeCalls[0];
+        self::assertSame(1, $enviado->concepto);
+        self::assertNull($enviado->fechaServicioDesde);
+        self::assertNull($enviado->fechaServicioHasta);
+        self::assertNull($enviado->fechaVencimientoPago);
+    }
+
     /**
      * @return array{EmitirComprobante, InMemoryComprobanteRepository, GuionArcaGateway}
      */
@@ -353,8 +408,14 @@ final class EmitirComprobanteTest extends TestCase
         return new ClienteFiscal($id, 'Cliente de prueba', $doc, $tipo, $iva);
     }
 
-    private function comando(string $referencia = 'ref-1', int $clienteId = 5): EmitirComprobanteCommand
-    {
+    private function comando(
+        string $referencia = 'ref-1',
+        int $clienteId = 5,
+        int $concepto = 1,
+        ?DateTimeImmutable $desde = null,
+        ?DateTimeImmutable $hasta = null,
+        ?DateTimeImmutable $vencimientoPago = null,
+    ): EmitirComprobanteCommand {
         return new EmitirComprobanteCommand(
             clienteId: $clienteId,
             tipoComprobante: 6,
@@ -364,6 +425,10 @@ final class EmitirComprobanteTest extends TestCase
             renglones: [
                 new DetalleComprobanteInput('Servicio de mantenimiento', '1.0000', '100.0000', 5, '21.000'),
             ],
+            concepto: $concepto,
+            fechaServicioDesde: $desde,
+            fechaServicioHasta: $hasta,
+            fechaVencimientoPago: $vencimientoPago,
         );
     }
 

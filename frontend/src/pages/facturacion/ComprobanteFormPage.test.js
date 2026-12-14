@@ -102,4 +102,114 @@ describe('página de emisión de comprobantes', () => {
 
     expect(reference.attributes('value')).toBe('fact-formulario-1')
   })
+
+  it('prellena cliente, renglones e ids ocultos cuando la emisión viene de un viaje', async () => {
+    const wrapper = mount(ComprobanteFormPage, { props: { data: data({
+      old: { referencia_externa: 'fact-formulario-1' },
+      prefill: {
+        viaje_id: 1,
+        viaje_numero: 9,
+        tramos: [11, 12],
+        cliente_id: 10,
+        cliente_nombre: 'Acme S.A.',
+        cliente_documento: '30-71234567-8',
+        tipo_comprobante: 11,
+        punto_venta: 1,
+        concepto: 2,
+        fecha: '2026-12-12',
+        moneda: 'PES',
+        cotizacion: '1.0000',
+        renglones: [
+          { descripcion: 'Flete viaje #9 tramo 1: Oberá → Posadas', cantidad: '1.0000', precio_unitario: '1000.0000', alicuota_iva_id: 1 },
+          { descripcion: 'Flete viaje #9 tramo 2: Posadas → Encarnación', cantidad: '1.0000', precio_unitario: '500.0000', alicuota_iva_id: 1 },
+        ],
+      },
+    }) } })
+
+    expect(wrapper.get('[data-testid="factura-viaje-prefill"]').exists()).toBe(true)
+    expect(wrapper.get('input[name="viaje"]').attributes('value')).toBe('1')
+    expect(wrapper.findAll('input[name="tramos[]"]').map((input) => input.attributes('value'))).toEqual(['11', '12'])
+    expect(wrapper.get('input[name="renglones[0][descripcion]"]').element.value).toBe('Flete viaje #9 tramo 1: Oberá → Posadas')
+    expect(wrapper.get('input[name="renglones[1][precio_unitario]"]').element.value).toBe('500.0000')
+    expect(wrapper.get('[data-testid="neto-total"]').text()).toBe('ARS 1.500,00')
+    expect(wrapper.get('[data-testid="autorizar-comprobante"]').attributes('disabled')).toBeUndefined()
+
+    await wrapper.get('input[name="renglones[1][precio_unitario]"]').setValue('800')
+
+    expect(wrapper.get('[data-testid="neto-total"]').text()).toBe('ARS 1.800,00')
+  })
+
+  it('conserva los ids de viaje y tramos cuando vuelve con un error de validación', () => {
+    const wrapper = mount(ComprobanteFormPage, { props: { data: data({
+      old: {
+        referencia_externa: 'fact-formulario-1',
+        viaje: '1',
+        tramos: ['11', '12'],
+        renglones: [
+          { descripcion: 'Flete viaje #9 tramo 1', cantidad: '1', precio_unitario: '1000', alicuota_iva_id: '1' },
+        ],
+      },
+    }) } })
+
+    expect(wrapper.get('input[name="viaje"]').attributes('value')).toBe('1')
+    expect(wrapper.findAll('input[name="tramos[]"]')).toHaveLength(2)
+    expect(wrapper.find('[data-testid="factura-viaje-prefill"]').exists()).toBe(false)
+  })
+
+  it('oculta las fechas de servicio con concepto productos', () => {
+    const wrapper = mount(ComprobanteFormPage, { props: { data: data() } })
+
+    expect(wrapper.find('[data-testid="comprobante-servicio-desde"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="comprobante-servicio-hasta"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="comprobante-vencimiento-pago"]').exists()).toBe(false)
+  })
+
+  it('muestra las tres fechas con concepto servicios y propone el período del mes', async () => {
+    const wrapper = mount(ComprobanteFormPage, { props: { data: data() } })
+
+    await wrapper.get('select[name="concepto"]').setValue('2')
+
+    expect(wrapper.get('[data-testid="comprobante-servicio-desde"]').element.value).toBe('2026-12-01')
+    expect(wrapper.get('[data-testid="comprobante-servicio-hasta"]').element.value).toBe('2026-12-11')
+    expect(wrapper.get('[data-testid="comprobante-vencimiento-pago"]').element.value).toBe('2026-12-11')
+  })
+
+  it('no pisa las fechas que el operador ya editó al cambiar la fecha del comprobante', async () => {
+    const wrapper = mount(ComprobanteFormPage, { props: { data: data() } })
+
+    await wrapper.get('select[name="concepto"]').setValue('2')
+    await wrapper.get('[data-testid="comprobante-servicio-hasta"]').setValue('2026-12-03')
+    await wrapper.get('[data-testid="comprobante-fecha"]').setValue('2026-12-07')
+
+    expect(wrapper.get('[data-testid="comprobante-servicio-desde"]').element.value).toBe('2026-12-01')
+    expect(wrapper.get('[data-testid="comprobante-servicio-hasta"]').element.value).toBe('2026-12-03')
+    expect(wrapper.get('[data-testid="comprobante-vencimiento-pago"]').element.value).toBe('2026-12-07')
+  })
+
+  it('respeta las fechas precargadas al facturar un viaje', () => {
+    const wrapper = mount(ComprobanteFormPage, { props: { data: data({
+      old: { referencia_externa: 'fact-formulario-1' },
+      prefill: {
+        viaje_id: 1,
+        viaje_numero: 9,
+        tramos: [11],
+        cliente_id: 10,
+        cliente_nombre: 'Acme S.A.',
+        tipo_comprobante: 11,
+        concepto: 2,
+        fecha: '2026-12-12',
+        fecha_servicio_desde: '2026-12-09',
+        fecha_servicio_hasta: '2026-12-10',
+        fecha_vencimiento_pago: '2026-12-12',
+        moneda: 'PES',
+        renglones: [
+          { descripcion: 'Flete viaje #9 tramo 1', cantidad: '1.0000', precio_unitario: '1000.0000', alicuota_iva_id: 1 },
+        ],
+      },
+    }) } })
+
+    expect(wrapper.get('[data-testid="comprobante-servicio-desde"]').element.value).toBe('2026-12-09')
+    expect(wrapper.get('[data-testid="comprobante-servicio-hasta"]').element.value).toBe('2026-12-10')
+    expect(wrapper.get('[data-testid="comprobante-vencimiento-pago"]').element.value).toBe('2026-12-12')
+  })
 })

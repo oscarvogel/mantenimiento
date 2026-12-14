@@ -26,6 +26,9 @@ final readonly class ComprobanteEmisionInput
         public int $concepto = 1,
         public string $moneda = 'PES',
         public string $cotizacion = '1.0000',
+        public ?DateTimeImmutable $fechaServicioDesde = null,
+        public ?DateTimeImmutable $fechaServicioHasta = null,
+        public ?DateTimeImmutable $fechaVencimientoPago = null,
     ) {
     }
 }

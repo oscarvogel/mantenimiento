@@ -72,6 +72,9 @@ final class CodeIgniterComprobanteRepository implements ComprobanteRepository
             'concepto' => $comprobante->concepto(),
             'moneda' => $comprobante->moneda(),
             'cotizacion' => $comprobante->cotizacion(),
+            'fecha_servicio_desde' => $comprobante->fechaServicioDesde()?->format('Y-m-d'),
+            'fecha_servicio_hasta' => $comprobante->fechaServicioHasta()?->format('Y-m-d'),
+            'fecha_vencimiento_pago' => $comprobante->fechaVencimientoPago()?->format('Y-m-d'),
             'imp_total' => $comprobante->impTotal()->valor(),
             'imp_neto' => $comprobante->impNeto()->valor(),
             'imp_iva' => $comprobante->impIva()->valor(),
@@ -179,6 +182,9 @@ final class CodeIgniterComprobanteRepository implements ComprobanteRepository
             observaciones: $row['observaciones'] === null ? null : (string) $row['observaciones'],
             renglones: $this->renglones($companyId, $comprobanteId),
             historial: $this->historial($companyId, $comprobanteId),
+            fechaServicioDesde: $this->fechaOpcional($row['fecha_servicio_desde'] ?? null),
+            fechaServicioHasta: $this->fechaOpcional($row['fecha_servicio_hasta'] ?? null),
+            fechaVencimientoPago: $this->fechaOpcional($row['fecha_vencimiento_pago'] ?? null),
         );
     }
 
@@ -329,6 +335,15 @@ final class CodeIgniterComprobanteRepository implements ComprobanteRepository
         }
 
         return (string) $valor;
+    }
+
+    private function fechaOpcional(mixed $valor): ?DateTimeImmutable
+    {
+        if ($valor === null || trim((string) $valor) === '') {
+            return null;
+        }
+
+        return new DateTimeImmutable(substr((string) $valor, 0, 10));
     }
 
     private function table(string $name): string

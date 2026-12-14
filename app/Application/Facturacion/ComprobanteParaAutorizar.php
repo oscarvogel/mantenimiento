@@ -53,6 +53,9 @@ final readonly class ComprobanteParaAutorizar
         public array $alicuotasIva = [],
         public array $tributos = [],
         public array $comprobantesAsociados = [],
+        public ?DateTimeImmutable $fechaServicioDesde = null,
+        public ?DateTimeImmutable $fechaServicioHasta = null,
+        public ?DateTimeImmutable $fechaVencimientoPago = null,
     ) {
         if ($companyId <= 0) {
             throw new InvalidArgumentException('La empresa del comprobante debe ser valida.');
@@ -72,6 +75,18 @@ final readonly class ComprobanteParaAutorizar
 
         if (! in_array($concepto, [1, 2, 3], true)) {
             throw new InvalidArgumentException('El concepto debe ser 1 (productos), 2 (servicios) o 3 (productos y servicios).');
+        }
+
+        if ($concepto !== 1) {
+            if ($fechaServicioDesde === null || $fechaServicioHasta === null || $fechaVencimientoPago === null) {
+                throw new InvalidArgumentException(
+                    'Un comprobante de servicios necesita fecha de servicio desde, hasta y vencimiento de pago.'
+                );
+            }
+
+            if ($fechaServicioDesde->format('Y-m-d') > $fechaServicioHasta->format('Y-m-d')) {
+                throw new InvalidArgumentException('La fecha de inicio del servicio no puede ser posterior a la de fin.');
+            }
         }
 
         if ($docTipo <= 0) {
