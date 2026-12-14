@@ -232,8 +232,11 @@ use App\Presentation\AppShellPayload;
 use App\Presentation\AdministrationPayload;
 use App\Presentation\OperationsPayload;
 use App\Presentation\PreventivePlansPayload;
+use App\Application\ReadingControl\AcceptTelemetryReading;
 use App\Application\ReadingControl\ClaimReadingReminder;
 use App\Application\ReadingControl\ListReadingControl;
+use App\Application\ReadingControl\Port\TelemetryReadingLookup;
+use App\Infrastructure\ReadingControl\CodeIgniterTelemetryReadingLookup;
 use App\Application\Measurement\ReviewReadingEvidence;
 use App\Application\Measurement\Port\AiDiscrepancyMetrics;
 use App\Application\Measurement\Port\AiOdometerQualityReadModel;
@@ -2603,7 +2606,32 @@ public static function getEquipmentTelemetry(bool $getShared = true): \App\Appli
             return static::getSharedInstance('listReadingControl');
         }
 
-        return new ListReadingControl(db_connect(), static::readingControlClock());
+        return new ListReadingControl(
+            db_connect(),
+            static::readingControlClock(),
+            static::telemetryReadingLookup(),
+        );
+    }
+
+    public static function telemetryReadingLookup(bool $getShared = true): TelemetryReadingLookup
+    {
+        if ($getShared) {
+            return static::getSharedInstance('telemetryReadingLookup');
+        }
+
+        return new CodeIgniterTelemetryReadingLookup(db_connect());
+    }
+
+    public static function acceptTelemetryReading(bool $getShared = true): AcceptTelemetryReading
+    {
+        if ($getShared) {
+            return static::getSharedInstance('acceptTelemetryReading');
+        }
+
+        return new AcceptTelemetryReading(
+            static::telemetryReadingLookup(false),
+            static::registerReadingAndReevaluate(false),
+        );
     }
 
     public static function readingControlClock(bool $getShared = true): ReadingControlClock

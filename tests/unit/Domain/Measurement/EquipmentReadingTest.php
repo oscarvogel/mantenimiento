@@ -93,6 +93,27 @@ final class EquipmentReadingTest extends TestCase
         self::assertSame('OT-2026-000001', $reading->originReference());
     }
 
+    public function testAcceptsTelemetryAsAValidOrigin(): void
+    {
+        $reading = EquipmentReading::record(
+            1,
+            2,
+            3,
+            new DateTimeImmutable('2026-12-14 09:00:00'),
+            UsageMeasurement::from(125000, null),
+            EquipmentReading::TELEMETRY,
+            'TELEMETRIA:wialon#123@2026-12-14 08:55:00',
+            4,
+            false,
+            null,
+            'Lectura aceptada manualmente desde telemetría.',
+        );
+
+        self::assertSame(EquipmentReading::TELEMETRY, $reading->origin());
+        self::assertSame(125000, $reading->measurement()->kilometers());
+        self::assertSame(4, $reading->userId());
+    }
+
     public function testRejectsUnknownOrigin(): void
     {
         $this->expectException(DomainException::class);

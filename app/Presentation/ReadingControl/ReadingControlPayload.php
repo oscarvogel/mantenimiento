@@ -12,9 +12,9 @@ use App\Application\ReadingControl\ReadingControlQuery;
 /**
  * Payload de la pantalla de control de lecturas.
  *
- * Exclusivamente de lectura. No expone acciones de reclamo, permisos de envío,
- * destinos de mensajería ni tokens CSRF propios: en esta pantalla no existe
- * ninguna operación mutante.
+ * La consulta no muta datos. Expone las acciones explícitas de reclamo por
+ * WhatsApp y de aceptación manual de telemetría, cada una con su propia
+ * disponibilidad y permiso; abrir la pantalla nunca ejecuta ninguna.
  *
  * El token CSRF del shell (necesario para el cierre de sesión compartido) lo
  * agrega `BaseController::renderApp()` y no forma parte de esta pantalla.
@@ -27,6 +27,7 @@ final class ReadingControlPayload
      * @param list<array{id: int|string, nombre: string}> $branches
      * @param list<array{id: int|string, nombre: string}> $types
      * @param array{enabled: bool, reason: string|null} $claim
+     * @param array{enabled: bool, reason: string|null} $telemetryAvailability
      * @param \DateTimeImmutable|null $now Reloj para evaluar la elegibilidad del
      * reclamo. Si se omite se usa la hora del sistema; el controlador pasa el
      * mismo reloj del caso de uso de listado para no mezclar jornadas.
@@ -39,6 +40,7 @@ final class ReadingControlPayload
         array $claim = ['enabled' => false, 'reason' => null],
         ?\DateTimeImmutable $now = null,
         ?AiOdometerQuality $aiQuality = null,
+        array $telemetryAvailability = ['enabled' => false, 'reason' => null],
     ): array {
         $now ??= new \DateTimeImmutable('now');
 
@@ -75,6 +77,14 @@ final class ReadingControlPayload
                     'hasDriver' => $item->hasDriver(),
                     'hasValidPhone' => $item->hasValidPhone(),
                     'hasReading' => $item->hasReading(),
+                    'telemetryKm' => $item->telemetryKm,
+                    'telemetryObservedAt' => $item->telemetryObservedAt,
+                    'telemetryProvider' => $item->telemetryProvider,
+                    'telemetryUnit' => $item->telemetryUnit,
+                    'telemetryDifference' => $item->telemetryDifference,
+                    'telemetryStatus' => $item->telemetryStatus,
+                    'telemetryMessage' => $item->telemetryMessage,
+                    'canAcceptTelemetry' => (bool) ($telemetryAvailability['enabled'] ?? false) && $item->telemetryCanAccept(),
                     // El botón solo se ofrece si el subsystem de WhatsApp está
                     // operativo, la fila tiene chofer con teléfono Y la lectura
                     // está pendiente/atrasada según `needsClaim()` (GT_3):
@@ -107,12 +117,17 @@ final class ReadingControlPayload
             'routes' => [
                 'index' => base_url('mantenimiento/lecturas/control'),
                 'claim' => base_url('mantenimiento/lecturas/control/reclamar'),
+                'telemetry' => base_url('mantenimiento/lecturas/control/telemetria'),
                 'equipment' => base_url('mantenimiento/equipos'),
                 'quickReadings' => base_url('mantenimiento/lecturas/rapidas'),
             ],
             'claim' => [
                 'enabled' => (bool) $claim['enabled'],
                 'reason' => $claim['reason'] ?? null,
+            ],
+            'telemetry' => [
+                'enabled' => (bool) ($telemetryAvailability['enabled'] ?? false),
+                'reason' => $telemetryAvailability['reason'] ?? null,
             ],
             'aiQuality' => $aiQuality === null ? null : [
                 'total' => $aiQuality->total,

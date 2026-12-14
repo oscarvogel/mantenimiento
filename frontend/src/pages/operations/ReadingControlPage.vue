@@ -27,6 +27,7 @@ const data = computed(() => ({
   pagination: props.data.pagination ?? { page: 1, perPage: 25, total: 0, totalPages: 1 },
   filters: props.data.filters ?? { q: '', branchId: '', typeId: '', filter: 'all', sort: 'age_asc' },
   claim: props.data.claim ?? { enabled: false, reason: null },
+  telemetry: props.data.telemetry ?? { enabled: false, reason: null },
 }))
 
 // --- Reclamo por WhatsApp -------------------------------------------------
@@ -39,6 +40,11 @@ const claimPending = ref(false)
 const claimBusy = ref(false)
 const claimFeedback = ref(null)
 const evidenceTarget = ref(null)
+const telemetryTarget = ref(null)
+const telemetryPending = ref(false)
+const telemetryBusy = ref(false)
+const telemetryFeedback = ref(null)
+const telemetryAcceptedIds = ref([])
 
 const openEvidence = (item) => {
   if (!item?.evidenceUrl) return
@@ -48,10 +54,121 @@ const closeEvidence = () => { evidenceTarget.value = null }
 
 const claimAvailable = computed(() => Boolean(data.value.claim?.enabled))
 const claimReason = computed(() => data.value.claim?.reason ?? null)
+const telemetryAvailable = computed(() => Boolean(data.value.telemetry?.enabled))
+const telemetryReason = computed(() => data.value.telemetry?.reason ?? null)
 
 const csrf = computed(() => props.data.csrf ?? null)
 
 const canClaimRow = (item) => claimAvailable.value && Boolean(item.canClaim)
+const canAcceptTelemetryRow = (item) =>
+  telemetryAvailable.value
+  && Boolean(item.canAcceptTelemetry)
+  && !telemetryAcceptedIds.value.includes(item.equipmentId)
+
+const telemetryStatusLabel = (item) => {
+  const labels = {
+    ACEPTABLE: 'Disponible para aceptar',
+    SIN_TELEMETRIA: 'Sin telemetría',
+    TELEMETRIA_AUSENTE: 'Telemetría ausente',
+    SIN_CAMBIOS: 'Sin cambios',
+    TELEMETRIA_MENOR: 'Telemetría menor',
+    SALTO_IMPLAUSIBLE: 'Salto imposible',
+    TELEMETRIA_ANTERIOR: 'Telemetría anterior',
+  }
+  return labels[item.telemetryStatus] ?? 'Sin telemetría'
+}
+
+const openTelemetry = (item) => {
+  if (telemetryBusy.value) return
+  telemetryFeedback.value = null
+  telemetryTarget.value = item
+}
+
+const closeTelemetry = () => {
+  if (telemetryBusy.value) return
+  telemetryTarget.value = null
+}
+
+const telemetryDetails = (item) => {
+  const rows = []
+  rows.push({ label: 'Equipo', value: item.equipmentCode + (item.equipmentPlate ? ' · ' + item.equipmentPlate : '') })
+  rows.push({
+    label: 'Última lectura',
+    value: item.hasReading ? `${kmLabel(item)} km · ${readingLabel(item)}` : 'Sin lectura registrada',
+  })
+  if (item.telemetryKm !== null && item.telemetryKm !== undefined) {
+    rows.push({ label: 'Telemetría', value: `${formatNumberEs(item.telemetryKm, 0)} km` })
+  }
+  if (item.telemetryObservedAt) {
+    rows.push({ label: 'Observada', value: String(item.telemetryObservedAt).replace('T', ' ').slice(0, 16) })
+  }
+  if (item.telemetryProvider) {
+    rows.push({ label: 'Fuente', value: item.telemetryProvider + (item.telemetryUnit ? ' · ' + item.telemetryUnit : '') })
+  }
+  if (item.telemetryDifference !== null && item.telemetryDifference !== undefined) {
+    const sign = Number(item.telemetryDifference) > 0 ? '+' : ''
+    rows.push({ label: 'Diferencia', value: `${sign}${formatNumberEs(item.telemetryDifference, 0)} km` })
+  }
+  return rows
+}
+
+const sendTelemetry = async () => {
+  const item = telemetryTarget.value
+  if (!item || telemetryBusy.value) return
+
+  telemetryBusy.value = true
+  telemetryPending.value = true
+  telemetryFeedback.value = null
+
+  try {
+    const body = new FormData()
+    body.append('equipmentId', String(item.equipmentId))
+    if (csrf.value?.name && csrf.value?.hash) {
+      body.append(csrf.value.name, csrf.value.hash)
+    }
+
+    const response = await fetch(data.value.routes.telemetry, {
+      method: 'POST',
+      body,
+      credentials: 'same-origin',
+      headers: { Accept: 'application/json' },
+    })
+
+    let payload = null
+    try {
+      payload = await response.json()
+    } catch {
+      payload = null
+    }
+
+    if (!response.ok || !payload?.ok) {
+      telemetryFeedback.value = {
+        type: 'error',
+        message: payload?.error ?? 'No se pudo aceptar la lectura de telemetría.',
+      }
+      return
+    }
+
+    telemetryPending.value = false
+    if (!telemetryAcceptedIds.value.includes(item.equipmentId)) {
+      telemetryAcceptedIds.value = [...telemetryAcceptedIds.value, item.equipmentId]
+    }
+    telemetryFeedback.value = {
+      type: 'success',
+      message: payload.message ?? 'Lectura aceptada desde telemetría.',
+      detail: 'La lectura quedó registrada y el odómetro actualizado.',
+    }
+    telemetryTarget.value = null
+  } catch (error) {
+    telemetryFeedback.value = {
+      type: 'error',
+      message: 'No se pudo completar la solicitud. Revisá la conexión e intentá de nuevo.',
+    }
+  } finally {
+    telemetryBusy.value = false
+    telemetryPending.value = false
+  }
+}
 
 const openClaim = (item) => {
   if (claimBusy.value) return
@@ -344,6 +461,7 @@ const methodLabel = (item) => {
                 <th class="px-5 py-3 text-right">Último KM</th>
                 <th class="px-5 py-3">Última lectura</th>
                 <th class="px-5 py-3">Antigüedad</th>
+                <th class="px-5 py-3">Telemetría</th>
                 <th class="px-5 py-3">Evidencia</th>
                 <th class="px-5 py-3 text-right">Acción</th>
               </tr>
@@ -368,6 +486,22 @@ const methodLabel = (item) => {
                   </span>
                 </td>
                 <td class="px-5 py-4">
+                  <template v-if="item.telemetryKm !== null && item.telemetryKm !== undefined">
+                    <div class="font-medium text-ink">{{ formatNumberEs(item.telemetryKm, 0) }} km</div>
+                    <div class="mt-1 text-xs text-ink-muted">
+                      {{ item.telemetryObservedAt ? readingLabel({ lastReadingAt: item.telemetryObservedAt }) : 'Sin fecha' }}
+                      <template v-if="item.telemetryProvider"> · {{ item.telemetryProvider }}</template>
+                    </div>
+                    <div class="mt-1 text-xs font-medium" :class="item.canAcceptTelemetry ? 'text-success-strong' : 'text-ink-muted'">
+                      {{ telemetryStatusLabel(item) }}
+                    </div>
+                    <div v-if="item.telemetryMessage && !item.canAcceptTelemetry" class="mt-1 text-xs text-ink-muted">
+                      {{ item.telemetryMessage }}
+                    </div>
+                  </template>
+                  <span v-else class="text-xs text-ink-muted">{{ telemetryStatusLabel(item) }}</span>
+                </td>
+                <td class="px-5 py-4">
                   <button
                     v-if="item.evidenceUrl"
                     type="button"
@@ -379,21 +513,31 @@ const methodLabel = (item) => {
                   <span v-else class="text-xs text-ink-muted">{{ methodLabel(item) }}</span>
                 </td>
                 <td class="px-5 py-4 text-right">
-                  <button
-                    v-if="canClaimRow(item)"
-                    type="button"
-                    
-                    :disabled="claimBusy"
-                    :aria-label="`Reclamar por WhatsApp al chofer de ${item.equipmentCode}`"
-                    @click="openClaim(item)"
-                   :class="secondaryButton">
-                    <ChatBubbleLeftEllipsisIcon class="size-4" aria-hidden="true" />
-                    Reclamar por WhatsApp
-                  </button>
-                  <span v-else-if="claimAvailable" class="text-xs text-ink-muted">
-                    {{ item.hasDriver ? (item.hasValidPhone ? 'Al día' : 'Sin teléfono') : 'Sin chofer' }}
-                  </span>
-                  <span v-else class="text-xs text-ink-muted">No disponible</span>
+                  <div class="flex flex-col items-end gap-2">
+                    <button
+                      v-if="canAcceptTelemetryRow(item)"
+                      type="button"
+                      :disabled="telemetryBusy"
+                      :aria-label="`Aceptar kilometraje de telemetría para ${item.equipmentCode}`"
+                      @click="openTelemetry(item)"
+                      :class="secondaryButton">
+                      Aceptar km telemetría
+                    </button>
+                    <button
+                      v-if="canClaimRow(item)"
+                      type="button"
+                      :disabled="claimBusy"
+                      :aria-label="`Reclamar por WhatsApp al chofer de ${item.equipmentCode}`"
+                      @click="openClaim(item)"
+                      :class="secondaryButton">
+                      <ChatBubbleLeftEllipsisIcon class="size-4" aria-hidden="true" />
+                      Reclamar por WhatsApp
+                    </button>
+                    <span v-else-if="claimAvailable" class="text-xs text-ink-muted">
+                      {{ item.hasDriver ? (item.hasValidPhone ? 'Al día' : 'Sin teléfono') : 'Sin chofer' }}
+                    </span>
+                    <span v-else class="text-xs text-ink-muted">No disponible</span>
+                  </div>
                 </td>
               </tr>
             </tbody>
@@ -422,6 +566,17 @@ const methodLabel = (item) => {
               <span class="text-ink-muted">· {{ readingLabel(item) }}</span>
             </div>
             <div class="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-surface-subtle px-3 py-2 text-sm">
+              <span class="text-ink-muted">Telemetría</span>
+              <span v-if="item.telemetryKm !== null && item.telemetryKm !== undefined" class="text-right">
+                <span class="font-medium text-ink">{{ formatNumberEs(item.telemetryKm, 0) }} km</span>
+                <span class="text-xs text-ink-muted"> · {{ telemetryStatusLabel(item) }}</span>
+              </span>
+              <span v-else class="text-xs text-ink-muted">{{ telemetryStatusLabel(item) }}</span>
+            </div>
+            <p v-if="item.telemetryMessage && !item.canAcceptTelemetry" class="text-xs text-ink-muted">
+              {{ item.telemetryMessage }}
+            </p>
+            <div class="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-surface-subtle px-3 py-2 text-sm">
               <span class="text-ink-muted">Evidencia</span>
               <button
                 v-if="item.evidenceUrl"
@@ -438,12 +593,19 @@ const methodLabel = (item) => {
               <ArrowTopRightOnSquareIcon class="ml-2 size-4" aria-hidden="true" />
             </a>
             <button
+              v-if="canAcceptTelemetryRow(item)"
+              type="button"
+              :disabled="telemetryBusy"
+              @click="openTelemetry(item)"
+              :class="[secondaryButton, 'w-full']">
+              Aceptar km de telemetría
+            </button>
+            <button
               v-if="canClaimRow(item)"
               type="button"
-              
               :disabled="claimBusy"
               @click="openClaim(item)"
-             :class="[secondaryButton, 'w-full']">
+              :class="[secondaryButton, 'w-full']">
               <ChatBubbleLeftEllipsisIcon class="size-4" aria-hidden="true" />
               Reclamar por WhatsApp
             </button>
@@ -460,11 +622,11 @@ const methodLabel = (item) => {
     </PanelCard>
 
     <p class="mt-4 text-xs text-ink-subtle">
-      <template v-if="claimAvailable">
-        Consultar lecturas no modifica datos. El reclamo por WhatsApp solo se envía cuando confirmás cada equipo.
+      <template v-if="claimAvailable || telemetryAvailable">
+        Consultar lecturas no modifica datos. El reclamo por WhatsApp y la aceptación de telemetría solo se ejecutan cuando confirmás cada equipo.
       </template>
       <template v-else>
-        Pantalla de consulta: no envía mensajes ni modifica datos. El reclamo por WhatsApp no está disponible en este momento.
+        Pantalla de consulta: no envía mensajes ni modifica datos. Las acciones no están disponibles en este momento.
       </template>
     </p>
 
@@ -473,6 +635,20 @@ const methodLabel = (item) => {
       class="mt-2 text-xs text-ink-muted"
     >
       {{ claimReason }}
+    </p>
+
+    <p
+      v-if="telemetryAvailable"
+      class="mt-2 text-xs text-ink-muted"
+    >
+      La aceptación de telemetría es manual: revisá el kilometraje y confirmá cada equipo. Se registra como lectura con origen TELEMETRÍA.
+    </p>
+
+    <p
+      v-if="telemetryReason && !telemetryAvailable"
+      class="mt-2 text-xs text-ink-muted"
+    >
+      {{ telemetryReason }}
     </p>
 
     <div
@@ -493,6 +669,29 @@ const methodLabel = (item) => {
         class="text-xs font-semibold underline"
         aria-label="Cerrar aviso"
         @click="claimFeedback = null"
+      >
+        Cerrar
+      </button>
+    </div>
+
+    <div
+      v-if="telemetryFeedback"
+      class="mt-4 flex items-start gap-3 rounded-lg border p-4 text-sm"
+      :class="telemetryFeedback.type === 'success'
+        ? 'border-success/30 bg-success-subtle text-success-strong'
+        : 'border-danger/30 bg-danger-subtle text-danger-strong'"
+      role="status"
+      aria-live="polite"
+    >
+      <div class="flex-1">
+        <p class="font-semibold">{{ telemetryFeedback.message }}</p>
+        <p v-if="telemetryFeedback.detail" class="mt-1 text-xs">{{ telemetryFeedback.detail }}</p>
+      </div>
+      <button
+        type="button"
+        class="text-xs font-semibold underline"
+        aria-label="Cerrar aviso de telemetría"
+        @click="telemetryFeedback = null"
       >
         Cerrar
       </button>
@@ -607,6 +806,63 @@ const methodLabel = (item) => {
                 Enviando…
               </span>
               <span v-else>Enviar WhatsApp</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    </Teleport>
+
+    <Teleport to="body">
+      <div
+        v-if="telemetryTarget"
+        class="fixed inset-0 z-50 flex items-center justify-center bg-ink/40 p-4"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="reading-control-telemetry-title"
+        @click.self="closeTelemetry"
+      >
+        <div class="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-card bg-surface-raised p-5 shadow-xl">
+          <h2 id="reading-control-telemetry-title" class="text-lg font-semibold text-ink">
+            Aceptar lectura desde telemetría
+          </h2>
+          <p class="mt-1 text-sm text-ink-muted">
+            Se va a registrar una lectura nueva con el kilometraje de la telemetría, actualizar el odómetro y reevaluar el plan preventivo.
+          </p>
+
+          <dl class="mt-4 space-y-2 rounded-lg bg-surface-subtle p-4 text-sm">
+            <div
+              v-for="detail in telemetryDetails(telemetryTarget)"
+              :key="detail.label"
+              class="flex items-baseline justify-between gap-4"
+            >
+              <dt class="text-ink-muted">{{ detail.label }}</dt>
+              <dd class="text-right font-medium text-ink">{{ detail.value }}</dd>
+            </div>
+          </dl>
+
+          <p
+            v-if="telemetryFeedback && telemetryFeedback.type === 'error'"
+            class="mt-3 rounded-lg border border-danger/30 bg-danger-subtle p-3 text-sm text-danger-strong"
+            role="alert"
+          >
+            {{ telemetryFeedback.message }}
+          </p>
+
+          <div class="mt-5 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+            <button type="button" :class="secondaryButton" :disabled="telemetryBusy" @click="closeTelemetry">
+              Cancelar
+            </button>
+            <button
+              type="button"
+              :class="primaryButton"
+              :disabled="telemetryBusy"
+              @click="sendTelemetry"
+            >
+              <span v-if="telemetryPending" class="inline-flex items-center gap-2">
+                <span class="size-4 animate-spin rounded-full border-2 border-current border-t-transparent" aria-hidden="true" />
+                Aceptando…
+              </span>
+              <span v-else>Aceptar km de telemetría</span>
             </button>
           </div>
         </div>

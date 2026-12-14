@@ -25,6 +25,14 @@ const row = (overrides = {}) => ({
   evidenceUrl: null,
   aiDetectedKm: null,
   aiConfidence: null,
+  telemetryKm: null,
+  telemetryObservedAt: null,
+  telemetryProvider: null,
+  telemetryUnit: null,
+  telemetryDifference: null,
+  telemetryStatus: 'SIN_TELEMETRIA',
+  telemetryMessage: null,
+  canAcceptTelemetry: false,
   ...overrides,
 })
 
@@ -46,10 +54,12 @@ const data = (overrides = {}) => ({
   routes: {
     index: '/mantenimiento/mantenimiento/lecturas/control',
     claim: '/mantenimiento/mantenimiento/lecturas/control/reclamar',
+    telemetry: '/mantenimiento/mantenimiento/lecturas/control/telemetria',
     equipment: '/mantenimiento/equipos',
     quickReadings: '/mantenimiento/lecturas/rapidas',
   },
   claim: { enabled: true, reason: null },
+  telemetry: { enabled: true, reason: null },
   csrf: { name: 'csrf_test', hash: 'tok-123' },
   summary: { total: 1, sinLectura: 0, antiguos: 1, alDia: 0 },
   pagination: { page: 1, perPage: 25, total: 1, totalPages: 1 },
@@ -400,5 +410,124 @@ describe('ReadingControlPage · confirmación y envío', () => {
     expect(classes).toContain('grid-cols-1')
     expect(classes).toContain('lg:grid-cols-3')
     expect(classes.filter((name) => name.includes('13rem_13rem'))).toEqual([expect.stringMatching(/^2xl:/)])
+  })
+})
+
+const telemetryRow = (overrides = {}) => row({
+  telemetryKm: 188000,
+  telemetryObservedAt: '2026-09-28 09:00:00',
+  telemetryProvider: 'wialon',
+  telemetryUnit: 'U-10',
+  telemetryDifference: 3000,
+  telemetryStatus: 'ACEPTABLE',
+  canAcceptTelemetry: true,
+  ...overrides,
+})
+
+const telemetryButton = (wrapper) =>
+  wrapper.findAll('button').find((b) => b.text().includes('Aceptar km'))
+
+describe('ReadingControlPage · telemetría manual', () => {
+  it('muestra el km de telemetría y ofrece aceptar solo cuando corresponde', () => {
+    const wrapper = mountPage({ results: [telemetryRow()] })
+    const text = wrapper.text()
+
+    expect(text).toContain('188.000')
+    expect(text).toContain('2026-09-28 09:00')
+    expect(text).toContain('wialon')
+    expect(text).toContain('Disponible para aceptar')
+    expect(telemetryButton(wrapper)).toBeDefined()
+  })
+
+  it('oculta la acción cuando el operador no tiene permiso y explica el motivo', () => {
+    const wrapper = mountPage({
+      results: [telemetryRow()],
+      telemetry: { enabled: false, reason: 'No tenés permiso para aceptar lecturas desde telemetría.' },
+    })
+
+    expect(telemetryButton(wrapper)).toBeUndefined()
+    expect(wrapper.text()).toContain('No tenés permiso para aceptar lecturas desde telemetría')
+  })
+
+  it('muestra el estado cuando la telemetría no es aceptable', () => {
+    const wrapper = mountPage({
+      results: [telemetryRow({ telemetryStatus: 'TELEMETRIA_MENOR', canAcceptTelemetry: false })],
+    })
+
+    expect(telemetryButton(wrapper)).toBeUndefined()
+    expect(wrapper.text()).toContain('Telemetría menor')
+  })
+
+  it('pide confirmación con antes/después y envía solo equipmentId y CSRF', async () => {
+    const fetchSpy = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({ ok: true, message: 'Lectura aceptada desde telemetría: 188.000 km.', kilometers: 188000 }),
+    })
+    vi.stubGlobal('fetch', fetchSpy)
+
+    const wrapper = mountPage({ results: [telemetryRow()] })
+    await telemetryButton(wrapper).trigger('click')
+    await flushPromises()
+
+    expect(dialogText()).toContain('Aceptar lectura desde telemetría')
+    expect(dialogText()).toContain('185.000')
+    expect(dialogText()).toContain('188.000')
+    expect(dialogText()).toContain('wialon')
+    expect(dialogText()).toContain('+3.000 km')
+    expect(dialogText()).toContain('Aceptar km de telemetría')
+
+    await dialogButton('Aceptar km de telemetría').trigger('click')
+    await flushPromises()
+
+    const [url, options] = fetchSpy.mock.calls[0]
+    expect(url).toBe('/mantenimiento/mantenimiento/lecturas/control/telemetria')
+    expect(options.method).toBe('POST')
+    const body = options.body
+    expect(body.get('equipmentId')).toBe('10')
+    expect(body.get('csrf_test')).toBe('tok-123')
+    expect([...body.keys()]).not.toContain('kilometers')
+    expect([...body.keys()]).not.toContain('telemetryKm')
+  })
+
+  it('confirma el éxito y quita el botón de esa fila', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({ ok: true, message: 'Lectura aceptada desde telemetría: 188.000 km.' }),
+    }))
+
+    const wrapper = mountPage({ results: [telemetryRow()] })
+    await telemetryButton(wrapper).trigger('click')
+    await dialogButton('Aceptar km de telemetría').trigger('click')
+    await flushPromises()
+
+    expect(dialogEl()).toBeNull()
+    expect(wrapper.text()).toContain('Lectura aceptada desde telemetría: 188.000 km.')
+    expect(telemetryButton(wrapper)).toBeUndefined()
+  })
+
+  it('muestra el error del servidor sin cerrar el diálogo', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
+      ok: false,
+      status: 422,
+      json: async () => ({ ok: false, error: 'La telemetría marca menos kilómetros que la última lectura.' }),
+    }))
+
+    const wrapper = mountPage({ results: [telemetryRow()] })
+    await telemetryButton(wrapper).trigger('click')
+    await dialogButton('Aceptar km de telemetría').trigger('click')
+    await flushPromises()
+
+    expect(dialogEl()).not.toBeNull()
+    expect(dialogText()).toContain('La telemetría marca menos kilómetros que la última lectura')
+  })
+
+  it('no envía nada al abrir la pantalla', async () => {
+    const fetchSpy = vi.fn()
+    vi.stubGlobal('fetch', fetchSpy)
+
+    mountPage({ results: [telemetryRow()] })
+    await flushPromises()
+
+    expect(fetchSpy).not.toHaveBeenCalled()
   })
 })

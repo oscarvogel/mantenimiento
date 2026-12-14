@@ -10,6 +10,7 @@ use App\Infrastructure\Identity\SessionActorContext;
 use App\Infrastructure\PublicEquipmentAccess\CodeIgniterPublicEquipmentTokenRepository;
 use App\Infrastructure\Measurement\MiniMaxOdometerImageAnalyzer;
 use App\Infrastructure\Measurement\ReadingEvidenceStorage;
+use App\Domain\Assets\SaltoKilometrico;
 use App\Domain\Measurement\AiDiscrepancyPolicy;
 use App\Domain\Measurement\AiDiscrepancySeverityPolicy;
 use App\Domain\Measurement\AiOdometerPlausibility;
@@ -99,10 +100,12 @@ final class PublicEquipmentReadings extends BaseController
             $storageError = null;
             $detectedKm = $analysis?->kilometers;
             $currentKm = $equipment['km_actual'] === null ? null : (int) $equipment['km_actual'];
-            $detectionDiscarded = ! (new AiOdometerPlausibility())->accepts($detectedKm, $currentKm);
-            $discardMessage = $detectionDiscarded
+            $plausibilityAccepted = (new AiOdometerPlausibility())->accepts($detectedKm, $currentKm);
+            $detectedJumpImplausible = (new SaltoKilometrico($currentKm, $detectedKm))->esImplausible();
+            $detectionDiscarded = ! $plausibilityAccepted || $detectedJumpImplausible;
+            $discardMessage = ! $plausibilityAccepted
                 ? $this->tr($locale, 'ai_lower')
-                : null;
+                : ($detectedJumpImplausible ? $this->tr($locale, 'ai_implausible') : null);
 
             if ($analysis === null || $analysis->evidenceValid) {
                 try {
@@ -342,6 +345,15 @@ final class PublicEquipmentReadings extends BaseController
             }
             if ($hours !== null && $equipment['horas_actuales'] !== null && $hours < (float) $equipment['horas_actuales']) {
                 throw new DomainException($this->tr($locale, 'hours_lower'));
+            }
+
+            // Un salto imposible (por ejemplo 881.135 -> 8.811.354 km) no se
+            // acepta ni con la confirmación del aviso: la regla de dominio
+            // SaltoKilometrico se aplica también al QR público antes de
+            // insertar la lectura o tocar el odómetro del equipo.
+            $currentKm = $equipment['km_actual'] === null ? null : (int) $equipment['km_actual'];
+            if ((new SaltoKilometrico($currentKm, $kilometers))->esImplausible()) {
+                throw new DomainException($this->tr($locale, 'implausible_jump'));
             }
 
             $largeJump =
@@ -944,12 +956,14 @@ final class PublicEquipmentReadings extends BaseController
             'km_lower' => 'A leitura não pode ser menor que a quilometragem atual.',
             'hours_lower' => 'A leitura não pode ser menor que o horímetro atual.',
             'large_jump' => 'A leitura apresenta uma variação incomumente grande. Confirme o valor antes de salvar.',
+            'implausible_jump' => 'A leitura tem um salto de quilometragem impossível. Confira o valor no painel e digite novamente.',
             'save_failed' => 'Não foi possível salvar a leitura.',
             'success' => 'Leitura registrada com sucesso. Obrigado.',
             'register_failed' => 'Não foi possível registrar a leitura.',
             'invalid_km' => 'A quilometragem não é válida.',
             'invalid_hours' => 'O horímetro não é válido.',
             'ai_lower' => 'A IA leu um valor menor que a quilometragem atual. Digite a quilometragem manualmente.',
+            'ai_implausible' => 'A IA leu um valor com um salto de quilometragem impossível. Digite a quilometragem manualmente.',
             'ai_unreadable' => 'Não conseguimos ler o hodômetro automaticamente. Você pode informar a quilometragem manualmente.',
             'photo_retake' => 'Não conseguimos processar a foto. Tire outra.',
             'photo_required' => 'A foto do painel é obrigatória.',
@@ -975,12 +989,14 @@ final class PublicEquipmentReadings extends BaseController
             'km_lower' => 'La lectura no puede ser menor que el kilometraje actual.',
             'hours_lower' => 'La lectura no puede ser menor que el horómetro actual.',
             'large_jump' => 'La lectura tiene un salto inusualmente grande. Confirmá el valor antes de guardarlo.',
+            'implausible_jump' => 'La lectura tiene un salto de kilometraje imposible. Revisá el valor en el tablero y volvé a ingresarlo.',
             'save_failed' => 'No se pudo guardar la lectura.',
             'success' => 'Lectura registrada correctamente. Gracias.',
             'register_failed' => 'No se pudo registrar la lectura.',
             'invalid_km' => 'El kilometraje no es válido.',
             'invalid_hours' => 'El horómetro no es válido.',
             'ai_lower' => 'La IA leyó un valor menor al kilometraje actual. Ingresá el kilometraje manualmente.',
+            'ai_implausible' => 'La IA leyó un valor con un salto de kilometraje imposible. Ingresá el kilometraje manualmente.',
             'ai_unreadable' => 'No pudimos leer automáticamente el odómetro. Podés ingresar el kilometraje manualmente.',
             'photo_retake' => 'No pudimos procesar la foto. Volvé a tomarla.',
             'photo_required' => 'La foto del tablero es obligatoria.',

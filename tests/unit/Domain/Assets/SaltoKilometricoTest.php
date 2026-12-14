@@ -25,6 +25,15 @@ final class SaltoKilometricoTest extends TestCase
         self::assertStringContainsString('10 veces', $salto->descripcion());
     }
 
+    public function testElCasoAd738eaDeOchoMillonesDeKmSeMarcaComoImplausible(): void
+    {
+        $salto = new SaltoKilometrico(881135, 8811354);
+
+        self::assertTrue($salto->esImplausible());
+        self::assertSame(7930219, $salto->diferencia());
+        self::assertSame(10.0, $salto->multiplica());
+    }
+
     public function testUnRecorridoNormalNoSeMarca(): void
     {
         // 630 km en un día: absolutamente normal para un camión.

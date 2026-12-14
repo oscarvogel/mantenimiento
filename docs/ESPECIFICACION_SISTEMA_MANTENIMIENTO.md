@@ -270,6 +270,8 @@ Reglas:
     guarda como lectura histórica: no es corrección, no pide motivo y **no modifica el odómetro
     actual**. Sin una lectura posterior que la cubra, sigue siendo un retroceso y aplica la regla
     general. No aplica a lecturas manuales, de OT ni de importación.
+- Un salto de kilometraje implausible (más de 3 veces el odómetro anterior y más de 2.000 km de diferencia, regla `SaltoKilometrico`) se rechaza en todos los orígenes, incluido el QR público `QR_ANONIMO`, aun si el operador confirma el aviso de salto grande. El aviso con confirmación sigue aplicando a saltos plausibles mayores a 5.000 km.
+- La telemetría es una propuesta de solo lectura y no modifica el odómetro por sí sola. Un operador con permiso `lecturas.cargar` puede aceptar manualmente el kilometraje de la última instantánea de telemetría desde el Control de lecturas; genera una lectura con origen `TELEMETRIA`, fecha de observación, usuario y referencia de la fuente, actualiza el equipo y reevalúa los planes en la misma transacción. Se rechaza si la telemetría falta, está ausente, es menor o igual al km actual, es anterior a la última lectura o produce un salto implausible.
 - Una lectura histórica corregida debe quedar auditada.
 - Al confirmar la lectura se actualizan los valores actuales del equipo dentro de la misma transacción.
 - Una detección de IA menor al kilometraje actual se descarta: no se precarga, se pide carga manual y se conserva el valor crudo para auditoría.
