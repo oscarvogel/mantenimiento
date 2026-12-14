@@ -1,0 +1,115 @@
+<?php
+
+declare(strict_types=1);
+
+use App\Application\Facturacion\ComprobanteFilters;
+use App\Application\Facturacion\Port\ComprobanteReadModel;
+use App\Application\Facturacion\PrepararFacturaDeViajeForm;
+use App\Application\Facturacion\TramoFacturable;
+use App\Application\Identity\ActorContext;
+use PHPUnit\Framework\TestCase;
+use Tests\Support\Facturacion\InMemoryTramoFacturableReader;
+
+/**
+ * El prellenado de la factura de un viaje propone concepto 2 (servicios) y,
+ * desde H4, el período de servicio con las fechas de fin de los tramos
+ * elegidos: la más temprana como inicio y la más tardía como fin. Todo queda
+ * editable antes de emitir.
+ */
+final class PrepararFacturaDeViajeFormTest extends TestCase
+{
+    public function testPrefillDeViajeProponeConceptoServiciosYElPeriodoDeLosTramos(): void
+    {
+        $tramos = new InMemoryTramoFacturableReader();
+        $tramos->registrar(
+            $this->tramo(11, 1, '2026-12-10'),
+            $this->tramo(12, 2, '2026-12-08'),
+        );
+
+        $prefill = $this->caso($tramos)->execute($this->actor(), 1, [11, 12]);
+
+        self::assertSame(2, $prefill['concepto']);
+        self::assertSame('2026-12-08', $prefill['fecha_servicio_desde'], 'Empieza el día de fin más temprano.');
+        self::assertSame('2026-12-10', $prefill['fecha_servicio_hasta'], 'Termina el día de fin más tardío.');
+        self::assertSame(date('Y-m-d'), $prefill['fecha']);
+        self::assertSame($prefill['fecha'], $prefill['fecha_vencimiento_pago']);
+    }
+
+    public function testSinFechaDeFinUsaLaFechaDelComprobante(): void
+    {
+        $tramos = new InMemoryTramoFacturableReader();
+        $tramos->registrar($this->tramo(11, 1, null));
+
+        $prefill = $this->caso($tramos)->execute($this->actor(), 1, [11]);
+
+        self::assertSame(date('Y-m-d'), $prefill['fecha_servicio_desde']);
+        self::assertSame(date('Y-m-d'), $prefill['fecha_servicio_hasta']);
+    }
+
+    private function caso(InMemoryTramoFacturableReader $tramos): PrepararFacturaDeViajeForm
+    {
+        $readModel = new class implements ComprobanteReadModel {
+            public function list(int $companyId, ComprobanteFilters $filters): array
+            {
+                return ['rows' => [], 'pagination' => ['page' => 1, 'perPage' => 10, 'total' => 0, 'totalPages' => 1]];
+            }
+
+            public function find(int $companyId, int $comprobanteId): ?array
+            {
+                return null;
+            }
+
+            public function searchClientes(int $companyId, string $term, int $limit = 20): array
+            {
+                return [];
+            }
+
+            public function cliente(int $companyId, int $clienteId): ?array
+            {
+                return null;
+            }
+
+            public function alicuotas(int $companyId): array
+            {
+                return [
+                    ['id' => 1, 'codigo_arca' => 3, 'nombre' => 'IVA 0%', 'porcentaje' => '0.000'],
+                    ['id' => 2, 'codigo_arca' => 5, 'nombre' => 'IVA 21%', 'porcentaje' => '21.000'],
+                ];
+            }
+
+            public function alicuota(int $companyId, int $alicuotaId): ?array
+            {
+                return null;
+            }
+        };
+
+        return new PrepararFacturaDeViajeForm($tramos, $readModel);
+    }
+
+    private function actor(): ActorContext
+    {
+        return new ActorContext(1, 7, false, true, ['Administrador'], ['facturacion.emitir', 'viajes.ver'], []);
+    }
+
+    private function tramo(int $id, int $orden, ?string $fechaFin): TramoFacturable
+    {
+        return new TramoFacturable(
+            tramoId: $id,
+            viajeId: 1,
+            viajeNumero: 9,
+            viajeEstado: 'EN_CURSO',
+            orden: $orden,
+            origen: 'Oberá',
+            destino: 'Posadas',
+            fechaFin: $fechaFin,
+            clienteId: 10,
+            clienteNombre: 'Acme S.A.',
+            documento: '30712345678',
+            documentoTipo: 80,
+            condicionIvaId: 1,
+            fleteFacturacionArs: '1000.0000',
+            puedeFacturar: true,
+            motivoBloqueo: null,
+        );
+    }
+}

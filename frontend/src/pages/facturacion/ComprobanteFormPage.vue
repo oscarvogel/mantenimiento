@@ -51,6 +51,18 @@ const emptyLine = () => ({
   alicuotaIvaId: recommendedAlicuotaId(props.data.defaultTipo ?? 11),
 })
 
+const firstDayOfMonth = (value) => {
+  const raw = String(value ?? '').slice(0, 10)
+  if (raw.length !== 10) return ''
+
+  return `${raw.slice(0, 7)}-01`
+}
+
+const fechaInicial = old.fecha || prefill?.fecha || props.data.today || new Date().toISOString().slice(0, 10)
+const servicioDesdeInicial = old.fecha_servicio_desde || prefill?.fecha_servicio_desde || ''
+const servicioHastaInicial = old.fecha_servicio_hasta || prefill?.fecha_servicio_hasta || ''
+const vencimientoInicial = old.fecha_vencimiento_pago || prefill?.fecha_vencimiento_pago || ''
+
 const form = reactive({
   clienteId: old.cliente_id || prefill?.cliente_id || '',
   clienteNombre: old.cliente_nombre || prefill?.cliente_nombre || '',
@@ -59,11 +71,35 @@ const form = reactive({
   tipoComprobante: Number(old.tipo_comprobante || prefill?.tipo_comprobante || props.data.defaultTipo || 11),
   puntoVenta: String(old.punto_venta || prefill?.punto_venta || props.data.defaultPuntoVenta || 1),
   concepto: Number(old.concepto || prefill?.concepto || 1),
-  fecha: old.fecha || prefill?.fecha || props.data.today || new Date().toISOString().slice(0, 10),
+  fecha: fechaInicial,
   moneda: old.moneda || prefill?.moneda || 'PES',
   cotizacion: old.cotizacion || prefill?.cotizacion || '1.0000',
   referenciaExterna: old.referencia_externa || props.data.referenciaExterna || '',
+  // Fechas de servicio (ARCA 10049). Con concepto 2 o 3 son obligatorias.
+  fechaServicioDesde: servicioDesdeInicial || firstDayOfMonth(fechaInicial),
+  fechaServicioHasta: servicioHastaInicial || fechaInicial,
+  fechaVencimientoPago: vencimientoInicial || fechaInicial,
 })
+
+// Solo se pisan las fechas que el operador no editó. Las que vienen del
+// prellenado de un viaje se consideran elegidas y se respetan.
+const fechasEditadas = reactive({
+  desde: Boolean(servicioDesdeInicial),
+  hasta: Boolean(servicioHastaInicial),
+  vencimiento: Boolean(vencimientoInicial),
+})
+
+const facturaServicio = computed(() => form.concepto === 2 || form.concepto === 3)
+
+const onFechaComprobante = () => {
+  if (!fechasEditadas.desde) form.fechaServicioDesde = firstDayOfMonth(form.fecha)
+  if (!fechasEditadas.hasta) form.fechaServicioHasta = form.fecha
+  if (!fechasEditadas.vencimiento) form.fechaVencimientoPago = form.fecha
+}
+
+const marcarFechaEditada = (campo) => {
+  fechasEditadas[campo] = true
+}
 
 const viajeId = computed(() => String(old.viaje || prefill?.viaje_id || ''))
 const tramoIds = computed(() => {
@@ -254,8 +290,52 @@ const canSubmit = computed(() => Boolean(form.clienteId)
 
           <label class="block">
             <span class="mb-1 block text-xs font-semibold text-ink-muted">Fecha</span>
-            <input v-model="form.fecha" type="date" name="fecha" :max="data.today" required :class="fieldClass" />
+            <input v-model="form.fecha" type="date" name="fecha" :max="data.today" required :class="fieldClass" data-testid="comprobante-fecha" @change="onFechaComprobante" />
           </label>
+
+          <template v-if="facturaServicio">
+            <label class="block">
+              <span class="mb-1 block text-xs font-semibold text-ink-muted">Servicio desde</span>
+              <input
+                v-model="form.fechaServicioDesde"
+                type="date"
+                name="fecha_servicio_desde"
+                :max="form.fechaServicioHasta || undefined"
+                required
+                :class="fieldClass"
+                data-testid="comprobante-servicio-desde"
+                @input="marcarFechaEditada('desde')"
+              />
+            </label>
+
+            <label class="block">
+              <span class="mb-1 block text-xs font-semibold text-ink-muted">Servicio hasta</span>
+              <input
+                v-model="form.fechaServicioHasta"
+                type="date"
+                name="fecha_servicio_hasta"
+                :min="form.fechaServicioDesde || undefined"
+                required
+                :class="fieldClass"
+                data-testid="comprobante-servicio-hasta"
+                @input="marcarFechaEditada('hasta')"
+              />
+            </label>
+
+            <label class="block">
+              <span class="mb-1 block text-xs font-semibold text-ink-muted">Vencimiento del pago</span>
+              <input
+                v-model="form.fechaVencimientoPago"
+                type="date"
+                name="fecha_vencimiento_pago"
+                :min="form.fecha || undefined"
+                required
+                :class="fieldClass"
+                data-testid="comprobante-vencimiento-pago"
+                @input="marcarFechaEditada('vencimiento')"
+              />
+            </label>
+          </template>
 
           <label class="block">
             <span class="mb-1 block text-xs font-semibold text-ink-muted">Moneda</span>

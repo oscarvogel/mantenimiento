@@ -68,6 +68,8 @@ final class PrepararFacturaDeViajeForm
         $primero = $elegidos[0];
         $tipo = 11;
         $alicuotaId = $this->alicuotaSugerida($companyId, $tipo);
+        $fecha = date('Y-m-d');
+        [$servicioDesde, $servicioHasta] = $this->periodoDeServicio($elegidos, $fecha);
 
         $renglones = [];
         foreach ($elegidos as $tramo) {
@@ -90,7 +92,10 @@ final class PrepararFacturaDeViajeForm
             'tipo_comprobante' => $tipo,
             'punto_venta' => 1,
             'concepto' => 2,
-            'fecha' => date('Y-m-d'),
+            'fecha' => $fecha,
+            'fecha_servicio_desde' => $servicioDesde,
+            'fecha_servicio_hasta' => $servicioHasta,
+            'fecha_vencimiento_pago' => $fecha,
             'moneda' => 'PES',
             'cotizacion' => '1.0000',
             'renglones' => $renglones,
@@ -165,6 +170,44 @@ final class PrepararFacturaDeViajeForm
         }
 
         return Decimal::format($total, 2);
+    }
+
+    /**
+     * Período del servicio a facturar: desde la fecha de fin más temprana de
+     * los tramos elegidos hasta la más tardía. Solo se facturan tramos
+     * cerrados; si alguno no tuviera fecha de fin se usa la fecha del
+     * comprobante, que es el respaldo del formulario.
+     *
+     * @param list<TramoFacturable> $tramos
+     * @return array{0:string,1:string}
+     */
+    private function periodoDeServicio(array $tramos, string $fechaComprobante): array
+    {
+        $fechas = [];
+        foreach ($tramos as $tramo) {
+            $fecha = $this->fechaValida($tramo->fechaFin);
+            if ($fecha !== null) {
+                $fechas[] = $fecha;
+            }
+        }
+
+        if ($fechas === []) {
+            return [$fechaComprobante, $fechaComprobante];
+        }
+
+        sort($fechas);
+
+        return [$fechas[0], $fechas[array_key_last($fechas)]];
+    }
+
+    private function fechaValida(?string $fecha): ?string
+    {
+        $fecha = $fecha === null ? '' : substr(trim($fecha), 0, 10);
+        if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $fecha) !== 1) {
+            return null;
+        }
+
+        return $fecha;
     }
 
     /** @return list<int> */

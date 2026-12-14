@@ -60,6 +60,12 @@ final class GetComprobanteFicha
         $ficha['resultado'] = $this->resultado($ficha);
         $ficha['viajes'] = $this->viajes($companyId, $comprobanteId);
 
+        // El detalle de ARCA se muestra una sola vez, en el bloque de
+        // resultado. Repetirlo en Observaciones confunde y alarga la ficha.
+        if ($ficha['resultado'] !== null) {
+            $ficha['observaciones'] = null;
+        }
+
         return $ficha;
     }
 

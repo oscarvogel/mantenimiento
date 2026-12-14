@@ -175,6 +175,137 @@ final class ComprobanteTest extends TestCase
         self::assertSame('Importe inválido', $comprobante->observaciones());
     }
 
+    public function testUnComprobanteDeServiciosExigeLasTresFechas(): void
+    {
+        $this->expectException(DomainException::class);
+        $this->expectExceptionMessage('desde cuándo');
+
+        Comprobante::crearBorrador(
+            empresaId: 7,
+            clienteId: 5,
+            tipoComprobante: 6,
+            puntoVenta: 1,
+            referenciaExterna: ReferenciaExterna::desde('ref-servicio'),
+            fecha: new DateTimeImmutable('2026-12-11'),
+            concepto: 2,
+            renglones: [$this->renglon()],
+        );
+    }
+
+    public function testElPeriodoDelServicioNoPuedeTerminarAntesDeEmpezar(): void
+    {
+        $this->expectException(DomainException::class);
+        $this->expectExceptionMessage('no puede ser posterior');
+
+        Comprobante::crearBorrador(
+            empresaId: 7,
+            clienteId: 5,
+            tipoComprobante: 6,
+            puntoVenta: 1,
+            referenciaExterna: ReferenciaExterna::desde('ref-servicio'),
+            fecha: new DateTimeImmutable('2026-12-11'),
+            concepto: 2,
+            renglones: [$this->renglon()],
+            fechaServicioDesde: new DateTimeImmutable('2026-12-31'),
+            fechaServicioHasta: new DateTimeImmutable('2026-12-01'),
+            fechaVencimientoPago: new DateTimeImmutable('2026-12-11'),
+        );
+    }
+
+    public function testElVencimientoDelPagoNoPuedeSerAnteriorAlComprobante(): void
+    {
+        $this->expectException(DomainException::class);
+        $this->expectExceptionMessage('anterior a la fecha del comprobante');
+
+        Comprobante::crearBorrador(
+            empresaId: 7,
+            clienteId: 5,
+            tipoComprobante: 6,
+            puntoVenta: 1,
+            referenciaExterna: ReferenciaExterna::desde('ref-servicio'),
+            fecha: new DateTimeImmutable('2026-12-11'),
+            concepto: 2,
+            renglones: [$this->renglon()],
+            fechaServicioDesde: new DateTimeImmutable('2026-11-01'),
+            fechaServicioHasta: new DateTimeImmutable('2026-11-30'),
+            fechaVencimientoPago: new DateTimeImmutable('2026-12-01'),
+        );
+    }
+
+    public function testUnComprobanteDeServiciosConservaSusFechas(): void
+    {
+        $comprobante = Comprobante::crearBorrador(
+            empresaId: 7,
+            clienteId: 5,
+            tipoComprobante: 6,
+            puntoVenta: 1,
+            referenciaExterna: ReferenciaExterna::desde('ref-servicio'),
+            fecha: new DateTimeImmutable('2026-12-11'),
+            concepto: 2,
+            renglones: [$this->renglon()],
+            fechaServicioDesde: new DateTimeImmutable('2026-11-01'),
+            fechaServicioHasta: new DateTimeImmutable('2026-11-30'),
+            fechaVencimientoPago: new DateTimeImmutable('2026-12-11'),
+        );
+
+        self::assertSame('2026-11-01', $comprobante->fechaServicioDesde()?->format('Y-m-d'));
+        self::assertSame('2026-11-30', $comprobante->fechaServicioHasta()?->format('Y-m-d'));
+        self::assertSame('2026-12-11', $comprobante->fechaVencimientoPago()?->format('Y-m-d'));
+    }
+
+    public function testUnConceptoProductosDescartaLasFechasDeServicio(): void
+    {
+        $comprobante = Comprobante::crearBorrador(
+            empresaId: 7,
+            clienteId: 5,
+            tipoComprobante: 6,
+            puntoVenta: 1,
+            referenciaExterna: ReferenciaExterna::desde('ref-producto'),
+            fecha: new DateTimeImmutable('2026-12-11'),
+            concepto: 1,
+            renglones: [$this->renglon()],
+            fechaServicioDesde: new DateTimeImmutable('2026-11-01'),
+            fechaServicioHasta: new DateTimeImmutable('2026-11-30'),
+            fechaVencimientoPago: new DateTimeImmutable('2026-12-11'),
+        );
+
+        self::assertNull($comprobante->fechaServicioDesde());
+        self::assertNull($comprobante->fechaServicioHasta());
+        self::assertNull($comprobante->fechaVencimientoPago());
+    }
+
+    public function testUnComprobanteViejoDeServiciosSinFechasSeReconstituyeSinFallar(): void
+    {
+        $comprobante = Comprobante::reconstituir(
+            id: 1,
+            empresaId: 7,
+            clienteId: 5,
+            tipoComprobante: 11,
+            puntoVenta: 1,
+            numero: null,
+            referenciaExterna: ReferenciaExterna::desde('ref-vieja'),
+            fecha: new DateTimeImmutable('2026-11-01'),
+            concepto: 2,
+            moneda: 'PES',
+            cotizacion: '1.0000',
+            impNeto: Importe::cero(),
+            impIva: Importe::cero(),
+            impTotal: Importe::cero(),
+            impTrib: Importe::cero(),
+            impTotConc: Importe::cero(),
+            impOpEx: Importe::cero(),
+            estado: Comprobante::RECHAZADO,
+            cae: null,
+            caeVencimiento: null,
+            observaciones: 'Rechazado por ARCA',
+            renglones: [$this->renglon()],
+            historial: [$this->historial(Comprobante::RECHAZADO)],
+        );
+
+        self::assertNull($comprobante->fechaServicioDesde());
+        self::assertSame(2, $comprobante->concepto());
+    }
+
     private function borrador(): Comprobante
     {
         return Comprobante::crearBorrador(

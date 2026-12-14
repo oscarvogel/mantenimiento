@@ -108,6 +108,9 @@ final class EmitirComprobante
                 $renglones,
                 $command->moneda,
                 $command->cotizacion,
+                $command->fechaServicioDesde,
+                $command->fechaServicioHasta,
+                $command->fechaVencimientoPago,
             );
 
             try {
@@ -228,6 +231,9 @@ final class EmitirComprobante
             impIva: $comprobante->impIva()->valor(),
             impTrib: $comprobante->impTrib()->valor(),
             alicuotasIva: $alicuotas,
+            fechaServicioDesde: $comprobante->fechaServicioDesde(),
+            fechaServicioHasta: $comprobante->fechaServicioHasta(),
+            fechaVencimientoPago: $comprobante->fechaVencimientoPago(),
         );
     }
 

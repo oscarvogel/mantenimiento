@@ -225,6 +225,15 @@ final class VogelPortalArcaGateway implements ArcaGateway
             'metadata' => (object) [],
         ];
 
+        // ARCA exige el período del servicio y el vencimiento del pago con
+        // concepto 2 o 3 (rechazo 10049). Con concepto 1 se ignoran y no se
+        // envían, tal como indica el contrato del portal.
+        if (in_array($comprobante->concepto, [2, 3], true)) {
+            $payload['fch_serv_desde'] = $comprobante->fechaServicioDesde?->format('Ymd');
+            $payload['fch_serv_hasta'] = $comprobante->fechaServicioHasta?->format('Ymd');
+            $payload['fch_vto_pago'] = $comprobante->fechaVencimientoPago?->format('Ymd');
+        }
+
         if ($comprobante->comprobantesAsociados !== []) {
             $payload['CbtesAsoc'] = array_map(
                 static function ($asociado): array {

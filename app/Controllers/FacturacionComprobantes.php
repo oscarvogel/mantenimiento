@@ -116,6 +116,9 @@ final class FacturacionComprobantes extends BaseController
                 concepto: (int) ($this->request->getPost('concepto') ?? 1),
                 moneda: (string) ($this->request->getPost('moneda') ?? 'PES'),
                 cotizacion: (string) ($this->request->getPost('cotizacion') ?? '1.0000'),
+                fechaServicioDesde: $this->optionalDate('fecha_servicio_desde'),
+                fechaServicioHasta: $this->optionalDate('fecha_servicio_hasta'),
+                fechaVencimientoPago: $this->optionalDate('fecha_vencimiento_pago'),
             );
             $actor = $this->actor();
 
@@ -349,6 +352,9 @@ final class FacturacionComprobantes extends BaseController
             'punto_venta' => (string) (old('punto_venta', null, 'raw') ?? ''),
             'concepto' => (string) (old('concepto', null, 'raw') ?? ''),
             'fecha' => (string) (old('fecha', null, 'raw') ?? ''),
+            'fecha_servicio_desde' => (string) (old('fecha_servicio_desde', null, 'raw') ?? ''),
+            'fecha_servicio_hasta' => (string) (old('fecha_servicio_hasta', null, 'raw') ?? ''),
+            'fecha_vencimiento_pago' => (string) (old('fecha_vencimiento_pago', null, 'raw') ?? ''),
             'moneda' => (string) (old('moneda', null, 'raw') ?? ''),
             'cotizacion' => (string) (old('cotizacion', null, 'raw') ?? ''),
             'referencia_externa' => (string) (old('referencia_externa', null, 'raw') ?? ''),
@@ -382,6 +388,26 @@ final class FacturacionComprobantes extends BaseController
         $errors = DateTimeImmutable::getLastErrors();
         if ($date === false || ($errors !== false && ($errors['warning_count'] > 0 || $errors['error_count'] > 0))) {
             throw new DomainException($label . ' no es válida.');
+        }
+
+        return $date;
+    }
+
+    /**
+     * Fecha opcional del formulario. Vacía es `null`: con concepto 1 no se
+     * envía y con concepto 2 o 3 el dominio exige las tres.
+     */
+    private function optionalDate(string $key): ?DateTimeImmutable
+    {
+        $raw = trim((string) $this->request->getPost($key));
+        if ($raw === '') {
+            return null;
+        }
+
+        $date = DateTimeImmutable::createFromFormat('!Y-m-d', $raw);
+        $errors = DateTimeImmutable::getLastErrors();
+        if ($date === false || ($errors !== false && ($errors['warning_count'] > 0 || $errors['error_count'] > 0))) {
+            throw new DomainException('Una de las fechas del servicio no es válida.');
         }
 
         return $date;
