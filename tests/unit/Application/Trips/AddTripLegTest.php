@@ -450,9 +450,19 @@ final class AddLegRepositoryFake implements TripLegRepository
         $this->leg = $leg;
     }
 
+    public function correct(int $companyId, int $branchId, int $tripId, int $legId, TripLeg $leg, int $actorUserId, string $reason): void
+    {
+        $this->leg = $leg;
+    }
+
     public function belongsToTrip(int $companyId, int $tripId, int $legId): bool
     {
         return true;
+    }
+
+    public function isAnnulled(int $companyId, int $tripId, int $legId): bool
+    {
+        return false;
     }
 
     public function ordersWithMissingAmounts(int $companyId, int $tripId): array

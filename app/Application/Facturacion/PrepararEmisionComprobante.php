@@ -7,6 +7,7 @@ namespace App\Application\Facturacion;
 use App\Application\Facturacion\Port\ComprobanteReadModel;
 use App\Application\Identity\ActorContext;
 use App\Domain\Facturacion\Cantidad;
+use App\Domain\Facturacion\Decimal;
 use App\Domain\Facturacion\PrecioUnitario;
 use DomainException;
 
@@ -68,8 +69,10 @@ final class PrepararEmisionComprobante
             }
 
             try {
-                Cantidad::desdeString($linea->cantidad);
-                PrecioUnitario::desdeString($linea->precioUnitario);
+                $cantidad = NormalizadorDecimal::normalizar($linea->cantidad, 4, 'cantidad');
+                $precioUnitario = NormalizadorDecimal::normalizar($linea->precioUnitario, 4, 'precio unitario');
+                Cantidad::desdeString($cantidad);
+                PrecioUnitario::desdeString($precioUnitario);
             } catch (DomainException $exception) {
                 throw new DomainException('Renglón ' . $numero . ': ' . $exception->getMessage());
             }
@@ -94,8 +97,8 @@ final class PrepararEmisionComprobante
 
             $renglones[] = new DetalleComprobanteInput(
                 descripcion: $descripcion,
-                cantidad: $linea->cantidad,
-                precioUnitario: $linea->precioUnitario,
+                cantidad: $cantidad,
+                precioUnitario: $precioUnitario,
                 alicuotaIvaId: $alicuota['id'],
                 alicuotaIvaPorcentaje: $alicuota['porcentaje'],
             );
@@ -107,8 +110,16 @@ final class PrepararEmisionComprobante
         }
 
         $cotizacion = trim($input->cotizacion);
-        if ($moneda === 'PES' || $cotizacion === '') {
+        if ($cotizacion === '') {
+            if ($moneda !== 'PES') {
+                throw new DomainException('Ingresá la cotización del comprobante.');
+            }
             $cotizacion = '1.0000';
+        } else {
+            $cotizacion = NormalizadorDecimal::normalizar($cotizacion, 4, 'cotización');
+            if (Decimal::parse($cotizacion, 4, 'cotización') <= 0) {
+                throw new DomainException('La cotización del comprobante debe ser mayor que cero.');
+            }
         }
 
         [$fechaServicioDesde, $fechaServicioHasta, $fechaVencimientoPago] = $this->fechasDeServicio($input);

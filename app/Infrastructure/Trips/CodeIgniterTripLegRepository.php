@@ -55,6 +55,16 @@ final class CodeIgniterTripLegRepository implements TripLegRepository
 
     public function update(int $companyId, int $branchId, int $tripId, int $legId, TripLeg $leg, int $actorUserId): void
     {
+        $this->persist($companyId, $branchId, $tripId, $legId, $leg, $actorUserId, 'EDICION', null);
+    }
+
+    public function correct(int $companyId, int $branchId, int $tripId, int $legId, TripLeg $leg, int $actorUserId, string $reason): void
+    {
+        $this->persist($companyId, $branchId, $tripId, $legId, $leg, $actorUserId, 'CORRECCION', $reason);
+    }
+
+    private function persist(int $companyId, int $branchId, int $tripId, int $legId, TripLeg $leg, int $actorUserId, string $action, ?string $reason): void
+    {
         if ($companyId <= 0 || $branchId <= 0 || $tripId <= 0 || $legId <= 0) {
             throw new RuntimeException('No se puede actualizar un tramo sin identificar empresa, sucursal, viaje y tramo.');
         }
@@ -84,7 +94,11 @@ final class CodeIgniterTripLegRepository implements TripLegRepository
             throw new RuntimeException('No se pudo actualizar el tramo del viaje.');
         }
 
-        $this->audit($companyId, $branchId, $tripId, $legId, $before, array_merge($before, $changes), $actorUserId, $now);
+        $after = array_merge($before, $changes);
+        if ($reason !== null) {
+            $after['motivo_correccion'] = $reason;
+        }
+        $this->audit($companyId, $branchId, $tripId, $legId, $action, $before, $after, $actorUserId, $now);
     }
 
     /**
@@ -95,7 +109,7 @@ final class CodeIgniterTripLegRepository implements TripLegRepository
      * @param array<string,mixed> $before
      * @param array<string,mixed> $after
      */
-    private function audit(int $companyId, int $branchId, int $tripId, int $legId, array $before, array $after, int $actorUserId, string $at): void
+    private function audit(int $companyId, int $branchId, int $tripId, int $legId, string $action, array $before, array $after, int $actorUserId, string $at): void
     {
         $inserted = $this->database->table('viaje_operativo_movimientos_auditoria')->insert([
             'empresa_id' => $companyId,
@@ -103,7 +117,7 @@ final class CodeIgniterTripLegRepository implements TripLegRepository
             'viaje_id' => $tripId,
             'movimiento_tipo' => 'TRAMO',
             'movimiento_id' => $legId,
-            'accion' => 'EDICION',
+            'accion' => $action,
             'datos_anteriores' => json_encode($before, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR),
             'datos_nuevos' => json_encode($after, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR),
             'usuario_id' => $actorUserId,
@@ -121,6 +135,16 @@ final class CodeIgniterTripLegRepository implements TripLegRepository
             ->where('viaje_id', $tripId)
             ->where('id', $legId)
             ->where('anulado_at', null)
+            ->countAllResults() > 0;
+    }
+
+    public function isAnnulled(int $companyId, int $tripId, int $legId): bool
+    {
+        return $this->database->table('viaje_operativo_tramos')
+            ->where('empresa_id', $companyId)
+            ->where('viaje_id', $tripId)
+            ->where('id', $legId)
+            ->where('anulado_at IS NOT NULL', null, false)
             ->countAllResults() > 0;
     }
 

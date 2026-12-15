@@ -13,7 +13,16 @@ interface TripLegRepository
 
     public function update(int $companyId, int $branchId, int $tripId, int $legId, TripLeg $leg, int $actorUserId): void;
 
+    /**
+     * Corrige un tramo de un viaje finalizado y deja auditoría con acción
+     * distinguible (`CORRECCION`) y el motivo incluido en el después.
+     */
+    public function correct(int $companyId, int $branchId, int $tripId, int $legId, TripLeg $leg, int $actorUserId, string $reason): void;
+
     public function belongsToTrip(int $companyId, int $tripId, int $legId): bool;
+
+    /** ¿El tramo existe en el viaje y está anulado? */
+    public function isAnnulled(int $companyId, int $tripId, int $legId): bool;
 
     /** @return list<int> Números de orden de los tramos a los que les falta alguno de los dos fletes. */
     public function ordersWithMissingAmounts(int $companyId, int $tripId): array;

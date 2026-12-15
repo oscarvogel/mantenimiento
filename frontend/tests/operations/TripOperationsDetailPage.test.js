@@ -557,11 +557,14 @@ describe('detalle de viaje operativo', () => {
     })
 
     expect(wrapper.text()).toContain('Rosario → Córdoba')
-    // El flete de facturación solo se ve al editar el tramo, no en el detalle.
-    expect(wrapper.text()).not.toContain('$\u00a01.000.000,00')
-    expect(wrapper.text()).not.toContain('Facturado')
+    // El detalle muestra ambos fletes con su moneda visible y sin «(ARS)» fijo.
+    expect(wrapper.text()).toContain('Flete facturación')
+    expect(wrapper.text()).toContain('Flete liquidación')
     expect(wrapper.text()).not.toContain('Flete facturación (ARS)')
-    expect(wrapper.text()).toContain('$\u00a0800.000,00')
+    expect(wrapper.text()).not.toContain('Flete liquidación (ARS)')
+    expect(wrapper.text()).toContain('ARS $ 1.000.000,00')
+    expect(wrapper.text()).toContain('ARS $ 800.000,00')
+    expect(wrapper.text()).not.toContain('Facturado')
     // Con esta pantalla se liquida al chofer: ni margen ni costos de la empresa.
     expect(wrapper.text()).not.toContain('$\u00a0638.000,00')
     expect(wrapper.text()).not.toContain('Margen')
@@ -1274,9 +1277,12 @@ describe('detalle de viaje operativo', () => {
       },
     })
 
-    // La tabla no muestra el flete de facturación: solo se ve al editar el tramo.
-    expect(wrapper.find('td[title="US$\u00a04.700,00"]').exists()).toBe(false)
-    expect(wrapper.find('td[title="$\u00a05.875.000,00"]').exists()).toBe(true)
+    // La tabla muestra la facturación en su moneda original y el equivalente en ARS.
+    expect(wrapper.find('td[title="USD 4.700,00"]').exists()).toBe(true)
+    expect(wrapper.find('td[title="ARS $ 5.875.000,00"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="leg-invoice-primary"]').text()).toBe('USD 4.700,00')
+    expect(wrapper.find('[data-testid="leg-invoice-ars"]').text()).toBe('ARS $ 5.875.000,00')
+    expect(wrapper.find('[data-testid="leg-liquidation-primary"]').text()).toBe('ARS $ 5.875.000,00')
 
     const editLeg = wrapper.findAll('button').find((button) => button.text() === 'Editar')
     await editLeg.trigger('click')

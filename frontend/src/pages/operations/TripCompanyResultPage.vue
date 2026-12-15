@@ -12,6 +12,7 @@ import { computed } from 'vue'
 import { ArrowDownTrayIcon } from '@heroicons/vue/24/outline'
 import PageHeading from './components/PageHeading.vue'
 import PanelCard from './components/PanelCard.vue'
+import { legAmountDisplay } from './legAmountDisplay.js'
 
 const props = defineProps({ data: { type: Object, required: true } })
 
@@ -26,6 +27,8 @@ const moneyOrNoData = (value) => (value === null || value === undefined ? 'Sin d
 const number = (value, digits = 0) => (value === null || value === undefined ? 'Sin datos' : Number(value).toLocaleString('es-AR', { minimumFractionDigits: digits, maximumFractionDigits: digits }))
 const marginTone = (value) => (value === null || value === undefined ? 'text-ink-muted' : (value < 0 ? 'text-danger-strong' : 'text-success-strong'))
 const pct = (value) => (value === null || value === undefined ? 'Sin datos suficientes' : `${String(value).replace('.', ',')} %`)
+const legInvoiceDisplay = (leg) => legAmountDisplay(leg, 'invoice')
+const legLiquidationDisplay = (leg) => legAmountDisplay(leg, 'liquidation')
 
 const missingNote = computed(() => {
   if (!totals.value.has_legs) return 'El viaje todavía no tiene tramos: no hay facturación ni margen para calcular.'
@@ -120,8 +123,15 @@ const indicators = computed(() => [
             <tr v-for="leg in legs" :key="leg.id">
               <td class="px-3 py-2 text-ink-muted">{{ leg.orden }}</td>
               <td class="px-3 py-2"><p class="font-semibold text-ink">{{ leg.origen }} → {{ leg.destino }}</p><p v-if="leg.cliente" class="mt-0.5 text-xs text-ink-muted">{{ leg.cliente }}</p></td>
-              <td class="px-3 py-2 text-right text-ink">{{ moneyOrNoData(leg.flete_facturacion_ars) }}</td>
-              <td class="px-3 py-2 text-right text-ink-muted">{{ moneyOrNoData(leg.flete_liquidacion_ars) }}</td>
+              <td class="px-3 py-2 text-right text-ink" data-testid="company-leg-invoice-cell">
+                <span class="block" data-testid="company-leg-invoice-primary">{{ legInvoiceDisplay(leg).primary }}</span>
+                <span v-if="legInvoiceDisplay(leg).secondary" class="block text-xs font-normal text-ink-muted" data-testid="company-leg-invoice-ars">{{ legInvoiceDisplay(leg).secondary }}</span>
+              </td>
+              <td class="px-3 py-2 text-right text-ink-muted" data-testid="company-leg-liquidation-cell">
+                <span class="block" data-testid="company-leg-liquidation-primary">{{ legLiquidationDisplay(leg).primary }}</span>
+                <span v-if="legLiquidationDisplay(leg).secondary" class="block text-xs font-normal text-ink-muted" data-testid="company-leg-liquidation-ars">{{ legLiquidationDisplay(leg).secondary }}</span>
+                <span class="block text-xs font-normal text-ink-muted" data-testid="company-leg-basis-mode">{{ leg.modo_liquidacion_label || 'Monto acordado' }}</span>
+              </td>
               <td class="px-3 py-2 text-right text-ink-muted">{{ moneyOrNoData(leg.commission_ars) }}</td>
               <td class="px-3 py-2 text-right text-ink-muted">{{ money(leg.assigned_costs_ars) }}</td>
               <td class="px-3 py-2 text-right font-semibold" :class="marginTone(leg.margin_ars)">{{ moneyOrNoData(leg.margin_ars) }}<span v-if="leg.margin_pct !== null && leg.margin_pct !== undefined" class="block text-xs font-normal text-ink-muted">{{ pct(leg.margin_pct) }}</span></td>

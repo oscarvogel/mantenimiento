@@ -221,6 +221,8 @@ final class UpdateLegRepositoryFake implements TripLegRepository
     public ?TripLeg $updated = null;
     public int $legId = 0;
     public bool $belongs = true;
+    public bool $annulled = false;
+    public ?string $correctedReason = null;
 
     public function add(int $companyId, int $branchId, int $tripId, TripLeg $leg, int $actorUserId): int { return 1; }
     public function update(int $companyId, int $branchId, int $tripId, int $legId, TripLeg $leg, int $actorUserId): void
@@ -228,7 +230,14 @@ final class UpdateLegRepositoryFake implements TripLegRepository
         $this->legId = $legId;
         $this->updated = $leg;
     }
+    public function correct(int $companyId, int $branchId, int $tripId, int $legId, TripLeg $leg, int $actorUserId, string $reason): void
+    {
+        $this->legId = $legId;
+        $this->updated = $leg;
+        $this->correctedReason = $reason;
+    }
     public function belongsToTrip(int $companyId, int $tripId, int $legId): bool { return $this->belongs; }
+    public function isAnnulled(int $companyId, int $tripId, int $legId): bool { return $this->annulled; }
     public function ordersWithMissingAmounts(int $companyId, int $tripId): array { return []; }
     public function lastLegEndDate(int $companyId, int $tripId): ?DateTimeImmutable { return null; }
 }

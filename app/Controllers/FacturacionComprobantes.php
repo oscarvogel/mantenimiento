@@ -115,7 +115,7 @@ final class FacturacionComprobantes extends BaseController
                 renglones: $this->renglones(),
                 concepto: (int) ($this->request->getPost('concepto') ?? 1),
                 moneda: (string) ($this->request->getPost('moneda') ?? 'PES'),
-                cotizacion: (string) ($this->request->getPost('cotizacion') ?? '1.0000'),
+                cotizacion: (string) ($this->request->getPost('cotizacion') ?? ''),
                 fechaServicioDesde: $this->optionalDate('fecha_servicio_desde'),
                 fechaServicioHasta: $this->optionalDate('fecha_servicio_hasta'),
                 fechaVencimientoPago: $this->optionalDate('fecha_vencimiento_pago'),

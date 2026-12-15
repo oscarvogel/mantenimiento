@@ -493,8 +493,13 @@ final class CreateTripLegsFake implements TripLegRepository
     }
 
     public function belongsToTrip(int $companyId, int $tripId, int $legId): bool { return true; }
+    public function isAnnulled(int $companyId, int $tripId, int $legId): bool { return false; }
 
     public function update(int $companyId, int $branchId, int $tripId, int $legId, \App\Domain\Trips\TripLeg $leg, int $actorUserId): void
+    {
+    }
+
+    public function correct(int $companyId, int $branchId, int $tripId, int $legId, \App\Domain\Trips\TripLeg $leg, int $actorUserId, string $reason): void
     {
     }
 

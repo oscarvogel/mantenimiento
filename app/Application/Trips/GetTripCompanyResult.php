@@ -33,8 +33,11 @@ final class GetTripCompanyResult
 
     private const LEG_FIELDS = [
         'id', 'orden', 'origen', 'destino', 'cliente', 'cliente_codigo', 'km', 'toneladas',
-        'flete_facturacion_ars', 'flete_liquidacion_ars', 'commission_ars', 'assigned_fuel_ars',
-        'assigned_expenses_ars', 'assigned_costs_ars', 'margin_ars', 'margin_pct',
+        'moneda', 'cotizacion', 'flete_facturacion', 'flete_facturacion_ars',
+        'moneda_liquidacion', 'cotizacion_liquidacion', 'flete_liquidacion', 'flete_liquidacion_ars',
+        'modo_liquidacion', 'modo_liquidacion_label',
+        'commission_ars', 'assigned_fuel_ars', 'assigned_expenses_ars', 'assigned_costs_ars',
+        'margin_ars', 'margin_pct',
     ];
 
     private readonly Closure $today;

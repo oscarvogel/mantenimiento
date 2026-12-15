@@ -100,6 +100,10 @@ final class GetOperationalTrip
         $detail['canClose'] = $detail['canOperate'] && ($detail['trip']['estado'] ?? null) === Trip::EN_CURSO;
         $detail['canAddLegs'] = $detail['canRegisterCosts'];
         $detail['canCancelLegs'] = $detail['canRegisterCosts'];
+        // La corrección de un tramo de viaje finalizado es explícita y auditada:
+        // no reabre el viaje ni habilita la edición normal.
+        $detail['canCorrectLegs'] = $detail['canOperate']
+            && ($detail['trip']['estado'] ?? null) === Trip::FINALIZADO;
         $detail['cancelled_legs'] = $detail['cancelled_legs'] ?? [];
         // Los precios pendientes se completan aunque el viaje esté finalizado.
         $detail['canCompleteFuelPrices'] = $detail['canOperate']

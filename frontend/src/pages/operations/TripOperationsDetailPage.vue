@@ -13,6 +13,7 @@ import TripSettlementPaymentModal from './components/TripSettlementPaymentModal.
 import TripLegLiquidationBasisFields from './components/TripLegLiquidationBasisFields.vue'
 import { fieldClass, primaryButton, secondaryButton, dangerButton, nowLocal } from './helpers.js'
 import { billingStateLabel, billingStateTone, puedeSeleccionarAhora, puedeSeleccionarTramo, facturaDeViajeUrl, comprobanteUrl } from './facturacionViaje.js'
+import { legAmountDisplay } from './legAmountDisplay.js'
 import { useAlerts } from '../../composables/useAlerts.js'
 import {
   effectiveLiquidationRate,
@@ -113,6 +114,7 @@ const canAddLegs = computed(() => Boolean(props.data.canAddLegs))
 const canEdit = computed(() => Boolean(props.data.canEdit))
 const canCancelTrip = computed(() => Boolean(props.data.canCancel))
 const canCancelLegs = computed(() => Boolean(props.data.canCancelLegs))
+const canCorrectLegs = computed(() => Boolean(props.data.canCorrectLegs))
 const cancelledLegs = computed(() => props.data.cancelled_legs ?? [])
 // Un único diálogo de anulación para el viaje y para cada tramo: motivo
 // obligatorio y una confirmación clara de que no se puede deshacer.
@@ -365,14 +367,18 @@ watch(
 )
 const legDialog = ref(null)
 const legDraft = ref(null)
-const openLegEdit = (leg) => {
+const legFormError = ref('')
+const prepareLegDraft = (leg, correction = false) => {
   const extras = []
   if (leg.localidad_origen_id) extras.push({ id: leg.localidad_origen_id, name: leg.origen, label: leg.origen })
   if (leg.localidad_destino_id) extras.push({ id: leg.localidad_destino_id, name: leg.destino, label: leg.destino })
   const missing = extras.filter((locality) => ![...localities.value, ...extraLocalities.value].some((item) => String(item.id) === String(locality.id)))
   if (missing.length) extraLocalities.value = [...extraLocalities.value, ...missing]
+  legFormError.value = ''
   legDraft.value = {
     id: leg.id,
+    correction,
+    reason: '',
     originId: leg.localidad_origen_id ? String(leg.localidad_origen_id) : '',
     destinationId: leg.localidad_destino_id ? String(leg.localidad_destino_id) : '',
     customerId: leg.cliente_id ? String(leg.cliente_id) : '',
@@ -388,7 +394,32 @@ const openLegEdit = (leg) => {
   }
   nextTick(() => legDialog.value?.showModal())
 }
-const closeLegEdit = () => { legDraft.value = null }
+const openLegEdit = (leg) => prepareLegDraft(leg, false)
+const openLegCorrection = (leg) => prepareLegDraft(leg, true)
+const closeLegEdit = () => {
+  legDraft.value = null
+  legFormError.value = ''
+}
+const submitLegEdit = (event) => {
+  if (!legDraft.value?.correction) return
+  const reason = String(legDraft.value.reason ?? '').trim()
+  if (reason.length === 0) {
+    event.preventDefault()
+    legFormError.value = 'Indicá el motivo de la corrección del tramo.'
+    return
+  }
+  if (reason.length < 5) {
+    event.preventDefault()
+    legFormError.value = 'El motivo de la corrección debe tener al menos 5 caracteres.'
+    return
+  }
+  if (reason.length > 255) {
+    event.preventDefault()
+    legFormError.value = 'El motivo de la corrección no puede superar los 255 caracteres.'
+    return
+  }
+  legFormError.value = ''
+}
 const setLegCurrency = () => {
   if (legDraft.value) {
     onInvoiceCurrencyChange(legDraft.value)
@@ -412,13 +443,9 @@ const legLiquidationInPesos = () => {
   if (legDraft.value) onLiquidationInPesos(legDraft.value)
 }
 /** El importe original del flete, con su moneda, para el tooltip de la tabla. */
-const legAmountTitle = (leg, kind) => {
-  const amount = kind === 'invoice' ? leg.flete_facturacion : leg.flete_liquidacion
-  const currency = kind === 'invoice' ? leg.moneda : (leg.moneda_liquidacion || leg.moneda)
-  if (amount === null || amount === undefined) return 'Sin datos'
-
-  return money(amount, currency)
-}
+const legAmountTitle = (leg, kind) => legAmountDisplay(leg, kind).primary
+const legInvoiceDisplay = (leg) => legAmountDisplay(leg, 'invoice')
+const legLiquidationDisplay = (leg) => legAmountDisplay(leg, 'liquidation')
 const legsWithoutAmounts = computed(() => totals.value.legs_without_amounts ?? [])
 const closeBlocked = computed(() => legsWithoutAmounts.value.length > 0)
 const closeBlockMessage = computed(() => closeBlocked.value
@@ -1265,7 +1292,7 @@ const facts = computed(() => {
       </p>
       <p v-if="legs.length === 0" class="mb-4 text-sm text-ink-muted">Cargá el primer tramo con origen, destino, el flete de facturación y el acuerdo con el chofer.</p>
       <div v-else class="mb-4 overflow-x-auto">
-        <table class="ui-table w-full min-w-[52rem] text-left text-sm">
+        <table class="ui-table w-full min-w-[62rem] text-left text-sm" data-testid="trip-legs-table">
           <thead class="text-xs font-semibold text-ink-subtle">
             <tr>
               <th class="px-3 py-2">#</th>
@@ -1274,10 +1301,11 @@ const facts = computed(() => {
               <th class="px-3 py-2">Fechas</th>
               <th class="px-3 py-2 text-right">Toneladas</th>
               <th class="px-3 py-2 text-right">Km</th>
-              <th class="px-3 py-2 text-right">Flete liquidación (ARS)</th>
+              <th class="px-3 py-2 text-right">Flete facturación</th>
+              <th class="px-3 py-2 text-right">Flete liquidación</th>
               <th class="px-3 py-2 text-right">Comisión</th>
               <th class="px-3 py-2">Facturación</th>
-              <th v-if="canEdit" class="px-3 py-2">Acciones</th>
+              <th v-if="canEdit || canCorrectLegs" class="px-3 py-2">Acciones</th>
             </tr>
           </thead>
           <tbody class="divide-y divide-border-subtle">
@@ -1302,7 +1330,15 @@ const facts = computed(() => {
               <td class="px-3 py-2 text-ink-muted" :title="leg.fecha_inicio || leg.fecha_fin ? `Inicio: ${leg.fecha_inicio ?? 'sin fecha'} · Fin: ${leg.fecha_fin ?? 'sin fecha'}` : 'Sin fechas cargadas'">{{ legDates(leg) }}</td>
               <td class="px-3 py-2 text-right text-ink-muted">{{ leg.toneladas === null ? '—' : number(leg.toneladas) }}</td>
               <td class="px-3 py-2 text-right text-ink-muted">{{ leg.km === null ? '—' : number(leg.km) }}</td>
-              <td class="px-3 py-2 text-right text-ink" :title="legAmountTitle(leg, 'liquidation')">{{ moneyOrNoData(leg.flete_liquidacion_ars) }}<span class="block text-xs font-normal text-ink-muted" data-testid="leg-basis-mode">{{ leg.modo_liquidacion_label || 'Monto acordado' }}</span></td>
+              <td class="px-3 py-2 text-right text-ink" :title="legAmountTitle(leg, 'invoice')" data-testid="leg-invoice-cell">
+                <span class="block" data-testid="leg-invoice-primary">{{ legInvoiceDisplay(leg).primary }}</span>
+                <span v-if="legInvoiceDisplay(leg).secondary" class="block text-xs font-normal text-ink-muted" data-testid="leg-invoice-ars">{{ legInvoiceDisplay(leg).secondary }}</span>
+              </td>
+              <td class="px-3 py-2 text-right text-ink" :title="legAmountTitle(leg, 'liquidation')" data-testid="leg-liquidation-cell">
+                <span class="block" data-testid="leg-liquidation-primary">{{ legLiquidationDisplay(leg).primary }}</span>
+                <span v-if="legLiquidationDisplay(leg).secondary" class="block text-xs font-normal text-ink-muted" data-testid="leg-liquidation-ars">{{ legLiquidationDisplay(leg).secondary }}</span>
+                <span class="block text-xs font-normal text-ink-muted" data-testid="leg-basis-mode">{{ leg.modo_liquidacion_label || 'Monto acordado' }}</span>
+              </td>
               <td class="px-3 py-2 text-right text-ink-muted">{{ moneyOrNoData(leg.commission_ars) }}</td>
               <td class="px-3 py-2 text-xs">
                 <template v-if="leg.facturacion?.comprobante_id">
@@ -1321,7 +1357,13 @@ const facts = computed(() => {
                 </template>
                 <span v-else class="text-ink-muted">{{ leg.motivo_bloqueo || 'No facturable' }}</span>
               </td>
-              <td v-if="canEdit" class="whitespace-nowrap px-3 py-2"><div class="flex gap-2"><button type="button" :class="secondaryButton" @click="openLegEdit(leg)">Editar</button><button v-if="canCancelLegs" type="button" aria-haspopup="dialog" :class="dangerButton" :data-testid="`leg-cancel-${leg.id}`" @click="openLegCancel(leg)">Anular</button></div></td>
+              <td v-if="canEdit || canCorrectLegs" class="whitespace-nowrap px-3 py-2">
+                <div class="flex gap-2">
+                  <button v-if="canEdit" type="button" :class="secondaryButton" :data-testid="`leg-edit-${leg.id}`" @click="openLegEdit(leg)">Editar</button>
+                  <button v-if="canCorrectLegs" type="button" aria-haspopup="dialog" :class="secondaryButton" :data-testid="`leg-correct-${leg.id}`" @click="openLegCorrection(leg)">Corregir tramo</button>
+                  <button v-if="canCancelLegs" type="button" aria-haspopup="dialog" :class="dangerButton" :data-testid="`leg-cancel-${leg.id}`" @click="openLegCancel(leg)">Anular</button>
+                </div>
+              </td>
             </tr>
           </tbody>
         </table>
@@ -1710,18 +1752,25 @@ const facts = computed(() => {
       </div>
     </dialog>
 
-    <dialog v-if="canEdit" ref="legDialog" aria-labelledby="leg-edit-title" @close="closeLegEdit" @click.self="legDialog?.close()" class="m-auto w-[min(52rem,calc(100vw-2rem))] max-h-[calc(100vh-2rem)] overflow-y-auto rounded-card bg-surface-raised p-0 text-ink shadow-xl backdrop:bg-black/60">
+    <dialog v-if="canEdit || canCorrectLegs" ref="legDialog" aria-labelledby="leg-edit-title" @close="closeLegEdit" @click.self="legDialog?.close()" class="m-auto w-[min(52rem,calc(100vw-2rem))] max-h-[calc(100vh-2rem)] overflow-y-auto rounded-card bg-surface-raised p-0 text-ink shadow-xl backdrop:bg-black/60">
       <div v-if="legDraft" class="p-5 sm:p-6">
         <div class="mb-5 flex items-start justify-between gap-4 pb-1">
           <div>
-            <h2 id="leg-edit-title" class="text-lg font-bold text-ink">Editar tramo del viaje #{{ trip.numero }}</h2>
-            <p class="mt-1 text-sm text-ink-muted">Los fletes se pueden completar ahora o antes de cerrar el viaje.</p>
+            <h2 id="leg-edit-title" class="text-lg font-bold text-ink">{{ legDraft.correction ? 'Corregir tramo' : 'Editar tramo' }} del viaje #{{ trip.numero }}</h2>
+            <p v-if="legDraft.correction" class="mt-1 text-sm text-ink-muted">El viaje está finalizado: la corrección queda auditada y no cambia su estado ni su regreso.</p>
+            <p v-else class="mt-1 text-sm text-ink-muted">Los fletes se pueden completar ahora o antes de cerrar el viaje.</p>
           </div>
           <button type="button" aria-label="Cerrar" @click="legDialog?.close()" class="grid size-9 shrink-0 place-items-center rounded-lg text-ink-muted hover:bg-surface-subtle hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">×</button>
         </div>
-        <form method="post" :action="`${data.links?.detail ?? ''}/tramos/${legDraft.id}`">
+        <form method="post" :action="legDraft.correction ? `${data.links?.legs ?? ''}/${legDraft.id}/corregir` : `${data.links?.detail ?? ''}/tramos/${legDraft.id}`" @submit="submitLegEdit">
           <input type="hidden" :name="csrf.name" :value="csrf.hash" />
           <div class="grid gap-4 md:grid-cols-2">
+            <label v-if="legDraft.correction" class="block md:col-span-2">
+              <span class="mb-1.5 block text-sm font-semibold text-ink">Motivo de la corrección</span>
+              <input v-model="legDraft.reason" type="text" name="motivo_correccion" minlength="5" maxlength="255" required placeholder="Explicá por qué corregís el tramo (por ejemplo, error en la moneda o el importe del flete)" :class="fieldClass" data-testid="leg-correction-reason" />
+              <span class="mt-1.5 block text-xs text-ink-muted">Entre 5 y 255 caracteres. Queda registrado en la auditoría junto con el antes y el después del tramo.</span>
+              <span v-if="legFormError" class="mt-1 block text-xs font-semibold text-danger-strong" role="alert" data-testid="leg-correction-error">{{ legFormError }}</span>
+            </label>
             <label class="block">
               <span class="mb-1.5 block text-sm font-semibold text-ink">Localidad de origen</span>
               <AutocompleteSelect v-model="legDraft.originId" name="localidad_origen_id" :options="localityOptions" :search-url="data.links?.localities" placeholder="Buscá la localidad" required allow-create @create="openLocalityModal('localidad_origen_id', $event, 'leg')" />
@@ -1786,9 +1835,9 @@ const facts = computed(() => {
             </label>
           </div>
           <div class="mt-5 flex flex-wrap justify-end gap-2 border-t border-border-subtle pt-4">
-            <button v-if="canCancelLegs" type="button" @click="openLegCancel(legs.find((item) => item.id === legDraft.id) ?? legDraft)" :class="[dangerButton, 'mr-auto']" data-testid="leg-edit-cancel-button">Anular tramo</button>
+            <button v-if="canCancelLegs && !legDraft.correction" type="button" @click="openLegCancel(legs.find((item) => item.id === legDraft.id) ?? legDraft)" :class="[dangerButton, 'mr-auto']" data-testid="leg-edit-cancel-button">Anular tramo</button>
             <button type="button" @click="legDialog?.close()" :class="secondaryButton">Volver</button>
-            <button type="submit" :class="primaryButton">Guardar tramo</button>
+            <button type="submit" :class="primaryButton" data-testid="leg-edit-submit">{{ legDraft.correction ? 'Guardar corrección' : 'Guardar tramo' }}</button>
           </div>
         </form>
       </div>

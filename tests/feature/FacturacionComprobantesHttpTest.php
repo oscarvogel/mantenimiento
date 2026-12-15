@@ -722,6 +722,34 @@ final class FacturacionComprobantesHttpTest extends CIUnitTestCase
         self::assertSame(0, $this->database->table('comprobantes_venta_viajes')->countAllResults());
     }
 
+    public function testOperatorEmitsWithCommaDecimalsAndPersistsCanonicalValues(): void
+    {
+        $response = $this->actingAs(12)->post('mantenimiento/facturacion', $this->form($this->formPayload([
+            'referencia_externa' => 'fact-coma-decimal',
+            'renglones' => [[
+                'descripcion' => 'Flete con coma decimal',
+                'cantidad' => '1,5',
+                'precio_unitario' => '250,00',
+                'alicuota_iva_id' => '1',
+            ]],
+        ])));
+
+        $row = $this->database->table('comprobantes_venta')
+            ->where('external_reference', 'fact-coma-decimal')
+            ->get()->getRowArray();
+        self::assertNotNull($row);
+        $response->assertRedirectTo(base_url('mantenimiento/facturacion/' . $row['id']));
+        self::assertSame(375.0, (float) $row['imp_total']);
+
+        $detalle = $this->database->table('comprobantes_venta_detalle')
+            ->where('comprobante_id', $row['id'])
+            ->get()->getRowArray();
+        self::assertNotNull($detalle);
+        self::assertEquals(1.5, (float) $detalle['cantidad']);
+        self::assertEquals(250.0, (float) $detalle['precio_unitario']);
+        self::assertSame(375.0, (float) $detalle['importe']);
+    }
+
     public function testPostFromTripWithoutCsrfIsRejected(): void
     {
         $this->expectException(\CodeIgniter\Security\Exceptions\SecurityException::class);
