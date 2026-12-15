@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 import configparser
+import ftplib
 import hashlib
 import json
 import os
@@ -16,6 +17,7 @@ import pathlib
 import re
 import shlex
 import shutil
+import ssl
 import subprocess
 import sys
 import tempfile
@@ -77,6 +79,13 @@ class Preflight:
     credentials_status: str
     token: str | None = field(default=None, repr=False)
     token_error: str | None = None
+
+
+@dataclass(frozen=True)
+class VendorPlan:
+    uploads: tuple[tuple[str, str | None, str], ...]
+    keeps: int
+    remote_only: tuple[str, ...]
 
 
 def run(cmd: list[str], *, cwd: pathlib.Path = ROOT, check: bool = True) -> subprocess.CompletedProcess[str]:
@@ -150,6 +159,13 @@ def parse_changes(base_sha: str, head_sha: str) -> list[Change]:
     return changes
 
 
+def normalize_repo_path(path: str) -> str:
+    normalized = path.replace("\\", "/").strip()
+    while normalized.startswith("./"):
+        normalized = normalized[2:]
+    return normalized.lstrip("/")
+
+
 def is_runtime_path(path: str) -> bool:
     path = path.replace("\\", "/")
     if path in NEVER_UPLOAD_FILES:
@@ -203,9 +219,33 @@ def short(sha: str) -> str:
     return sha[:8]
 
 
-def print_plan(base_sha: str, head_sha: str, groups: dict[str, list[Change]], *, full: bool) -> None:
-    retained_assets = [item for item in groups["deleted"] if is_retained_dashboard_asset_deletion(item)]
-    blocked_deletions = [item for item in groups["deleted"] if not is_retained_dashboard_asset_deletion(item)]
+def print_plan(
+    base_sha: str,
+    head_sha: str,
+    groups: dict[str, list[Change]],
+    *,
+    full: bool,
+    allow_remote_delete: tuple[str, ...] = (),
+    publish_vendor: bool = False,
+) -> None:
+    allowed_set = {normalize_repo_path(path) for path in allow_remote_delete}
+    retained_assets = [
+        item
+        for item in groups["deleted"]
+        if is_retained_dashboard_asset_deletion(item)
+        and normalize_repo_path(item.path) not in allowed_set
+    ]
+    blocked_deletions = [
+        item
+        for item in groups["deleted"]
+        if not is_retained_dashboard_asset_deletion(item)
+        and normalize_repo_path(item.path) not in allowed_set
+    ]
+    allowed_deletions = [
+        item
+        for item in groups["deleted"]
+        if normalize_repo_path(item.path) in allowed_set
+    ]
     print("=" * 58)
     print("DEPLOY FEROZO - MANTENIMIENTO")
     print("=" * 58)
@@ -235,6 +275,12 @@ def print_plan(base_sha: str, head_sha: str, groups: dict[str, list[Change]], *,
     if blocked_deletions:
         print("ELIMINACIONES REMOTAS (BLOQUEAN EL DEPLOY):")
         for item in blocked_deletions:
+            print(f"  D {item.path}")
+        print()
+
+    if allowed_deletions:
+        print("ELIMINACIONES REMOTAS AUTORIZADAS:")
+        for item in allowed_deletions:
             print(f"  D {item.path}")
         print()
 
@@ -270,7 +316,7 @@ def print_plan(base_sha: str, head_sha: str, groups: dict[str, list[Change]], *,
             print(f"  {item.status} {item.path}  [{reason}]")
         print()
 
-    if any(item.path == "composer.lock" for item in groups["runtime"]):
+    if not publish_vendor and any(item.path == "composer.lock" for item in groups["runtime"]):
         print("ATENCION: composer.lock cambió. vendor/ NO se publicará automáticamente.")
         print()
 
@@ -504,15 +550,31 @@ def upload_migrator(credentials: pathlib.Path) -> None:
         call_ftps_upload(credentials, root, "/")
 
 
-def remove_remote_file(credentials: pathlib.Path, remote_path: str) -> None:
-    # El helper FTPS actual no ofrece delete. Se usa una operación puntual aquí,
-    # leyendo las mismas credenciales locales sin imprimirlas.
+def load_ftp_credentials(credentials: pathlib.Path) -> configparser.ConfigParser:
     parser = configparser.ConfigParser(interpolation=None)
-    parser.read(credentials, encoding="utf-8-sig")
-    section = parser["ftp"]
-    import ftplib
-    import ssl
+    if not parser.read(credentials, encoding="utf-8-sig"):
+        raise RuntimeError(f"No se pudo leer el archivo de credenciales: {credentials}")
+    if "ftp" not in parser:
+        raise RuntimeError("El archivo de credenciales no contiene la seccion [ftp].")
+    return parser
 
+
+def resolve_mantenimiento_remote_path(credentials: pathlib.Path, relative_path: str) -> str:
+    """Arma una ruta remota relativa a paths.mantenimiento_dir (si existe)."""
+    parser = load_ftp_credentials(credentials)
+    base = ""
+    if parser.has_section("paths"):
+        base = parser["paths"].get("mantenimiento_dir", "").strip()
+    base = base.replace("\\", "/").rstrip("/")
+    relative = relative_path.replace("\\", "/").lstrip("/")
+    if base:
+        return f"{base}/{relative}" if relative else base
+    return "/" + relative if relative else "/"
+
+
+def connect_ftps(credentials: pathlib.Path) -> ftplib.FTP_TLS:
+    parser = load_ftp_credentials(credentials)
+    section = parser["ftp"]
     client = ftplib.FTP_TLS(context=ssl.create_default_context(), timeout=45)
     try:
         client.connect(section.get("host"), section.getint("port", fallback=21))
@@ -520,12 +582,334 @@ def remove_remote_file(credentials: pathlib.Path, remote_path: str) -> None:
         client.login(section.get("user"), section.get("password"))
         client.prot_p()
         client.set_pasv(True)
-        client.delete(remote_path)
-    finally:
+    except Exception:
         try:
-            client.quit()
-        except Exception:
             client.close()
+        except Exception:
+            pass
+        raise
+    return client
+
+
+def close_ftps(client: ftplib.FTP_TLS) -> None:
+    try:
+        client.quit()
+    except Exception:
+        try:
+            client.close()
+        except Exception:
+            pass
+
+
+def is_missing_remote_error(error: Exception) -> bool:
+    return str(error).strip().startswith("550")
+
+
+def download_remote_file(
+    credentials: pathlib.Path,
+    remote_path: str,
+    local_path: pathlib.Path,
+) -> bool:
+    """Descarga un archivo remoto. Devuelve False si el server responde 550."""
+    remote = resolve_mantenimiento_remote_path(credentials, remote_path)
+    local_path = pathlib.Path(local_path)
+    local_path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = local_path.with_name(local_path.name + ".part")
+    client = connect_ftps(credentials)
+    try:
+        try:
+            with temporary.open("wb") as handle:
+                client.retrbinary(f"RETR {remote}", handle.write)
+        except Exception as error:
+            try:
+                temporary.unlink(missing_ok=True)
+            except OSError:
+                pass
+            if is_missing_remote_error(error):
+                return False
+            raise
+        temporary.replace(local_path)
+        return True
+    finally:
+        close_ftps(client)
+
+
+def remove_remote_file(credentials: pathlib.Path, remote_path: str) -> None:
+    # El helper FTPS actual no ofrece delete. Se usa una operación puntual aquí,
+    # leyendo las mismas credenciales locales sin imprimirlas.
+    remote = resolve_mantenimiento_remote_path(credentials, remote_path)
+    client = connect_ftps(credentials)
+    try:
+        client.delete(remote)
+    finally:
+        close_ftps(client)
+
+
+def list_remote_directory_files(credentials: pathlib.Path, remote_dir: str) -> list[str]:
+    """Lista solo archivos directos de un directorio remoto (ignora subcarpetas)."""
+    remote = resolve_mantenimiento_remote_path(credentials, remote_dir)
+    client = connect_ftps(credentials)
+    try:
+        try:
+            entries = list(client.mlsd(remote, facts=["type"]))
+        except Exception as error:
+            if is_missing_remote_error(error):
+                return []
+            raise
+        files: list[str] = []
+        for name, facts in entries:
+            if name in {".", ".."}:
+                continue
+            kind = (facts or {}).get("type", "")
+            if kind == "file" or not kind:
+                files.append(name)
+        return sorted(files)
+    finally:
+        close_ftps(client)
+
+
+def run_allowed_remote_deletions(
+    credentials: pathlib.Path,
+    relative_paths: list[str],
+    *,
+    timestamp: str | None = None,
+) -> None:
+    if not relative_paths:
+        return
+    stamp = timestamp or datetime.now().strftime("%Y%m%d-%H%M%S")
+    backup_root = ROOT / ".deploy" / f"backup-{stamp}"
+    for raw_path in relative_paths:
+        relative = normalize_repo_path(raw_path)
+        local_backup = backup_root / relative
+        try:
+            downloaded = download_remote_file(credentials, relative, local_backup)
+        except Exception as error:
+            if is_missing_remote_error(error):
+                print(f"REMOTE_DELETE_ABSENT={relative}")
+                continue
+            raise
+        if not downloaded:
+            print(f"REMOTE_DELETE_ABSENT={relative}")
+            continue
+        try:
+            remove_remote_file(credentials, relative)
+        except Exception as error:
+            if is_missing_remote_error(error):
+                print(f"REMOTE_DELETE_ABSENT={relative}")
+                continue
+            raise
+        print(f"REMOTE_DELETE={relative}")
+
+
+def parse_installed_packages(data: object) -> dict[str, str]:
+    if isinstance(data, dict):
+        raw_packages = data.get("packages", [])
+    elif isinstance(data, list):
+        raw_packages = data
+    else:
+        raise RuntimeError("installed.json inválido: se esperaba un objeto Composer 2.")
+    if not isinstance(raw_packages, list):
+        raise RuntimeError("installed.json inválido: 'packages' debe ser una lista.")
+    packages: dict[str, str] = {}
+    for item in raw_packages:
+        if not isinstance(item, dict):
+            raise RuntimeError("installed.json inválido: paquete sin objeto.")
+        name = item.get("name")
+        version = item.get("version")
+        if not name or version is None:
+            raise RuntimeError("installed.json inválido: paquete sin nombre o versión.")
+        packages[str(name)] = str(version)
+    return packages
+
+
+def load_lock_packages(root: pathlib.Path | None = None) -> dict[str, str]:
+    lock_path = pathlib.Path(root or ROOT) / "composer.lock"
+    if not lock_path.is_file():
+        raise RuntimeError(f"No se encontró composer.lock en {lock_path}.")
+    try:
+        data = json.loads(lock_path.read_text(encoding="utf-8-sig"))
+    except (OSError, json.JSONDecodeError) as error:
+        raise RuntimeError(f"No se pudo leer {lock_path}: {error}") from error
+    packages = data.get("packages") if isinstance(data, dict) else None
+    if not isinstance(packages, list):
+        raise RuntimeError("composer.lock no contiene la sección packages.")
+    result: dict[str, str] = {}
+    for item in packages:
+        if not isinstance(item, dict) or not item.get("name") or item.get("version") is None:
+            raise RuntimeError("composer.lock contiene un paquete sin nombre o versión.")
+        result[str(item["name"])] = str(item["version"])
+    return result
+
+
+def validate_vendor_dir(
+    vendor_dir: pathlib.Path,
+    *,
+    lock_packages: dict[str, str] | None = None,
+) -> dict[str, str]:
+    vendor = pathlib.Path(vendor_dir)
+    if not vendor.is_dir():
+        raise RuntimeError(f"No existe el directorio de vendor preparado: {vendor}")
+    if not (vendor / "autoload.php").is_file():
+        raise RuntimeError(f"Falta autoload.php en el vendor preparado: {vendor / 'autoload.php'}")
+    installed_path = vendor / "composer" / "installed.json"
+    if not installed_path.is_file():
+        raise RuntimeError(
+            f"Falta composer/installed.json en el vendor preparado: {installed_path}"
+        )
+    try:
+        data = json.loads(installed_path.read_text(encoding="utf-8-sig"))
+    except (OSError, json.JSONDecodeError) as error:
+        raise RuntimeError(f"No se pudo leer {installed_path}: {error}") from error
+    if not isinstance(data, dict) or data.get("dev") is not False:
+        raise RuntimeError(
+            "El vendor preparado no declara \"dev\": false en composer/installed.json; "
+            "no se publican dependencias de desarrollo."
+        )
+    installed = parse_installed_packages(data)
+    lock = lock_packages if lock_packages is not None else load_lock_packages()
+
+    missing = sorted(set(lock) - set(installed))
+    extra = sorted(set(installed) - set(lock))
+    changed = sorted(
+        name
+        for name in set(lock) & set(installed)
+        if lock[name] != installed[name]
+    )
+    if missing or extra or changed:
+        details: list[str] = []
+        if missing:
+            details.append(
+                "faltantes en el vendor: "
+                + ", ".join(f"{name} {lock[name]}" for name in missing)
+            )
+        if extra:
+            details.append(
+                "sobrantes en el vendor: "
+                + ", ".join(f"{name} {installed[name]}" for name in extra)
+            )
+        if changed:
+            details.append(
+                "versiones distintas: "
+                + ", ".join(
+                    f"{name} lock={lock[name]} installed={installed[name]}"
+                    for name in changed
+                )
+            )
+        raise RuntimeError(
+            "El vendor preparado no coincide exactamente con composer.lock (packages). "
+            + "; ".join(details)
+        )
+
+    missing_dirs = [
+        name for name in sorted(installed) if not (vendor / name).is_dir()
+    ]
+    if missing_dirs:
+        raise RuntimeError(
+            "Faltan carpetas de paquetes en el vendor preparado: "
+            + ", ".join(missing_dirs)
+        )
+    return installed
+
+
+def fetch_remote_installed_packages(credentials: pathlib.Path) -> dict[str, str]:
+    with tempfile.TemporaryDirectory(prefix="mantenimiento-vendor-remote-") as tmp:
+        local = pathlib.Path(tmp) / "installed.json"
+        try:
+            if not download_remote_file(credentials, "vendor/composer/installed.json", local):
+                return {}
+            data = json.loads(local.read_text(encoding="utf-8-sig"))
+            return parse_installed_packages(data)
+        except Exception:
+            return {}
+
+
+def build_vendor_plan(
+    local_packages: dict[str, str],
+    remote_packages: dict[str, str],
+) -> VendorPlan:
+    uploads: list[tuple[str, str | None, str]] = []
+    keeps = 0
+    for name in sorted(local_packages):
+        local_version = local_packages[name]
+        if name not in remote_packages:
+            uploads.append((name, None, local_version))
+        elif remote_packages[name] != local_version:
+            uploads.append((name, remote_packages[name], local_version))
+        else:
+            keeps += 1
+    remote_only = tuple(
+        sorted(name for name in remote_packages if name not in local_packages)
+    )
+    return VendorPlan(uploads=tuple(uploads), keeps=keeps, remote_only=remote_only)
+
+
+def print_vendor_plan(plan: VendorPlan) -> None:
+    for name, remote_version, local_version in plan.uploads:
+        remote_label = remote_version if remote_version is not None else "NUEVO"
+        print(f"VENDOR_UPLOAD={name} {remote_label} -> {local_version}")
+    print(f"VENDOR_KEEP={plan.keeps}")
+    for name in plan.remote_only:
+        print(f"VENDOR_REMOTE_ONLY={name}")
+
+
+def publish_vendor(
+    credentials: pathlib.Path,
+    vendor_dir: pathlib.Path,
+    plan: VendorPlan,
+    *,
+    timestamp: str | None = None,
+) -> None:
+    vendor_dir = pathlib.Path(vendor_dir)
+    stamp = timestamp or datetime.now().strftime("%Y%m%d-%H%M%S")
+    backup_dir = ROOT / ".deploy" / f"backup-vendor-{stamp}"
+    backup_dir.mkdir(parents=True, exist_ok=True)
+
+    try:
+        download_remote_file(
+            credentials,
+            "vendor/autoload.php",
+            backup_dir / "vendor" / "autoload.php",
+        )
+    except Exception as error:
+        if not is_missing_remote_error(error):
+            raise
+    backup_composer = backup_dir / "vendor" / "composer"
+    for name in list_remote_directory_files(credentials, "vendor/composer"):
+        try:
+            download_remote_file(
+                credentials,
+                f"vendor/composer/{name}",
+                backup_composer / name,
+            )
+        except Exception as error:
+            if not is_missing_remote_error(error):
+                raise
+    print(f"VENDOR_BACKUP={backup_dir.as_posix()}")
+
+    upload_names = [item[0] for item in plan.uploads]
+    if upload_names:
+        with tempfile.TemporaryDirectory(prefix="mantenimiento-vendor-pkgs-") as tmp:
+            staging = pathlib.Path(tmp)
+            for name in upload_names:
+                source = vendor_dir / name
+                target = staging / "vendor" / name
+                target.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copytree(source, target)
+            call_ftps_upload(credentials, staging, "/")
+
+    with tempfile.TemporaryDirectory(prefix="mantenimiento-vendor-meta-") as tmp:
+        staging = pathlib.Path(tmp)
+        vendor_root = staging / "vendor"
+        vendor_root.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(vendor_dir / "autoload.php", vendor_root / "autoload.php")
+        composer_target = vendor_root / "composer"
+        composer_target.mkdir(parents=True, exist_ok=True)
+        for item in sorted((vendor_dir / "composer").iterdir(), key=lambda entry: entry.name):
+            if item.is_file():
+                shutil.copy2(item, composer_target / item.name)
+        call_ftps_upload(credentials, staging, "/")
+
+    print("VENDOR_PUBLISH=OK")
 
 
 def run_migrations(credentials: pathlib.Path, token: str, *, assume_yes: bool) -> None:
@@ -605,6 +989,18 @@ def main() -> int:
     parser.add_argument("--state-file", default=str(DEFAULT_STATE))
     parser.add_argument("--yes", action="store_true", help="Confirma migraciones sin prompt interactivo.")
     parser.add_argument("--skip-tests", action="store_true", help="Solo para diagnóstico local; no recomendado.")
+    parser.add_argument(
+        "--allow-remote-delete",
+        action="append",
+        default=[],
+        metavar="RUTA",
+        help="Autoriza borrar en Ferozo una ruta runtime eliminada (repetible).",
+    )
+    parser.add_argument(
+        "--vendor-dir",
+        metavar="DIR",
+        help="Publica un vendor/ preinstalado sin dependencias de desarrollo desde DIR.",
+    )
     args = parser.parse_args()
 
     safe_local_mode = args.dry_run or args.prepare_only
@@ -625,13 +1021,54 @@ def main() -> int:
 
     changes = parse_changes(base_sha, head_sha)
     groups = classify(changes)
-    print_plan(base_sha, head_sha, groups, full=args.full)
+
+    allow_remote_delete: list[str] = []
+    for raw_path in args.allow_remote_delete or []:
+        normalized = normalize_repo_path(raw_path)
+        if normalized and normalized not in allow_remote_delete:
+            allow_remote_delete.append(normalized)
+    deleted_paths = {normalize_repo_path(item.path) for item in groups["deleted"]}
+    invalid_allowed = [path for path in allow_remote_delete if path not in deleted_paths]
+    if invalid_allowed:
+        raise RuntimeError(
+            "Las rutas de --allow-remote-delete deben estar entre las eliminaciones del diff. "
+            "No están eliminadas: " + ", ".join(invalid_allowed)
+        )
+    allow_set = set(allow_remote_delete)
+    allowed_deletions = [
+        normalize_repo_path(item.path)
+        for item in groups["deleted"]
+        if normalize_repo_path(item.path) in allow_set
+    ]
+
+    print_plan(
+        base_sha,
+        head_sha,
+        groups,
+        full=args.full,
+        allow_remote_delete=tuple(allow_remote_delete),
+        publish_vendor=args.vendor_dir is not None,
+    )
 
     credentials = pathlib.Path(args.credentials).resolve()
     env_file = pathlib.Path(args.env_file).resolve()
     preflight = evaluate_preflight(groups, credentials=credentials, env_file=env_file)
 
+    vendor_dir: pathlib.Path | None = None
+    vendor_plan: VendorPlan | None = None
+    if args.vendor_dir:
+        vendor_dir = pathlib.Path(args.vendor_dir).resolve()
+        local_packages = validate_vendor_dir(vendor_dir)
+        if args.prepare_only:
+            remote_packages: dict[str, str] = {}
+        else:
+            remote_packages = fetch_remote_installed_packages(credentials)
+        vendor_plan = build_vendor_plan(local_packages, remote_packages)
+        print_vendor_plan(vendor_plan)
+
     if args.dry_run:
+        for path in allowed_deletions:
+            print(f"REMOTE_DELETE_PLANNED={path}")
         print(f"PREFLIGHT_MIGRATE_TOKEN={preflight.token_status}")
         print(f"PREFLIGHT_CREDENTIALS={preflight.credentials_status}")
         print(f"BRANCH={branch}")
@@ -645,20 +1082,31 @@ def main() -> int:
             "Use el procedimiento completo documentado hasta implementarlo y probarlo."
         )
 
-    blocked_deletions = [item for item in groups["deleted"] if not is_retained_dashboard_asset_deletion(item)]
+    blocked_deletions = [
+        item
+        for item in groups["deleted"]
+        if not is_retained_dashboard_asset_deletion(item)
+        and normalize_repo_path(item.path) not in allow_set
+    ]
     if blocked_deletions:
         raise RuntimeError(
             "Hay archivos runtime eliminados. Por seguridad el deploy incremental no los borra automáticamente. "
-            "Revise la lista y resuelva la eliminación explícitamente: "
+            "Revise la lista y resuelva la eliminación explícitamente con --allow-remote-delete: "
             + ", ".join(item.path for item in blocked_deletions)
         )
-    retained_assets = [item for item in groups["deleted"] if is_retained_dashboard_asset_deletion(item)]
+    retained_assets = [
+        item
+        for item in groups["deleted"]
+        if is_retained_dashboard_asset_deletion(item)
+        and normalize_repo_path(item.path) not in allow_set
+    ]
     if retained_assets:
         print(f"REMOTE_DELETIONS=SKIPPED_RETAINED_HASHED_ASSETS ({len(retained_assets)})")
 
     if not changes:
         print("NO_CHANGES=YES")
-        return 0
+        if not args.vendor_dir:
+            return 0
 
     migrate_token = ""
     if not args.prepare_only:
@@ -683,6 +1131,8 @@ def main() -> int:
     groups = classify(changes)
 
     if args.prepare_only:
+        for path in allowed_deletions:
+            print(f"REMOTE_DELETE_PLANNED={path}")
         release = ROOT / "dist" / "ferozo-prepare"
         if release.exists():
             shutil.rmtree(release)
@@ -703,6 +1153,10 @@ def main() -> int:
         print("PRODUCTION_TOUCHED=NO")
         return 0
 
+    if args.vendor_dir:
+        assert vendor_dir is not None and vendor_plan is not None
+        publish_vendor(credentials, vendor_dir, vendor_plan)
+
     with tempfile.TemporaryDirectory(prefix="mantenimiento-release-") as tmp:
         release = pathlib.Path(tmp)
         count = copy_incremental_tree(groups["runtime"], release)
@@ -717,6 +1171,9 @@ def main() -> int:
         if total_staged:
             call_ftps_upload(credentials, release, "/")
             print("UPLOAD=OK")
+
+    if allowed_deletions:
+        run_allowed_remote_deletions(credentials, allowed_deletions)
 
     if groups["migrations"]:
         run_migrations(

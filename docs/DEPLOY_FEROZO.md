@@ -99,6 +99,23 @@ capturas ni archivos fuente de imagen.
    `-c` es explicito a proposito: un `phpunit.xml` local corrupto no debe
    invalidar el gate del deploy.
 
+   **Flags del deploy automatizado (`scripts/deploy-ferozo.py`):**
+
+   - `--allow-remote-delete RUTA` (repetible): autoriza borrar en Ferozo una
+     ruta runtime que figura como eliminada en el diff. Antes de borrarla se
+     descarga un respaldo a `.deploy/backup-<YYYYMMDD-HHMMSS>/<ruta>`; si la ruta
+     ya no existe remotamente informa `REMOTE_DELETE_ABSENT=<ruta>`. Cualquier
+     eliminacion no nombrada sigue bloqueando el deploy. En `--dry-run` y
+     `--prepare-only` solo muestra `REMOTE_DELETE_PLANNED=<ruta>`.
+   - `--vendor-dir DIR`: publica un `vendor/` sin dependencias de desarrollo ya
+     preparado desde `DIR` (no corre Composer). Valida `autoload.php`,
+     `composer/installed.json` con `"dev": false`, coincidencia exacta de
+     versiones con `packages` de `composer.lock` y la presencia de cada paquete.
+     Respalda el `vendor/` remoto en `.deploy/backup-vendor-<YYYYMMDD-HHMMSS>/`,
+     sube primero los paquetes del plan y recien despues `vendor/autoload.php` y
+     los archivos de `vendor/composer/`. Funciona aunque no haya cambios de
+     codigo y, si los hay, publica `vendor/` antes del release.
+
 2. Construir el ZIP con rutas POSIX reproducibles:
 
    ```bash
