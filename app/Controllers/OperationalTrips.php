@@ -6,6 +6,7 @@ namespace App\Controllers;
 
 use App\Application\Identity\ActorContext;
 use App\Application\Trips\AddTripLegCommand;
+use App\Application\Trips\CorrectTripLegCommand;
 use App\Application\Trips\CreateTripCommand;
 use App\Application\Trips\CreateTripConceptCommand;
 use App\Application\Trips\CreateTripExpenseCategoryCommand;
@@ -240,6 +241,24 @@ final class OperationalTrips extends BaseController
             return redirect()->to('/viajes/operativos/' . $tripId)->with('success', 'El tramo quedó actualizado.');
         } catch (Throwable $exception) {
             return $this->failure($exception, 'No se pudo actualizar el tramo.', '/viajes/operativos/' . $tripId);
+        }
+    }
+
+    public function correctLeg(int $tripId, int $legId): RedirectResponse
+    {
+        try {
+            $command = CorrectTripLegCommand::fromInput(array_replace(
+                (array) $this->request->getPost(),
+                ['viaje_id' => $tripId, 'leg_id' => $legId],
+            ));
+            service('correctTripLeg')->execute($this->actor(), $command);
+
+            return redirect()->to('/viajes/operativos/' . $tripId)->with(
+                'success',
+                'El tramo quedó corregido. La corrección quedó auditada con su motivo.',
+            );
+        } catch (Throwable $exception) {
+            return $this->failure($exception, 'No se pudo corregir el tramo.', '/viajes/operativos/' . $tripId);
         }
     }
 

@@ -87,11 +87,17 @@ final class EmitirComprobante
             $secuencia = 0;
             foreach ($command->renglones as $linea) {
                 $secuencia++;
+                try {
+                    $cantidad = NormalizadorDecimal::normalizar($linea->cantidad, 4, 'cantidad');
+                    $precioUnitario = NormalizadorDecimal::normalizar($linea->precioUnitario, 4, 'precio unitario');
+                } catch (DomainException $exception) {
+                    throw new DomainException('Renglón ' . $secuencia . ': ' . $exception->getMessage());
+                }
                 $renglones[] = new DetalleComprobante(
                     $secuencia,
                     $linea->descripcion,
-                    Cantidad::desdeString($linea->cantidad),
-                    PrecioUnitario::desdeString($linea->precioUnitario),
+                    Cantidad::desdeString($cantidad),
+                    PrecioUnitario::desdeString($precioUnitario),
                     new AlicuotaIva($linea->alicuotaIvaId, $linea->alicuotaIvaPorcentaje),
                     $linea->equipoId,
                 );
@@ -107,7 +113,7 @@ final class EmitirComprobante
                 $command->concepto,
                 $renglones,
                 $command->moneda,
-                $command->cotizacion,
+                NormalizadorDecimal::normalizar($command->cotizacion, 4, 'cotización'),
                 $command->fechaServicioDesde,
                 $command->fechaServicioHasta,
                 $command->fechaVencimientoPago,

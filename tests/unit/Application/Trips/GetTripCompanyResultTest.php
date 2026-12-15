@@ -44,6 +44,35 @@ final class GetTripCompanyResultTest extends TestCase
         self::assertSame(base_url('viajes/operativos/55/resumen.pdf'), $result['links']['summaryPdf']);
     }
 
+    public function testCompanyResultExposesOriginalCurrencyAndArsEquivalentWithScope(): void
+    {
+        $trip = $this->trip();
+        $trip['legs'][0] = array_replace($trip['legs'][0], [
+            'moneda' => 'BRL',
+            'cotizacion' => 290.0,
+            'flete_facturacion' => 4_970.0,
+            'flete_facturacion_ars' => 1_441_300.0,
+            'moneda_liquidacion' => 'USD',
+            'cotizacion_liquidacion' => 1_250.0,
+            'flete_liquidacion' => 640.0,
+            'flete_liquidacion_ars' => 800_000.0,
+        ]);
+        $readModel = new CompanyResultReadModelFake($trip);
+        $result = (new GetTripCompanyResult(new GetOperationalTrip($readModel)))
+            ->execute($this->actor(), 55);
+
+        $leg = $result['legs'][0];
+        self::assertSame([5, [10], 55], $readModel->query);
+        self::assertSame('BRL', $leg['moneda']);
+        self::assertSame(290.0, $leg['cotizacion']);
+        self::assertSame(4_970.0, $leg['flete_facturacion']);
+        self::assertSame(1_441_300.0, $leg['flete_facturacion_ars']);
+        self::assertSame('USD', $leg['moneda_liquidacion']);
+        self::assertSame(1_250.0, $leg['cotizacion_liquidacion']);
+        self::assertSame(640.0, $leg['flete_liquidacion']);
+        self::assertSame(800_000.0, $leg['flete_liquidacion_ars']);
+    }
+
     public function testCompanyResultDoesNotCarryDriverCashOrInternalNotes(): void
     {
         $json = json_encode($this->companyResult(), JSON_THROW_ON_ERROR);

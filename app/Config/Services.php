@@ -1521,6 +1521,29 @@ public static function getEquipmentTelemetry(bool $getShared = true): \App\Appli
         );
     }
 
+    public static function correctTripLeg(bool $getShared = true): \App\Application\Trips\CorrectTripLeg
+    {
+        if ($getShared) {
+            return static::getSharedInstance('correctTripLeg');
+        }
+
+        $db = db_connect();
+
+        return new \App\Application\Trips\CorrectTripLeg(
+            new \App\Infrastructure\Trips\CodeIgniterOperationalTripRepository($db),
+            new \App\Infrastructure\Trips\CodeIgniterTripLegRepository($db),
+            new \App\Infrastructure\Trips\CodeIgniterTripDirectoryLookup($db),
+            new \App\Infrastructure\Trips\CodeIgniterTripLocalityLookup($db),
+            new \App\Infrastructure\Trips\CodeIgniterTripsUnitOfWork($db),
+            static::estadoFacturacionDeViaje(false),
+            static::tripSettlementPayments(false),
+            new \App\Infrastructure\Trips\CustomerAccountsTripLegFormalizedChargeLookup(
+                new \App\Infrastructure\CustomerAccounts\CodeIgniterCustomerAccountRepository($db),
+            ),
+            new \App\Infrastructure\Trips\CustomerAccountsTripCommercialForecast(static::legForecastReconciler()),
+        );
+    }
+
     public static function cancelTripLeg(bool $getShared = true): \App\Application\Trips\CancelTripLeg
     {
         if ($getShared) {
@@ -1934,6 +1957,7 @@ public static function getEquipmentTelemetry(bool $getShared = true): \App\Appli
         return new \App\Application\Trips\ListOperationalTrips(
             new \App\Infrastructure\Trips\CodeIgniterOperationalTripReadModel(db_connect()),
             static::estadoFacturacionDeViaje(false),
+            static::tramoFacturableReader(false),
         );
     }
 

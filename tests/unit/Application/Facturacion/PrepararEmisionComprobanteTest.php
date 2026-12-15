@@ -17,6 +17,55 @@ use PHPUnit\Framework\TestCase;
  */
 final class PrepararEmisionComprobanteTest extends TestCase
 {
+    public function testNormalizaComaDecimalYFormatoDeMilesALosStringsCanonicosDelDominio(): void
+    {
+        $command = $this->preparer()->execute($this->actor(), $this->input([
+            new ComprobanteLineaInput('Servicio', '250,00', '1.234,56', 2),
+        ], tipo: 6, moneda: 'DOL', cotizacion: '1.234,56'));
+
+        self::assertSame('250.0000', $command->renglones[0]->cantidad);
+        self::assertSame('1234.5600', $command->renglones[0]->precioUnitario);
+        self::assertSame('1234.5600', $command->cotizacion);
+    }
+
+    public function testAceptaPuntoDecimalYNoCambiaElValor(): void
+    {
+        $command = $this->preparer()->execute($this->actor(), $this->input([
+            new ComprobanteLineaInput('Servicio', '1.5', '250.00', 2),
+        ], tipo: 6));
+
+        self::assertSame('1.5000', $command->renglones[0]->cantidad);
+        self::assertSame('250.0000', $command->renglones[0]->precioUnitario);
+    }
+
+    public function testRechazaDecimalesInvalidosConMensajePorRenglon(): void
+    {
+        foreach (['-1', '', 'abc', '1.23456', '1,234,56'] as $invalid) {
+            try {
+                $this->preparer()->execute($this->actor(), $this->input([
+                    new ComprobanteLineaInput('Servicio', $invalid, '100', 2),
+                ]));
+                self::fail('Debe rechazar cantidad inválida: ' . $invalid);
+            } catch (DomainException $exception) {
+                self::assertMatchesRegularExpression('/renglón 1/i', $exception->getMessage());
+            }
+        }
+    }
+
+    public function testRechazaCotizacionInvalidaOVaciaEnMonedaExtranjera(): void
+    {
+        foreach (['-1', '0', '1,23456', ''] as $invalid) {
+            try {
+                $this->preparer()->execute($this->actor(), $this->input([
+                    new ComprobanteLineaInput('Servicio', '1', '100', 2),
+                ], tipo: 6, moneda: 'DOL', cotizacion: $invalid));
+                self::fail('Debe rechazar cotización inválida: ' . $invalid);
+            } catch (DomainException $exception) {
+                self::assertStringContainsString('cotización', $exception->getMessage());
+            }
+        }
+    }
+
     public function testTomaElPorcentajeDelCatalogoDeLaEmpresa(): void
     {
         $command = $this->preparer()->execute($this->actor(), $this->input([
@@ -221,6 +270,8 @@ final class PrepararEmisionComprobanteTest extends TestCase
         ?DateTimeImmutable $desde = null,
         ?DateTimeImmutable $hasta = null,
         ?DateTimeImmutable $vencimiento = null,
+        string $moneda = 'PES',
+        string $cotizacion = '1.0000',
     ): ComprobanteEmisionInput {
         return new ComprobanteEmisionInput(
             clienteId: 10,
@@ -230,6 +281,8 @@ final class PrepararEmisionComprobanteTest extends TestCase
             referenciaExterna: 'fact-prueba',
             renglones: $lineas,
             concepto: $concepto,
+            moneda: $moneda,
+            cotizacion: $cotizacion,
             fechaServicioDesde: $desde,
             fechaServicioHasta: $hasta,
             fechaVencimientoPago: $vencimiento,

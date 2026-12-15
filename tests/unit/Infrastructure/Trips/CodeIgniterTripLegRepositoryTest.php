@@ -233,6 +233,49 @@ final class CodeIgniterTripLegRepositoryTest extends TestCase
         self::assertSame([1], $repository->ordersWithMissingAmounts(5, 55));
     }
 
+    public function testCorrectingALegRecordsADistinctiveActionWithBeforeAfterAndReason(): void
+    {
+        $repository = new CodeIgniterTripLegRepository($this->database);
+        $id = $repository->add(5, 10, 55, new TripLeg('Rosario', 'Córdoba', new TripLegAmount(1_000_000), new TripLegAmount(800_000)), 1);
+
+        $repository->correct(5, 10, 55, $id, new TripLeg(
+            'Rosario',
+            'Córdoba',
+            new TripLegAmount(4_970, 'BRL', 290.0),
+            new TripLegAmount(800_000),
+        ), 7, 'Error en la moneda del flete');
+
+        $audit = $this->database->table('viaje_operativo_movimientos_auditoria')->get()->getResultArray();
+        self::assertCount(1, $audit);
+        self::assertSame('TRAMO', $audit[0]['movimiento_tipo']);
+        self::assertSame('CORRECCION', $audit[0]['accion']);
+        self::assertSame($id, (int) $audit[0]['movimiento_id']);
+        self::assertSame(7, (int) $audit[0]['usuario_id']);
+        $before = json_decode((string) $audit[0]['datos_anteriores'], true, 512, JSON_THROW_ON_ERROR);
+        $after = json_decode((string) $audit[0]['datos_nuevos'], true, 512, JSON_THROW_ON_ERROR);
+        self::assertSame('ARS', $before['moneda']);
+        self::assertEquals(1_000_000.0, (float) $before['flete_facturacion']);
+        self::assertSame('BRL', $after['moneda']);
+        self::assertEquals(4_970.0, (float) $after['flete_facturacion']);
+        self::assertEquals(1_441_300.0, (float) $after['flete_facturacion_ars']);
+        self::assertSame('Error en la moneda del flete', $after['motivo_correccion']);
+    }
+
+    public function testDetectsAnAnnulledLeg(): void
+    {
+        $repository = new CodeIgniterTripLegRepository($this->database);
+        $id = $repository->add(5, 10, 55, new TripLeg('Rosario', 'Córdoba', new TripLegAmount(1_000_000), new TripLegAmount(800_000)), 1);
+        self::assertFalse($repository->isAnnulled(5, 55, $id));
+
+        $this->database->table('viaje_operativo_tramos')->where('id', $id)->update([
+            'anulado_at' => '2026-11-05 10:00:00',
+            'motivo_anulacion' => 'Carga duplicada',
+        ]);
+
+        self::assertTrue($repository->isAnnulled(5, 55, $id));
+        self::assertFalse($repository->isAnnulled(6, 55, $id));
+    }
+
     public function testAuditsWhoChangedTheLegAndWhatItWasBefore(): void
     {
         $repository = new CodeIgniterTripLegRepository($this->database);
