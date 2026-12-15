@@ -145,7 +145,7 @@ final class CodeIgniterPlanMantenimientoRepository implements PlanMantenimientoR
             return $builder->get()->getRowArray();
         }
 
-        $sql = $builder->getCompiledSelect() . ' FOR UPDATE';
+        $sql = $builder->getCompiledSelect() . ($this->db->DBDriver === 'SQLite3' ? '' : ' FOR UPDATE');
 
         return $this->db->query($sql)->getRowArray();
     }

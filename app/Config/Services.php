@@ -2491,6 +2491,7 @@ public static function getEquipmentTelemetry(bool $getShared = true): \App\Appli
             new CodeIgniterUnitOfWork($database),
             null,
             static::publishNotifiableEvent(false),
+            static::reevaluateEquipmentAfterReading(false),
         );
     }
 
@@ -2552,13 +2553,15 @@ public static function getEquipmentTelemetry(bool $getShared = true): \App\Appli
         }
 
         $database = db_connect();
+        $notices = new CodeIgniterMaintenanceNoticeRepository($database);
 
         return new ReevaluateEquipmentAfterReading(
             new CodeIgniterPlanMantenimientoRepository($database),
             new CodeIgniterPreventiveAssetGateway($database),
             new SystemClock(),
             new EvaluadorVencimiento(),
-            new MaterializarAvisoVencido(new CodeIgniterMaintenanceNoticeRepository($database)),
+            new MaterializarAvisoVencido($notices),
+            $notices,
         );
     }
 

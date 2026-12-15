@@ -23,7 +23,7 @@ final readonly class RegisterReadingAndReevaluate
     ) {
     }
 
-    /** @return array{reading:RegisterReadingResult,preventive:array{evaluated:int,overdue:int,notices:list<int>}} */
+    /** @return array{reading:RegisterReadingResult,preventive:array{evaluated:int,overdue:int,notices:list<int>,resolved:list<int>}} */
     public function execute(ActorContext $actor, RegisterReadingCommand $command): array
     {
         if ($command->recordedAt > $this->clock->now()) {

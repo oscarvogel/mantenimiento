@@ -11,6 +11,7 @@ use App\Application\Measurement\Port\ReadingRepository;
 use App\Application\Measurement\Port\UnitOfWork;
 use App\Application\Measurement\Port\WorkOrderReadingCorrectionSynchronizer;
 use App\Application\Notifications\Port\NotifiableEventPublisher;
+use App\Application\PreventiveMaintenance\ReevaluateEquipmentAfterReading;
 use App\Domain\Measurement\UsageMeasurement;
 use DomainException;
 
@@ -25,6 +26,7 @@ final class CorrectReadingHandler
         private readonly UnitOfWork $unitOfWork,
         ?WorkOrderReadingCorrectionSynchronizer $workOrderSynchronizer = null,
         private readonly ?NotifiableEventPublisher $notificationPublisher = null,
+        private readonly ?ReevaluateEquipmentAfterReading $reevaluatePreventive = null,
     ) {
         $this->workOrderSynchronizer = $workOrderSynchronizer
             ?? ($corrections instanceof WorkOrderReadingCorrectionSynchronizer ? $corrections : null);
@@ -83,6 +85,7 @@ final class CorrectReadingHandler
                 $command->equipmentId,
                 $actor->userId(),
             );
+            $this->reevaluatePreventive?->execute($actor, $command->equipmentId, $correctionId);
 
             return new CorrectReadingResult(
                 $command->readingId,

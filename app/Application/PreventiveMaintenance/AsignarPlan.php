@@ -55,6 +55,10 @@ final readonly class AsignarPlan
             throw new DomainException('Este servicio controla horómetro y el equipo no registra horas.');
         }
 
+        if ($command->baseKm !== null) {
+            $this->assertBaseKmWithinCurrentUsage($command->baseKm, $equipment->currentUsage->kilometraje());
+        }
+
         if ($this->plans->existsActive(
             $command->companyId,
             $command->equipmentId,
@@ -91,5 +95,15 @@ final readonly class AsignarPlan
     private function branchScope(array $actorData): ?array
     {
         return $actorData['all_company_branches'] ? null : $actorData['branch_ids'];
+    }
+
+    private function assertBaseKmWithinCurrentUsage(int $baseKm, ?int $currentKm): void
+    {
+        if ($currentKm !== null && $baseKm > $currentKm) {
+            throw new DomainException(
+                'La base de kilometraje (' . number_format($baseKm, 0, ',', '.') . ' km) no puede superar '
+                . 'el kilometraje actual del equipo (' . number_format($currentKm, 0, ',', '.') . ' km).',
+            );
+        }
     }
 }

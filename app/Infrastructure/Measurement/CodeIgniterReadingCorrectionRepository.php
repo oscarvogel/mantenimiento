@@ -6,10 +6,16 @@ namespace App\Infrastructure\Measurement;
 
 use App\Application\Measurement\Port\ReadingCorrectionRepository;
 use App\Application\Measurement\Port\WorkOrderReadingCorrectionSynchronizer;
+use App\Application\PreventiveMaintenance\RecalcularPlanTrasCierre;
+use App\Application\PreventiveMaintenance\RecalcularPlanTrasCorreccionOt;
 use App\Domain\Measurement\EquipmentReading;
 use App\Domain\Measurement\UsageMeasurement;
 use App\Domain\Notifications\NotifiableEvent;
 use App\Domain\Notifications\NotificationSeverity;
+use App\Infrastructure\PreventiveMaintenance\CodeIgniterMaintenanceNoticeRepository;
+use App\Infrastructure\PreventiveMaintenance\CodeIgniterPlanMantenimientoRepository;
+use App\Infrastructure\PreventiveMaintenance\CodeIgniterServiceTypeGateway;
+use App\Infrastructure\PreventiveMaintenance\DecimalHours;
 use CodeIgniter\Database\BaseConnection;
 use DateTimeImmutable;
 use RuntimeException;
@@ -22,11 +28,12 @@ final class CodeIgniterReadingCorrectionRepository implements ReadingCorrectionR
 
     public function findForUpdate(int $readingId, int $companyId, int $equipmentId): ?EquipmentReading
     {
+        $lock = $this->database->DBDriver === 'SQLite3' ? '' : ' FOR UPDATE';
         $row = $this->database->query(
             'SELECT id, empresa_id, sucursal_id, equipo_id, fecha_lectura, kilometraje, horometro, '
             . 'origen, referencia_origen, usuario_id, motivo_correccion, lectura_corregida_id, '
             . 'observaciones, anulada, anulada_at, anulada_por, motivo_anulacion '
-            . 'FROM lecturas_equipo WHERE id = ? AND empresa_id = ? AND equipo_id = ? FOR UPDATE',
+            . 'FROM lecturas_equipo WHERE id = ? AND empresa_id = ? AND equipo_id = ?' . $lock,
             [$readingId, $companyId, $equipmentId],
         )->getRowArray();
         if ($row === null) {
@@ -100,9 +107,11 @@ final class CodeIgniterReadingCorrectionRepository implements ReadingCorrectionR
         }
 
         $orderId = (int) $matches[1];
+        $lock = $this->database->DBDriver === 'SQLite3' ? '' : ' FOR UPDATE';
         $row = $this->database->query(
-            'SELECT id, numero, empresa_id, sucursal_id, equipo_id, estado, km_salida, horas_salida, trabajo_realizado '
-            . 'FROM ordenes_trabajo WHERE id = ? AND empresa_id = ? AND equipo_id = ? FOR UPDATE',
+            'SELECT id, numero, empresa_id, sucursal_id, equipo_id, plan_id, estado, fecha_finalizacion, '
+            . 'km_salida, horas_salida, trabajo_realizado '
+            . 'FROM ordenes_trabajo WHERE id = ? AND empresa_id = ? AND equipo_id = ?' . $lock,
             [$orderId, $original->companyId(), $original->equipmentId()],
         )->getRowArray();
 
@@ -155,6 +164,30 @@ final class CodeIgniterReadingCorrectionRepository implements ReadingCorrectionR
             'comentario' => mb_substr($detail, 0, 255),
             'created_at' => $timestamp,
         ]);
+
+        $planId = $row['plan_id'] === null ? null : (int) $row['plan_id'];
+        if ($planId !== null && $planId > 0 && $row['fecha_finalizacion'] !== null) {
+            $planRepository = new CodeIgniterPlanMantenimientoRepository($this->database);
+            $recalculate = new RecalcularPlanTrasCorreccionOt(
+                $planRepository,
+                new RecalcularPlanTrasCierre(
+                    $planRepository,
+                    new CodeIgniterServiceTypeGateway($this->database),
+                    new CodeIgniterMaintenanceNoticeRepository($this->database),
+                ),
+            );
+            $recalculate->execute(
+                $original->companyId(),
+                $planId,
+                null,
+                new DateTimeImmutable((string) $row['fecha_finalizacion']),
+                $oldKm,
+                DecimalHours::toTenths($oldHours),
+                $newKm,
+                $replacement->hoursTenths(),
+                $actorUserId,
+            );
+        }
 
         $actor = $this->database->table('usuarios')
             ->select('nombre')

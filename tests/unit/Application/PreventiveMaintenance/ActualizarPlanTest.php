@@ -106,6 +106,54 @@ final class ActualizarPlanTest extends TestCase
         self::assertSame(9, $plans->lastActorUserId);
     }
 
+    public function testRejectsBaseKmGreaterThanEquipmentCurrentKilometersWithoutPersisting(): void
+    {
+        $actor = new ActorContext(9, 5, false, true, ['Responsable'], ['planes.editar'], []);
+        $plans = new ReconfigurablePlanRepository($this->existingPlan());
+        $asset = new ReconfigurableAssetGateway(new EquipmentForPlan(
+            20, 5, 7, true, true, true, new UsoActual(150_000, null),
+        ));
+        $useCase = new ActualizarPlan($plans, $asset);
+
+        try {
+            $useCase->execute($this->command($actor, baseKm: 150_001));
+            self::fail('La base de kilometraje no debió superar el km actual del equipo.');
+        } catch (DomainException $exception) {
+            self::assertStringContainsString('no puede superar el kilometraje actual', $exception->getMessage());
+            self::assertNull($plans->saved);
+        }
+    }
+
+    public function testAcceptsBaseKmEqualToCurrentKilometers(): void
+    {
+        $actor = new ActorContext(9, 5, false, true, ['Responsable'], ['planes.editar'], []);
+        $plans = new ReconfigurablePlanRepository($this->existingPlan());
+        $asset = new ReconfigurableAssetGateway(new EquipmentForPlan(
+            20, 5, 7, true, true, true, new UsoActual(150_000, null),
+        ));
+        $useCase = new ActualizarPlan($plans, $asset);
+
+        $useCase->execute($this->command($actor, baseKm: 150_000));
+
+        self::assertSame(150_000, $plans->saved?->baseKm());
+        self::assertSame(160_000, $plans->saved?->proximoKm());
+    }
+
+    public function testAcceptsBaseKmWhenEquipmentHasNoKnownKilometers(): void
+    {
+        $actor = new ActorContext(9, 5, false, true, ['Responsable'], ['planes.editar'], []);
+        $plans = new ReconfigurablePlanRepository($this->existingPlan());
+        $asset = new ReconfigurableAssetGateway(new EquipmentForPlan(
+            20, 5, 7, true, true, true, new UsoActual(null, null),
+        ));
+        $useCase = new ActualizarPlan($plans, $asset);
+
+        $useCase->execute($this->command($actor, baseKm: 900_000));
+
+        self::assertSame(900_000, $plans->saved?->baseKm());
+        self::assertSame(910_000, $plans->saved?->proximoKm());
+    }
+
     private function command(
         ActorContext $actor,
         ?int $intervalKm = 10_000,
@@ -180,7 +228,7 @@ final readonly class ReconfigurableAssetGateway implements PreventiveAssetGatewa
     public function findScoped(int $companyId, int $equipmentId, ?array $branchIds): ?EquipmentForPlan
     {
         return $this->equipment ?? new EquipmentForPlan(
-            20, 5, 7, true, true, true, new UsoActual(90_000, 1_000),
+            20, 5, 7, true, true, true, new UsoActual(200_000, 1_000),
         );
     }
 }

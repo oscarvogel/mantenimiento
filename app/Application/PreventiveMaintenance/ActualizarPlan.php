@@ -53,6 +53,10 @@ final readonly class ActualizarPlan
             throw new DomainException('El Servicio requiere horómetro y el equipo no lo controla.');
         }
 
+        if ($command->baseKm !== null) {
+            $this->assertBaseKmWithinCurrentUsage($command->baseKm, $equipment->currentUsage->kilometraje());
+        }
+
         $updated = PlanMantenimiento::reconfigurar(
             (int) $plan->id(),
             $plan->empresaId(),
@@ -81,5 +85,15 @@ final readonly class ActualizarPlan
     private function branchScope(array $actorData): ?array
     {
         return $actorData['all_company_branches'] ? null : $actorData['branch_ids'];
+    }
+
+    private function assertBaseKmWithinCurrentUsage(int $baseKm, ?int $currentKm): void
+    {
+        if ($currentKm !== null && $baseKm > $currentKm) {
+            throw new DomainException(
+                'La base de kilometraje (' . number_format($baseKm, 0, ',', '.') . ' km) no puede superar '
+                . 'el kilometraje actual del equipo (' . number_format($currentKm, 0, ',', '.') . ' km).',
+            );
+        }
     }
 }

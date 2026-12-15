@@ -104,6 +104,102 @@ final class PreventiveMaintenanceUseCasesTest extends TestCase
         ));
     }
 
+    public function testAssignPlanRejectsBaseKmGreaterThanEquipmentCurrentKilometers(): void
+    {
+        $plans = new FakePlanRepository();
+        $useCase = new AsignarPlan(
+            $plans,
+            new FakePreventiveAssetGateway(new EquipmentForPlan(
+                20, 5, 7, true, true, true, new UsoActual(90_000, 1_000),
+            )),
+            new FakeServiceTypeGateway([
+                'id' => 3,
+                'intervalKm' => 20_000,
+                'intervalHoursTenths' => null,
+                'intervalDays' => null,
+                'warningKm' => 2_000,
+                'warningHoursTenths' => null,
+                'warningDays' => null,
+                'priority' => 'MEDIA',
+            ]),
+            new FixedPreventiveClock('2026-01-15'),
+        );
+        $actor = new ActorContext(9, 5, false, false, ['Responsable'], ['planes.editar'], [7]);
+
+        try {
+            $useCase->execute(new AsignarPlanCommand(
+                $actor, 5, 20, 3, null, null, null, null, null, null,
+                baseKm: 90_001,
+            ));
+            self::fail('La base de kilometraje no debió superar el km actual del equipo.');
+        } catch (DomainException $exception) {
+            self::assertStringContainsString('no puede superar el kilometraje actual', $exception->getMessage());
+            self::assertNull($plans->saved);
+        }
+    }
+
+    public function testAssignPlanAcceptsBaseKmEqualToCurrentKilometers(): void
+    {
+        $plans = new FakePlanRepository();
+        $useCase = new AsignarPlan(
+            $plans,
+            new FakePreventiveAssetGateway(new EquipmentForPlan(
+                20, 5, 7, true, true, true, new UsoActual(90_000, 1_000),
+            )),
+            new FakeServiceTypeGateway([
+                'id' => 3,
+                'intervalKm' => 20_000,
+                'intervalHoursTenths' => null,
+                'intervalDays' => null,
+                'warningKm' => 2_000,
+                'warningHoursTenths' => null,
+                'warningDays' => null,
+                'priority' => 'MEDIA',
+            ]),
+            new FixedPreventiveClock('2026-01-15'),
+        );
+        $actor = new ActorContext(9, 5, false, false, ['Responsable'], ['planes.editar'], [7]);
+
+        $useCase->execute(new AsignarPlanCommand(
+            $actor, 5, 20, 3, null, null, null, null, null, null,
+            baseKm: 90_000,
+        ));
+
+        self::assertSame(90_000, $plans->saved?->baseKm());
+        self::assertSame(110_000, $plans->saved?->proximoKm());
+    }
+
+    public function testAssignPlanAcceptsBaseKmWhenEquipmentHasNoKnownKilometers(): void
+    {
+        $plans = new FakePlanRepository();
+        $useCase = new AsignarPlan(
+            $plans,
+            new FakePreventiveAssetGateway(new EquipmentForPlan(
+                20, 5, 7, true, true, true, new UsoActual(null, null),
+            )),
+            new FakeServiceTypeGateway([
+                'id' => 3,
+                'intervalKm' => 20_000,
+                'intervalHoursTenths' => null,
+                'intervalDays' => null,
+                'warningKm' => 2_000,
+                'warningHoursTenths' => null,
+                'warningDays' => null,
+                'priority' => 'MEDIA',
+            ]),
+            new FixedPreventiveClock('2026-01-15'),
+        );
+        $actor = new ActorContext(9, 5, false, false, ['Responsable'], ['planes.editar'], [7]);
+
+        $useCase->execute(new AsignarPlanCommand(
+            $actor, 5, 20, 3, null, null, null, null, null, null,
+            baseKm: 900_000,
+        ));
+
+        self::assertSame(900_000, $plans->saved?->baseKm());
+        self::assertSame(920_000, $plans->saved?->proximoKm());
+    }
+
     public function testMaterializeNoticeIsIdempotentForSamePlanCycle(): void
     {
         $plan = PlanMantenimiento::reconstituir(
