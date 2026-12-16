@@ -67,6 +67,14 @@ final class WorkOrdersPayload
                 ], $row['tareas'] ?? []),
                 // Conceptos de costo que el tipo de servicio de esta orden trae precargados.
                 'costTemplate' => $templates[$id] ?? [],
+                'costLines' => array_map(static fn (array $line): array => [
+                    'category' => (string) $line['categoria'],
+                    'name' => (string) $line['nombre'],
+                    'quantity' => (float) $line['cantidad'],
+                    'unitPrice' => (float) $line['importe_unitario'],
+                    'amount' => (float) $line['importe'],
+                    'priceOrigin' => (string) $line['origen_precio'],
+                ], $row['cost_lines'] ?? []),
                 'parts' => array_map(static fn (array $part): array => [
                     'id' => (int) $part['id'],
                     'code' => $part['codigo'] ?: null,

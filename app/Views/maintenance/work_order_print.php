@@ -8,6 +8,10 @@ $fmtDate = static function (mixed $value): string {
     try { return (new DateTimeImmutable((string) $value))->format('d/m/Y H:i'); } catch (Throwable) { return (string) $value; }
 };
 $isCorrective = ($order['origen'] ?? '') === 'CORRECTIVO';
+$costCategoryLabels = ['MANO_OBRA' => 'Mano de obra', 'REPUESTO' => 'Repuesto', 'OTRO' => 'Otro'];
+$costOriginLabels = ['LISTA' => 'Lista', 'AJUSTADO' => 'Ajustado', 'INFORMADO' => 'Informado'];
+$costCategoryLabel = static fn (mixed $value): string => $costCategoryLabels[(string) $value] ?? (string) $value;
+$costOriginLabel = static fn (mixed $value): string => $costOriginLabels[(string) $value] ?? (string) $value;
 ?>
 <!doctype html>
 <html lang="es">
@@ -32,6 +36,9 @@ $isCorrective = ($order['origen'] ?? '') === 'CORRECTIVO';
         table { width: 100%; border-collapse: collapse; font-size: 13px; }
         th, td { border: 1px solid #9ca3af; padding: 8px; vertical-align: top; }
         th { background: #f3f4f6; text-align: left; }
+        .cost-lines { table-layout: fixed; font-size: 11px; }
+        .cost-lines th, .cost-lines td { padding: 6px; overflow-wrap: anywhere; }
+        .cost-lines .num { text-align: right; }
         .notes { min-height: 64px; border: 1px solid #9ca3af; padding: 8px; white-space: pre-wrap; font-size: 13px; }
         .costs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; font-size: 12px; }
         .costs div { border: 1px solid #9ca3af; padding: 8px; }
@@ -113,6 +120,34 @@ $isCorrective = ($order['origen'] ?? '') === 'CORRECTIVO';
             <div><strong>Otros costos</strong><?= $esc($fmtMoney($order['otros_costos'] ?? 0)) ?></div>
             <div><strong>Total</strong><?= $esc($fmtMoney($order['costo_total'] ?? 0)) ?></div>
         </section>
+
+        <?php if (($order['costLines'] ?? []) !== []): ?>
+            <h2>Costos aplicados</h2>
+            <table class="cost-lines">
+                <thead>
+                    <tr>
+                        <th>Categoría</th>
+                        <th>Concepto</th>
+                        <th class="num">Cantidad</th>
+                        <th class="num">Importe unitario</th>
+                        <th class="num">Importe</th>
+                        <th>Origen</th>
+                    </tr>
+                </thead>
+                <tbody>
+                <?php foreach ($order['costLines'] as $line): ?>
+                    <tr>
+                        <td><?= $esc($costCategoryLabel($line['category'] ?? '')) ?></td>
+                        <td><?= $esc($line['name'] ?? '') ?></td>
+                        <td class="num"><?= $esc($fmtNumber($line['quantity'] ?? null, 3)) ?></td>
+                        <td class="num"><?= $esc($fmtMoney($line['unitPrice'] ?? 0)) ?></td>
+                        <td class="num"><?= $esc($fmtMoney($line['amount'] ?? 0)) ?></td>
+                        <td><?= $esc($costOriginLabel($line['priceOrigin'] ?? '')) ?></td>
+                    </tr>
+                <?php endforeach ?>
+                </tbody>
+            </table>
+        <?php endif ?>
 
         <h2>Observaciones</h2>
         <div class="notes"><?= $esc($order['observaciones'] ?: '') ?></div>
