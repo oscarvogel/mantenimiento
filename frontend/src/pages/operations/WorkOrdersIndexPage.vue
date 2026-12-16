@@ -63,7 +63,12 @@ const formatEntry = (order) => {
   return values.length ? values.join(' · ') : 'Sin lectura de ingreso'
 }
 const formatMoney = (value) => format.formatMoney(value ?? 0)
+const formatCostMoney = (value) => format.formatMoney(value ?? 0, { cents: true })
 const formatRate = (value) => format.formatMoney(value ?? 0, { cents: true })
+const costCategoryLabels = { MANO_OBRA: 'Mano de obra', REPUESTO: 'Repuesto', OTRO: 'Otro' }
+const costOriginLabels = { LISTA: 'Lista', AJUSTADO: 'Ajustado', INFORMADO: 'Informado' }
+const costCategoryLabel = (value) => costCategoryLabels[value] ?? value
+const costOriginLabel = (value) => costOriginLabels[value] ?? value
 const formatCurrencyMoney = (value, currency) => format.formatMoney(value ?? 0, { currency })
 const hasForeignHistoricalCost = (order) => {
   const historical = order.historicalCost
@@ -244,6 +249,33 @@ const sections = computed(() => (myWork ? groupMyWork(props.data.orders) : [{ ti
               <p class="mt-4 border-t border-border-subtle pt-3 text-sm text-ink-muted">Costos: mano de obra {{ formatMoney(order.costs.labor) }} · repuestos {{ formatMoney(order.costs.parts) }} · otros {{ formatMoney(order.costs.other) }}</p>
               <p class="mt-1 font-bold text-ink">Total: {{ formatMoney(order.costs.total) }}</p>
             </template>
+            <div v-if="order.costLines?.length" class="mt-4 border-t border-border-subtle pt-3" data-testid="work-order-cost-lines">
+              <h5 class="text-sm font-bold text-ink">Costos aplicados</h5>
+              <div class="mt-2 overflow-x-auto">
+                <table class="w-full text-left text-xs">
+                  <thead>
+                    <tr class="text-ink-muted">
+                      <th class="py-1 pr-2 font-semibold">Categoría</th>
+                      <th class="py-1 pr-2 font-semibold">Concepto</th>
+                      <th class="py-1 pr-2 text-right font-semibold">Cantidad</th>
+                      <th class="py-1 pr-2 text-right font-semibold">Importe unitario</th>
+                      <th class="py-1 pr-2 text-right font-semibold">Importe</th>
+                      <th class="py-1 font-semibold">Origen</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr v-for="(line, index) in order.costLines" :key="index" class="border-t border-border-subtle align-top text-ink">
+                      <td class="py-1 pr-2">{{ costCategoryLabel(line.category) }}</td>
+                      <td class="py-1 pr-2">{{ line.name }}</td>
+                      <td class="py-1 pr-2 text-right tabular-nums">{{ format.formatNumber(line.quantity, 3) }}</td>
+                      <td class="py-1 pr-2 text-right tabular-nums">{{ formatCostMoney(line.unitPrice) }}</td>
+                      <td class="py-1 pr-2 text-right font-semibold tabular-nums">{{ formatCostMoney(line.amount) }}</td>
+                      <td class="py-1">{{ costOriginLabel(line.priceOrigin) }}</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
           </section>
         </div>
       </article>

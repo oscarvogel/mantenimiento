@@ -236,6 +236,32 @@ final class CodeIgniterWorkOrderDashboardReadModelTest extends TestCase
         self::assertNotContains(108, $this->idsFor(['q' => 'a_b']));
     }
 
+    // 9) Snapshot de costos aplicados por concepto.
+
+    public function testReturnsCostLinesInIdOrderAndEmptyListWhenThereIsNoSnapshot(): void
+    {
+        $result = $this->search(['q' => 'OT-0003']);
+        $order = $result['items'][0];
+
+        self::assertSame(103, (int) $order['id']);
+        self::assertCount(2, $order['cost_lines'], 'La fila de otra empresa con el mismo orden_id no debe aparecer.');
+        self::assertSame(
+            ['Cambio de correa de distribución', 'Filtro de aceite'],
+            array_column($order['cost_lines'], 'nombre'),
+        );
+        self::assertSame(['MANO_OBRA', 'REPUESTO'], array_column($order['cost_lines'], 'categoria'));
+        self::assertSame(['LISTA', 'AJUSTADO'], array_column($order['cost_lines'], 'origen_precio'));
+        self::assertSame('2.500', $order['cost_lines'][0]['cantidad']);
+        self::assertSame('25000.00', $order['cost_lines'][0]['importe']);
+        self::assertSame('1.000', $order['cost_lines'][1]['cantidad']);
+        self::assertSame('4500.50', $order['cost_lines'][1]['importe']);
+        self::assertNotContains('Concepto ajeno', array_column($order['cost_lines'], 'nombre'));
+
+        $withoutSnapshot = $this->search(['q' => 'OT-0001'])['items'][0];
+        self::assertSame(101, (int) $withoutSnapshot['id']);
+        self::assertSame([], $withoutSnapshot['cost_lines']);
+    }
+
     // --- helpers ---------------------------------------------------------
 
     /**
@@ -340,6 +366,14 @@ final class CodeIgniterWorkOrderDashboardReadModelTest extends TestCase
                 estado TEXT
             )'
         );
+        // DECIMAL declarado TEXT en SQLite para replicar lo que devuelve MySQL (cadena con escala).
+        $this->database->query(
+            'CREATE TABLE orden_costos (
+                id INTEGER PRIMARY KEY, empresa_id INTEGER, orden_id INTEGER, concepto_id INTEGER NULL,
+                categoria TEXT, nombre TEXT, cantidad TEXT, importe_unitario TEXT, importe TEXT,
+                origen_precio TEXT, created_at TEXT NULL, created_by INTEGER NULL
+            )'
+        );
     }
 
     private function seed(): void
@@ -385,6 +419,13 @@ final class CodeIgniterWorkOrderDashboardReadModelTest extends TestCase
             ['id' => 906, 'empresa_id' => self::OTRA_EMPRESA, 'orden_id' => 105, 'tarea_id' => null, 'descripcion_solicitada' => 'Cambiar correa de distribución', 'trabajo_realizado' => 'Correa de otra empresa', 'observaciones' => null, 'estado' => 'EN_PROCESO'],
             ['id' => 907, 'empresa_id' => self::EMPRESA, 'orden_id' => 108, 'tarea_id' => null, 'descripcion_solicitada' => 'Ajustar pistón (a1b) según plano', 'trabajo_realizado' => null, 'observaciones' => null, 'estado' => 'PENDIENTE'],
             ['id' => 908, 'empresa_id' => self::EMPRESA, 'orden_id' => 101, 'tarea_id' => null, 'descripcion_solicitada' => 'Cambiar filtro de aceite', 'trabajo_realizado' => null, 'observaciones' => null, 'estado' => 'PENDIENTE'],
+        ]);
+
+        $this->database->table('orden_costos')->insertBatch([
+            ['id' => 701, 'empresa_id' => self::EMPRESA, 'orden_id' => 103, 'concepto_id' => 1, 'categoria' => 'MANO_OBRA', 'nombre' => 'Cambio de correa de distribución', 'cantidad' => '2.500', 'importe_unitario' => '10000.0000', 'importe' => '25000.00', 'origen_precio' => 'LISTA', 'created_at' => '2026-08-30 10:00:00', 'created_by' => 33],
+            ['id' => 702, 'empresa_id' => self::EMPRESA, 'orden_id' => 103, 'concepto_id' => 2, 'categoria' => 'REPUESTO', 'nombre' => 'Filtro de aceite', 'cantidad' => '1.000', 'importe_unitario' => '4500.5000', 'importe' => '4500.50', 'origen_precio' => 'AJUSTADO', 'created_at' => '2026-08-30 10:00:00', 'created_by' => 33],
+            // Dato sucio: misma orden_id pero de otra empresa; nunca debe exponerse.
+            ['id' => 703, 'empresa_id' => self::OTRA_EMPRESA, 'orden_id' => 103, 'concepto_id' => null, 'categoria' => 'OTRO', 'nombre' => 'Concepto ajeno', 'cantidad' => '1.000', 'importe_unitario' => '999.0000', 'importe' => '999.00', 'origen_precio' => 'INFORMADO', 'created_at' => '2026-08-30 10:00:00', 'created_by' => 44],
         ]);
     }
 

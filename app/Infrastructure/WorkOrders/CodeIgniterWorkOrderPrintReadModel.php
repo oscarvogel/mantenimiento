@@ -57,6 +57,21 @@ final readonly class CodeIgniterWorkOrderPrintReadModel implements WorkOrderPrin
         }
         $order['observaciones'] = implode("\n", $taskObservations);
 
+        $costLines = $this->database->table('orden_costos')
+            ->select('categoria, nombre, cantidad, importe_unitario, importe, origen_precio')
+            ->where('empresa_id', $companyId)
+            ->where('orden_id', $orderId)
+            ->orderBy('id', 'ASC')
+            ->get()->getResultArray();
+        $order['costLines'] = array_map(static fn (array $line): array => [
+            'category' => (string) $line['categoria'],
+            'name' => (string) $line['nombre'],
+            'quantity' => (float) $line['cantidad'],
+            'unitPrice' => (float) $line['importe_unitario'],
+            'amount' => (float) $line['importe'],
+            'priceOrigin' => (string) $line['origen_precio'],
+        ], $costLines);
+
         return $order;
     }
 

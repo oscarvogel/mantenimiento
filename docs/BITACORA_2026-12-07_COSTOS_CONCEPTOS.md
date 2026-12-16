@@ -117,5 +117,6 @@ Entre tres alternativas —precio único por tipo de servicio, solo exigir el co
   Con el snapshot ya persistido, el paso siguiente es que el reporte muestre "sin costo informado"
   con su motivo en vez de un cero.
 - **No existe todavía un reporte de gasto por camión** que consuma `orden_costos`: hoy se guarda el
-  dato, falta la pantalla o el indicador que lo agregue.
+  dato y se muestra el desglose por concepto en la ficha y la impresión de la OT (#657, ver
+  `BITACORA_2026-12-16_COSTOS_APLICADOS_OT.md`), pero falta la pantalla o el indicador agregado.
 - **Sin conversión de moneda:** ARS en v1.

@@ -34,12 +34,14 @@ final class CodeIgniterWorkOrderDashboardReadModel implements WorkOrderDashboard
         $orderIds = array_map(static fn (array $row): int => (int) $row['id'], $items);
         $tasksByOrder = $this->tasksByOrder($orderIds);
         $partsByOrder = $this->partsByOrder($orderIds);
+        $costLinesByOrder = $this->costLinesByOrder((int) $actor->companyId(), $orderIds);
         foreach ($items as &$row) {
             $ageDays = max(0, (int) ($row['antiguedad_dias'] ?? 0));
             $row['antiguedad_dias'] = $ageDays;
             $row['demorada'] = in_array((string) $row['estado'], self::OPEN_STATES, true) && $ageDays >= self::DELAY_DAYS;
             $row['tareas'] = $tasksByOrder[(int) $row['id']] ?? [];
             $row['repuestos'] = $partsByOrder[(int) $row['id']] ?? [];
+            $row['cost_lines'] = $costLinesByOrder[(int) $row['id']] ?? [];
         }
         unset($row);
 
@@ -172,6 +174,35 @@ final class CodeIgniterWorkOrderDashboardReadModel implements WorkOrderDashboard
             ->whereIn('r.orden_id', $orderIds)->orderBy('r.id', 'ASC')->get()->getResultArray();
         $grouped = [];
         foreach ($rows as $row) $grouped[(int) $row['orden_id']][] = $row;
+        return $grouped;
+    }
+
+    /**
+     * Snapshot de costos aplicados (`orden_costos`) por lote para las órdenes de la página.
+     * El filtro por empresa es explícito: una fila con `orden_id` compartido pero de otra
+     * empresa en datos sucios no se expone.
+     *
+     * @param list<int> $orderIds
+     * @return array<int,list<array<string,mixed>>>
+     */
+    private function costLinesByOrder(int $companyId, array $orderIds): array
+    {
+        if ($orderIds === [] || ! $this->database->tableExists('orden_costos')) {
+            return [];
+        }
+
+        $rows = $this->database->table('orden_costos')
+            ->select('orden_id, categoria, nombre, cantidad, importe_unitario, importe, origen_precio')
+            ->where('empresa_id', $companyId)
+            ->whereIn('orden_id', $orderIds)
+            ->orderBy('id', 'ASC')
+            ->get()->getResultArray();
+
+        $grouped = [];
+        foreach ($rows as $row) {
+            $grouped[(int) $row['orden_id']][] = $row;
+        }
+
         return $grouped;
     }
 

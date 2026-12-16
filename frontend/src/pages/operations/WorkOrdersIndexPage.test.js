@@ -168,6 +168,43 @@ describe('WorkOrdersIndexPage', () => {
     expect(wrapper.text()).toContain('Total: $\u00a00')
   })
 
+  it('muestra los costos aplicados del snapshot con etiquetas humanas', async () => {
+    const payload = data()
+    payload.orders[2].costLines = [
+      { category: 'MANO_OBRA', name: 'Cambio de aceite', quantity: 2.5, unitPrice: 10000, amount: 25000, priceOrigin: 'LISTA' },
+      { category: 'REPUESTO', name: 'Filtro de aceite', quantity: 1, unitPrice: 4500.5, amount: 4500.5, priceOrigin: 'AJUSTADO' },
+      { category: 'OTRO', name: 'Varios', quantity: 1, unitPrice: 100, amount: 100, priceOrigin: 'INFORMADO' },
+    ]
+    const wrapper = mount(WorkOrdersIndexPage, { props: { data: payload } })
+    const order = wrapper.find('#orden-33')
+    await order.findAll('button').find((button) => button.text().includes('Ver detalle')).trigger('click')
+
+    const section = order.find('[data-testid="work-order-cost-lines"]')
+    expect(section.exists()).toBe(true)
+    expect(section.text()).toContain('Costos aplicados')
+    expect(section.text()).toContain('Mano de obra')
+    expect(section.text()).toContain('Cambio de aceite')
+    expect(section.text()).toContain('2,5')
+    expect(section.text()).toContain('25.000,00')
+    expect(section.text()).toContain('Lista')
+    expect(section.text()).toContain('Repuesto')
+    expect(section.text()).toContain('Ajustado')
+    expect(section.text()).toContain('Otro')
+    expect(section.text()).toContain('Informado')
+  })
+
+  it('no muestra costos aplicados si la OT no tiene snapshot y el detalle sigue funcionando', async () => {
+    const payload = data()
+    payload.orders[0].costLines = []
+    const wrapper = mount(WorkOrdersIndexPage, { props: { data: payload } })
+    const order = wrapper.find('#orden-31')
+    await order.findAll('button').find((button) => button.text().includes('Ver detalle')).trigger('click')
+
+    expect(order.find('[data-testid="work-order-detail"]').exists()).toBe(true)
+    expect(order.text()).not.toContain('Costos aplicados')
+    expect(order.text()).toContain('Total:')
+  })
+
   it('muestra moneda original y equivalente histórico ARS para una OT en BRL', async () => {
     const wrapper = mount(WorkOrdersIndexPage, { props: { data: data() } })
     const order = wrapper.find('#orden-32')
