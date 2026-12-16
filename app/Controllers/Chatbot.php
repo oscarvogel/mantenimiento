@@ -270,6 +270,16 @@ final class Chatbot extends BaseController
                 $sse->sendPendingTools($result->pendingToolCalls);
             }
 
+            $finalContent = '';
+            foreach ($result->messages as $message) {
+                if ($message->role === 'assistant') {
+                    $finalContent = $message->content;
+                }
+            }
+            if ($finalContent !== '') {
+                $sse->sendFinal($finalContent);
+            }
+
             $sse->sendDone();
         } catch (ChatError $e) {
             $sse->sendError($e->getMessage());

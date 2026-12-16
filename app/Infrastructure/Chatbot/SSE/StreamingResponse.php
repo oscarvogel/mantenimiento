@@ -45,6 +45,11 @@ final class StreamingResponse
         $this->write("event: pending_tools\ndata: {$encoded}\n\n");
     }
 
+    public function sendFinal(string $text): void
+    {
+        $this->write("event: final\ndata: " . $this->escape($text) . "\n\n");
+    }
+
     public function sendDone(): void
     {
         $this->write("event: done\ndata: \n\n");

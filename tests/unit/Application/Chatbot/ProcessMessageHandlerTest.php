@@ -18,6 +18,7 @@ use App\Domain\Chatbot\Conversation;
 use App\Domain\Chatbot\ToolCallResult;
 use App\Domain\Chatbot\ToolDefinition;
 use App\Domain\Chatbot\Message;
+use App\Infrastructure\Chatbot\Tools\StaticToolRegistry;
 use PHPUnit\Framework\TestCase;
 
 final class ProcessMessageHandlerTest extends TestCase
@@ -532,5 +533,67 @@ final class ProcessMessageHandlerTest extends TestCase
         );
 
         $this->assertSame('Hola desde superadmin.', $result->messages[1]->content);
+    }
+
+    public function testUsageGuideToolIsExposedToActorWithChatbotPermission(): void
+    {
+        $msgRepo = $this->createMock(MessageRepository::class);
+        $msgRepo->method('findForConversation')->willReturn([]);
+        $msgRepo->method('append')->willReturn(1);
+
+        $convRepo = $this->createMock(ConversationRepository::class);
+        $convRepo->method('find')->willReturn(
+            $this->conversationOwnedBy(convId: 1, userId: 1, companyId: 1)
+        );
+
+        $provider = new class implements AIProvider {
+            /** @var list<ToolDefinition>|null */
+            public ?array $receivedTools = null;
+
+            public function sendMessage(array $messages, array $tools = []): AIResponse
+            {
+                $this->receivedTools = $tools;
+
+                return new AIResponse(content: 'Puedo ayudarte con eso.');
+            }
+
+            public function sendMessageStreaming(array $messages, array $tools = [], ?callable $onChunk = null): AIResponse
+            {
+                return $this->sendMessage($messages, $tools);
+            }
+        };
+
+        $handler = new ProcessMessageHandler(
+            messages: $msgRepo,
+            toolRegistry: new StaticToolRegistry(),
+            aiProvider: $provider,
+            toolExecutor: $this->createMock(ToolExecutor::class),
+            clock: new class implements ChatClock {
+                public function now(): \DateTimeImmutable { return new \DateTimeImmutable(); }
+            },
+            conversations: $convRepo,
+        );
+
+        $actor = ActorContext::fromArray([
+            'user_id' => 1,
+            'company_id' => 1,
+            'super_admin' => false,
+            'all_company_branches' => false,
+            'roles' => ['operador'],
+            'permissions' => ['chatbot.usar'],
+            'branch_ids' => [1],
+        ]);
+
+        $handler->execute($actor, new SendMessageCommand(conversationId: 1, content: '¿cómo creo un viaje?'));
+
+        self::assertNotNull($provider->receivedTools);
+        $toolNames = array_map(static fn (ToolDefinition $tool): string => $tool->name, $provider->receivedTools);
+        foreach (['listar_guias_de_uso', 'consultar_guia_de_uso'] as $name) {
+            self::assertContains($name, $toolNames);
+            $tool = $provider->receivedTools[array_search($name, $toolNames, true)];
+            self::assertSame('chatbot.usar', $tool->permission);
+            self::assertFalse($tool->isWrite);
+        }
+        self::assertNotContains('buscar_guia_de_uso', $toolNames);
     }
 }

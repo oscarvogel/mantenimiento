@@ -168,6 +168,7 @@ import ChatToolConfirm from './ChatToolConfirm.vue'
 import ChatVoiceButton from './ChatVoiceButton.vue'
 import ChatRobot from './ChatRobot.vue'
 import ChatLauncher from './ChatLauncher.vue'
+import { applyChatSseBlock } from './chatSse.js'
 
 const REQUEST_TIMEOUT_MS = 30000
 const CHAT_STORAGE_KEY = 'mantenimiento.chatbot.conv'
@@ -476,33 +477,21 @@ const readSse = async (body, streamingMsg) => {
 }
 
 const handleSseBlock = (block, streamingMsg) => {
-  let event = 'message'
-  let data = ''
-  for (const line of block.split('\n')) {
-    if (line.startsWith('event:')) {
-      event = line.slice(6).trim()
-    } else if (line.startsWith('data:')) {
-      data += (data ? '\n' : '') + line.slice(5).trim()
-    }
+  const current = {
+    streamingText: streamingText.value,
+    content: streamingMsg.content,
+    pendingTools: pendingToolCalls.value,
+    error: lastError.value,
+    done: false,
   }
-  if (!data) return
+  const { changed, state } = applyChatSseBlock(block, current)
+  if (!changed) return
 
-  if (event === 'chunk') {
-    streamingText.value += data
-    streamingMsg.content = streamingText.value
-  } else if (event === 'pending_tools') {
-    try {
-      const tools = JSON.parse(data)
-      pendingToolCalls.value = Array.isArray(tools) ? tools : [tools]
-    } catch (e) {
-      console.warn('SSE pending_tools no parseable', e)
-    }
-  } else if (event === 'error') {
-    lastError.value = data
-  } else if (event === 'done') {
-    streamingMsg.content = streamingText.value || '(respuesta vacía)'
-    streamingMsg.streaming = false
-  }
+  streamingText.value = state.streamingText
+  streamingMsg.content = state.content
+  pendingToolCalls.value = state.pendingTools
+  lastError.value = state.error
+  if (state.done) streamingMsg.streaming = false
 }
 
 const confirmTool = async (toolCall) => {
