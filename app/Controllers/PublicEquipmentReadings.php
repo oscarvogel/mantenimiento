@@ -14,6 +14,7 @@ use App\Domain\Assets\SaltoKilometrico;
 use App\Domain\Measurement\AiDiscrepancyPolicy;
 use App\Domain\Measurement\AiDiscrepancySeverityPolicy;
 use App\Domain\Measurement\AiOdometerPlausibility;
+use App\Domain\Measurement\OdometroSinMillon;
 use App\Domain\Notifications\NotifiableEvent;
 use App\Domain\Notifications\NotificationSeverity;
 use CodeIgniter\HTTP\RedirectResponse;
@@ -98,8 +99,18 @@ final class PublicEquipmentReadings extends BaseController
 
             $evidenceRef = null;
             $storageError = null;
-            $detectedKm = $analysis?->kilometers;
+            $visibleKm = $analysis?->kilometers;
             $currentKm = $equipment['km_actual'] === null ? null : (int) $equipment['km_actual'];
+            $kilometersReconstruidos = false;
+            $reconstructedKm = null;
+            if (! (new AiOdometerPlausibility())->accepts($visibleKm, $currentKm)) {
+                $reconstructed = (new OdometroSinMillon($visibleKm, $currentKm))->reconstruido();
+                if ($reconstructed !== null) {
+                    $kilometersReconstruidos = true;
+                    $reconstructedKm = $reconstructed;
+                }
+            }
+            $detectedKm = $kilometersReconstruidos ? $reconstructedKm : $visibleKm;
             $plausibilityAccepted = (new AiOdometerPlausibility())->accepts($detectedKm, $currentKm);
             $detectedJumpImplausible = (new SaltoKilometrico($currentKm, $detectedKm))->esImplausible();
             $detectionDiscarded = ! $plausibilityAccepted || $detectedJumpImplausible;
@@ -124,6 +135,7 @@ final class PublicEquipmentReadings extends BaseController
                         'equipment_id' => (int) $equipment['id'],
                         'expires_at' => time() + 1800,
                         'km_detectado_ia' => $detectedKm,
+                        'km_visible_ia' => $kilometersReconstruidos ? $visibleKm : null,
                         'confianza_ia' => $analysis?->confidence,
                         'legible_ia' => $detectionDiscarded ? false : ($analysis?->legible ?? false),
                         'observacion_ia' => $analysis?->observation,
@@ -149,6 +161,8 @@ final class PublicEquipmentReadings extends BaseController
                 'evidenceValid' => $analysis?->evidenceValid ?? false,
                 'invalidReason' => $analysis?->invalidReason,
                 'deteccionDescartada' => $detectionDiscarded,
+                'kilometrosReconstruidos' => $kilometersReconstruidos,
+                'kilometrosVisibles' => $kilometersReconstruidos ? $visibleKm : null,
                 'evidenceError' => $analysis !== null && ! $analysis->evidenceValid
                     ? $this->invalidEvidenceMessage($analysis->invalidReason, $locale)
                     : null,
@@ -247,6 +261,7 @@ final class PublicEquipmentReadings extends BaseController
         $target = base_url('mantenimiento/publico/equipo/' . rawurlencode($token) . '/lectura');
         $requestKey = trim((string) $this->request->getPost('request_key'));
         $locale = 'ES';
+        $reconstructedKmForRetry = null;
 
         try {
             $access = $this->resolve($token);
@@ -340,7 +355,13 @@ final class PublicEquipmentReadings extends BaseController
             if ($kilometers === null && $hours === null) {
                 throw new DomainException($this->tr($locale, 'reading_required'));
             }
-            if ($kilometers !== null && $equipment['km_actual'] !== null && $kilometers < (int) $equipment['km_actual']) {
+            $currentKm = $equipment['km_actual'] === null ? null : (int) $equipment['km_actual'];
+            if ($kilometers !== null && $currentKm !== null && $kilometers < $currentKm) {
+                $reconstructed = (new OdometroSinMillon($kilometers, $currentKm))->reconstruido();
+                if ($reconstructed !== null) {
+                    $reconstructedKmForRetry = $reconstructed;
+                    throw new DomainException($this->sixDigitsMessage($locale, $reconstructed));
+                }
                 throw new DomainException($this->tr($locale, 'km_lower'));
             }
             if ($hours !== null && $equipment['horas_actuales'] !== null && $hours < (float) $equipment['horas_actuales']) {
@@ -351,7 +372,6 @@ final class PublicEquipmentReadings extends BaseController
             // acepta ni con la confirmación del aviso: la regla de dominio
             // SaltoKilometrico se aplica también al QR público antes de
             // insertar la lectura o tocar el odómetro del equipo.
-            $currentKm = $equipment['km_actual'] === null ? null : (int) $equipment['km_actual'];
             if ((new SaltoKilometrico($currentKm, $kilometers))->esImplausible()) {
                 throw new DomainException($this->tr($locale, 'implausible_jump'));
             }
@@ -579,6 +599,14 @@ final class PublicEquipmentReadings extends BaseController
                 'error',
                 $exception instanceof DomainException ? $exception->getMessage() : $this->tr($locale, 'register_failed'),
             );
+            if ($reconstructedKmForRetry !== null) {
+                $oldPost = $this->request->getPost();
+                $oldPost['kilometers'] = (string) $reconstructedKmForRetry;
+                session()->setFlashdata('_ci_old_input', [
+                    'get' => $this->request->getGet(),
+                    'post' => $oldPost,
+                ]);
+            }
             if ($exception instanceof DomainException && $exception->getMessage() === $this->tr($locale, 'large_jump')) {
                 $redirect->with('large_jump', true);
             }
@@ -895,6 +923,7 @@ final class PublicEquipmentReadings extends BaseController
             'not_readable' => 'Não conseguimos ler o hodômetro automaticamente. Você pode digitar o valor manualmente.',
             'photo_sent_on_submit' => 'A foto será enviada ao registrar a leitura.',
             'ai_detected' => 'A IA detectou {km} km{confidence}. Revise o valor e corrija se necessário.',
+            'ai_reconstructed' => 'O painel mostra {visible}. Como o equipamento já passou do milhão, propusemos {km} km. Revise antes de enviar.',
             'ai_confidence' => ' · confiança {percent}%',
             'number_locale' => 'pt-BR',
             'photo_saved_on_submit' => 'A foto será salva junto com a leitura ao registrar.',
@@ -932,12 +961,22 @@ final class PublicEquipmentReadings extends BaseController
             'not_readable' => 'No pudimos leer automáticamente el odómetro. Podés escribir el valor manualmente.',
             'photo_sent_on_submit' => 'La foto se enviará al registrar la lectura.',
             'ai_detected' => 'IA detectó {km} km{confidence}. Revisá el valor y corregilo si hace falta.',
+            'ai_reconstructed' => 'El tablero muestra {visible}. Como el equipo ya pasó el millón, propusimos {km} km. Revisalo antes de enviar.',
             'ai_confidence' => ' · confianza {percent}%',
             'number_locale' => 'es-AR',
             'photo_saved_on_submit' => 'La foto se guardará junto con la lectura al registrar.',
             'retake_before_submit' => 'Volvé a seleccionar o tomar una foto antes de registrar.',
             'photo_required_submit' => 'Seleccioná o sacá una foto antes de registrar.',
         ];
+    }
+
+    private function sixDigitsMessage(string $locale, int $reconstructed): string
+    {
+        return str_replace(
+            '{km}',
+            number_format($reconstructed, 0, ',', '.'),
+            $this->tr($locale, 'km_six_digits'),
+        );
     }
 
     private function tr(string $locale, string $key): string
@@ -954,6 +993,7 @@ final class PublicEquipmentReadings extends BaseController
             'hours_required' => 'Informe as horas atuais.',
             'reading_required' => 'Informe uma leitura.',
             'km_lower' => 'A leitura não pode ser menor que a quilometragem atual.',
+            'km_six_digits' => 'O painel mostra apenas 6 dígitos. O equipamento já passou do milhão: são {km} km? Revise o valor e envie novamente.',
             'hours_lower' => 'A leitura não pode ser menor que o horímetro atual.',
             'large_jump' => 'A leitura apresenta uma variação incomumente grande. Confirme o valor antes de salvar.',
             'implausible_jump' => 'A leitura tem um salto de quilometragem impossível. Confira o valor no painel e digite novamente.',
@@ -987,6 +1027,7 @@ final class PublicEquipmentReadings extends BaseController
             'hours_required' => 'Ingresá las horas actuales.',
             'reading_required' => 'Ingresá una lectura.',
             'km_lower' => 'La lectura no puede ser menor que el kilometraje actual.',
+            'km_six_digits' => 'El tablero muestra solo 6 dígitos. El equipo ya pasó el millón: ¿son {km} km? Revisá el valor y volvé a enviar.',
             'hours_lower' => 'La lectura no puede ser menor que el horómetro actual.',
             'large_jump' => 'La lectura tiene un salto inusualmente grande. Confirmá el valor antes de guardarlo.',
             'implausible_jump' => 'La lectura tiene un salto de kilometraje imposible. Revisá el valor en el tablero y volvé a ingresarlo.',

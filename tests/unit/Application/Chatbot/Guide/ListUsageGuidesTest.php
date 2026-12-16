@@ -73,23 +73,37 @@ final class ListUsageGuidesTest extends TestCase
         ]);
     }
 
-    public function testIndexListsTheThreeGuidesWithoutStepsOrLinks(): void
+    public function testIndexListsGuidesWithoutStepsOrLinks(): void
     {
         $result = $this->lister()->execute($this->operator());
 
         $keys = array_column($result['guides'], 'key');
-        self::assertSame(['viajes.crear', 'viajes.cargar_datos', 'viajes.finalizar'], $keys);
+        self::assertSame(
+            ['viajes.crear', 'viajes.cargar_datos', 'viajes.finalizar', 'medicion.qr_sin_millon'],
+            $keys,
+        );
 
         foreach ($result['guides'] as $item) {
             self::assertSame(['key', 'module', 'title', 'when_to_use', 'available'], array_keys($item));
-            self::assertSame('trips', $item['module']);
+            $expectedModule = $item['key'] === 'medicion.qr_sin_millon' ? 'maintenance' : 'trips';
+            self::assertSame($expectedModule, $item['module']);
             self::assertNotSame('', trim((string) $item['title']));
             self::assertNotSame('', trim((string) $item['when_to_use']));
-            self::assertTrue($item['available']);
+            if ($expectedModule === 'trips') {
+                self::assertTrue($item['available']);
+            }
             self::assertArrayNotHasKey('steps', $item);
             self::assertArrayNotHasKey('links', $item);
         }
         self::assertArrayNotHasKey('links', $result);
+    }
+
+    public function testCatalogIncludesMeasurementSixDigitsGuide(): void
+    {
+        $guides = (new StaticUsageGuideCatalog())->all();
+        $keys = array_column(array_map(static fn ($guide): array => $guide->toArray(), $guides), 'key');
+
+        self::assertContains('medicion.qr_sin_millon', $keys);
     }
 
     public function testOperatorWithTripsPermissionsSeesAllGuidesAvailable(): void
@@ -97,7 +111,9 @@ final class ListUsageGuidesTest extends TestCase
         $result = $this->lister()->execute($this->operator());
 
         foreach ($result['guides'] as $item) {
-            self::assertTrue($item['available'], $item['key']);
+            if ($item['module'] === 'trips') {
+                self::assertTrue($item['available'], $item['key']);
+            }
         }
     }
 
@@ -105,7 +121,7 @@ final class ListUsageGuidesTest extends TestCase
     {
         $result = $this->lister()->execute($this->readOnlyTrips());
 
-        self::assertCount(3, $result['guides']);
+        self::assertCount(4, $result['guides']);
         foreach ($result['guides'] as $item) {
             self::assertFalse($item['available'], $item['key']);
         }
