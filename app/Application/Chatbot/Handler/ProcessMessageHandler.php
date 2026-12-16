@@ -13,6 +13,7 @@ use App\Application\Chatbot\Port\MessageRepository;
 use App\Application\Chatbot\Port\ToolExecutor;
 use App\Application\Chatbot\Port\ToolRegistry;
 use App\Application\Chatbot\Result\MessageProcessedResult;
+use App\Application\Chatbot\Support\AssistantLinkGuard;
 use App\Application\Chatbot\Support\MarkdownTextCleaner;
 use App\Application\Identity\ActorContext;
 use App\Domain\Chatbot\ChatError;
@@ -132,6 +133,7 @@ TXT;
         $aiResponse = $this->askProvider($providerMessages, $toolsForUser, $onChunk);
 
         $round = 0;
+        $turnToolMessages = [];
         while ($aiResponse->toolCalls !== []) {
             if ($round >= self::MAX_TOOL_ROUNDS) {
                 throw ChatError::providerError('Se alcanzó el límite de pasos de herramientas para esta consulta.');
@@ -140,8 +142,23 @@ TXT;
 
             $pendingWrites = [];
             $toolProviderMessages = [];
+            $currentToolCalls = [];
+            foreach ($aiResponse->toolCalls as $position => $tc) {
+                $callId = trim((string) ($tc['id'] ?? ''));
+                if ($callId === '') {
+                    $callId = 'call_' . substr(sha1(implode('|', [
+                        (string) $command->conversationId,
+                        (string) $round,
+                        (string) $position,
+                        (string) ($tc['name'] ?? ''),
+                        (string) json_encode($tc['arguments'] ?? [], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+                    ])), 0, 16);
+                }
+                $tc['id'] = $callId;
+                $currentToolCalls[] = $tc;
+            }
 
-            foreach ($aiResponse->toolCalls as $tc) {
+            foreach ($currentToolCalls as $tc) {
                 $toolDef = $this->toolRegistry->find((string) ($tc['name'] ?? ''));
                 if ($toolDef === null) {
                     continue;
@@ -155,6 +172,7 @@ TXT;
                 $result = $this->toolExecutor->execute($tc['name'], $tc['arguments'], $actor);
                 $toolMsg = $this->buildToolMessage($command->conversationId, $tc, $result);
                 $this->messages->append($toolMsg);
+                $turnToolMessages[] = $toolMsg;
                 $toolProviderMessages[] = $this->toolMessageForProvider($toolMsg);
             }
 
@@ -166,7 +184,7 @@ TXT;
                 );
             }
 
-            $providerMessages[] = $this->assistantToolCallsForProvider($aiResponse);
+            $providerMessages[] = $this->assistantToolCallsForProvider($aiResponse, $currentToolCalls);
             foreach ($toolProviderMessages as $providerToolMessage) {
                 $providerMessages[] = $providerToolMessage;
             }
@@ -176,7 +194,10 @@ TXT;
 
         $assistantMessage = Message::assistant(
             $command->conversationId,
-            MarkdownTextCleaner::normalize($aiResponse->content),
+            $this->guardAssistantContent(
+                $aiResponse->content,
+                array_merge($history, $turnToolMessages),
+            ),
             $aiResponse->tokensUsed,
         );
         $this->messages->append($assistantMessage);
@@ -554,7 +575,8 @@ TXT;
 
     private function finishDeterministic(int $conversationId, Message $userMessage, string $content): MessageProcessedResult
     {
-        $assistant = Message::assistant($conversationId, MarkdownTextCleaner::normalize($content));
+        $history = $this->messages->findForConversation($conversationId, limit: 20);
+        $assistant = Message::assistant($conversationId, $this->guardAssistantContent($content, $history));
         $this->messages->append($assistant);
 
         return new MessageProcessedResult(messages: [$userMessage, $assistant], streaming: false);
@@ -600,7 +622,7 @@ TXT;
 
         $assistantMessage = Message::assistant(
             $command->conversationId,
-            MarkdownTextCleaner::normalize($aiResponse->content),
+            $this->guardAssistantContent($aiResponse->content, $history),
             $aiResponse->tokensUsed,
         );
         $this->messages->append($assistantMessage);
@@ -648,18 +670,127 @@ TXT;
         ));
     }
 
+    /**
+     * @param list<Message> $conversationMessages
+     */
+    private function guardAssistantContent(string $content, array $conversationMessages): string
+    {
+        return AssistantLinkGuard::sanitize(
+            MarkdownTextCleaner::normalize($content),
+            AssistantLinkGuard::allowedUrlsFromMessages($conversationMessages),
+        );
+    }
+
     private function toProviderMessages(array $messages): array
     {
-        return array_map(function (Message $message): array {
+        $result = [];
+        $list = array_values($messages);
+        $count = count($list);
+        $index = 0;
+
+        while ($index < $count) {
+            $message = $list[$index];
+
             if ($message->role === 'tool') {
-                return $this->toolMessageForProvider($message);
+                $toolRun = [];
+                while ($index < $count && $list[$index]->role === 'tool') {
+                    $toolRun[] = $list[$index];
+                    $index++;
+                }
+                foreach ($this->persistedToolRunToProviderMessages($toolRun) as $providerMessage) {
+                    $result[] = $providerMessage;
+                }
+                continue;
             }
 
-            return [
+            $result[] = [
                 'role' => $message->role,
                 'content' => $message->content,
             ];
-        }, $messages);
+            $index++;
+        }
+
+        return $result;
+    }
+
+    /**
+     * Reconstruye el mensaje `assistant` con `tool_calls` que originó cada
+     * tramo de mensajes `tool` consecutivos. El histórico no persiste el
+     * `assistant` intermedio con tool_calls, así que se arma a partir de la
+     * metadata que ya guarda cada mensaje `tool`.
+     *
+     * @param list<Message> $toolRun
+     * @return list<array<string, mixed>>
+     */
+    private function persistedToolRunToProviderMessages(array $toolRun): array
+    {
+        $toolCalls = [];
+        $ids = [];
+        $seen = [];
+
+        foreach ($toolRun as $message) {
+            $payload = is_array($message->toolCalls) ? $message->toolCalls : [];
+            $id = trim((string) ($message->toolCallId ?? ''));
+            if ($id === '') {
+                $id = $this->generatedToolCallId($message, $payload, $seen);
+            } elseif (isset($seen[$id])) {
+                $id = $this->uniqueId($id, $seen);
+            }
+            $seen[$id] = true;
+            $ids[] = $id;
+
+            $toolCalls[] = [
+                'id' => $id,
+                'type' => 'function',
+                'function' => [
+                    'name' => (string) ($payload['name'] ?? ''),
+                    'arguments' => json_encode($payload['arguments'] ?? [], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+                ],
+            ];
+        }
+
+        $providerMessages = [[
+            'role' => 'assistant',
+            'content' => null,
+            'tool_calls' => $toolCalls,
+        ]];
+
+        foreach ($toolRun as $position => $message) {
+            $providerMessages[] = $this->toolMessageForProvider($message, $ids[$position]);
+        }
+
+        return $providerMessages;
+    }
+
+    /**
+     * @param array<string, mixed> $payload
+     * @param array<string, bool>  $seen
+     */
+    private function generatedToolCallId(Message $message, array $payload, array $seen): string
+    {
+        $fingerprint = implode('|', [
+            (string) $message->conversationId,
+            $message->createdAt->format('Y-m-d H:i:s.u'),
+            (string) ($payload['name'] ?? ''),
+            (string) json_encode($payload['arguments'] ?? [], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+        ]);
+
+        return $this->uniqueId('call_reconstruido_' . substr(sha1($fingerprint), 0, 16), $seen);
+    }
+
+    /**
+     * @param array<string, bool> $seen
+     */
+    private function uniqueId(string $base, array $seen): string
+    {
+        $id = $base;
+        $suffix = 1;
+        while (isset($seen[$id])) {
+            $id = $base . '_' . $suffix;
+            $suffix++;
+        }
+
+        return $id;
     }
 
     private function withSystemPrompt(array $messages): array
@@ -673,7 +804,10 @@ TXT;
         );
     }
 
-    private function assistantToolCallsForProvider(AIResponse $response): array
+    /**
+     * @param list<array<string, mixed>> $toolCalls
+     */
+    private function assistantToolCallsForProvider(AIResponse $response, array $toolCalls): array
     {
         return [
             'role' => 'assistant',
@@ -685,17 +819,22 @@ TXT;
                     'name' => (string) ($tc['name'] ?? ''),
                     'arguments' => json_encode($tc['arguments'] ?? [], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
                 ],
-            ], $response->toolCalls),
+            ], $toolCalls),
         ];
     }
 
-    private function toolMessageForProvider(Message $message): array
+    private function toolMessageForProvider(Message $message, ?string $toolCallId = null): array
     {
         $payload = $message->toolCalls ?? [];
+        $resolvedId = $toolCallId ?? (string) ($message->toolCallId ?? '');
+
+        if ($resolvedId === '') {
+            $resolvedId = $this->generatedToolCallId($message, is_array($payload) ? $payload : [], []);
+        }
 
         return [
             'role' => 'tool',
-            'tool_call_id' => $message->toolCallId ?? '',
+            'tool_call_id' => $resolvedId,
             'content' => json_encode([
                 'name' => $payload['name'] ?? null,
                 'success' => $payload['success'] ?? false,
