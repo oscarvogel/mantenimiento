@@ -241,8 +241,23 @@ Para cada funcionalidad:
    migraciones. Un tipo divergente (`equipos.estado` es `VARCHAR 'ACTIVO'`, no un entero) hace
    que la consulta pase en verde y devuelva **cero filas** en MySQL: es la forma más cara de
    descubrir un bug recién en producción.
+10. Actualizar la IA incorporada (chatbot): guía operativa vigente y catálogo de funcionalidades,
+    rutas, permisos y enlaces. Ver la sección «Inteligencia artificial incorporada (chatbot)».
 
 Una tarea no está terminada si solo compila o si solo se ve bien. Debe cumplir reglas, permisos, migración, pruebas, manejo de errores, responsive y conservación histórica según la sección 18 de la spec.
+
+## Inteligencia artificial incorporada (chatbot)
+
+El sistema incluye un asistente/chatbot incorporado que funciona como guía operativa contextual del sistema y debe conocer cómo se usa cada funcionalidad (ver issue #175). **Cada vez que se agrega una funcionalidad o se cambia un flujo, pantalla, permiso, menú, ruta, estado o bloqueo, hay que actualizar la IA incorporada en el mismo trabajo/PR, antes de considerarlo terminado.** Si la IA no sabe explicar cómo se hace lo que se le solicita, o responde con datos desactualizados, la funcionalidad está incompleta.
+
+La actualización incluye:
+
+1. **Guía operativa versionada con el código** en `docs/` (por ejemplo `docs/GUIA_OPERADOR_VIAJES_Y_CUENTA_CORRIENTE.md`), contrastada contra pantallas, rutas y validaciones vigentes: pasos, datos requeridos, estados previos, bloqueos habituales, menú y permisos.
+2. **Catálogo centralizado de funcionalidades de la IA** (issue #175): nombre legible, alias de lenguaje natural, descripción, pasos, ruta/sección del menú, URL o route name, permiso y CTA; listo para sumar módulos sin tocar el núcleo del chat.
+3. **System prompt, tools, catálogo o pruebas del chatbot** cuando el cambio afecte lo que el asistente responde o ejecuta.
+4. **Verificación con preguntas reales** sobre la funcionalidad nueva o cambiada: variantes de lenguaje, consulta ambigua, usuario sin permiso y tema sin guía. Comprobar que responde el procedimiento correcto, que no inventa menús, campos, links ni causas de bloqueo, y que los enlaces respetan permisos, empresa y módulos habilitados.
+
+La IA incorporada no debe recibir credenciales ni datos personales, no expone enlaces a acciones para las que el usuario no tiene permiso y no ejecuta escrituras por explicar una guía. Si falta la guía o no está vigente, debe decirlo explícitamente en lugar de inventar.
 
 ## Operación local verificada
 

@@ -172,6 +172,7 @@ const sendTelemetry = async () => {
 
 const openClaim = (item) => {
   if (claimBusy.value) return
+  claimPending.value = false
   claimFeedback.value = null
   claimTarget.value = item
 }
@@ -260,6 +261,7 @@ const sendClaim = async () => {
     }
   } finally {
     claimBusy.value = false
+    claimPending.value = false
   }
 }
 

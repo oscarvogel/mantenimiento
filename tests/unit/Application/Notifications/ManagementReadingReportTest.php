@@ -117,7 +117,7 @@ final class ManagementReadingReportTest extends TestCase
         $readings = $this->readings()->withItems([
             $this->item(11, 'AB499OK', 'AB499OK', 'ISMAEL HORACIO DUBE', '2026-10-12 09:58:00', 1002337),
         ]);
-        $settings = (new FakeManagementReadingReportSettings())->withCompany(5, ['phone' => '351-444-9999']);
+        $settings = (new FakeManagementReadingReportSettings())->withCompany(5, ['phone' => '+54 351 444-9999']);
 
         $result = $this->useCase($settings, $readings, $queue)->execute();
 

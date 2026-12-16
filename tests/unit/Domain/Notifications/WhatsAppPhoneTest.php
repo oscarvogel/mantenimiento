@@ -26,4 +26,24 @@ final class WhatsAppPhoneTest extends CIUnitTestCase
     {
         self::assertNull(WhatsAppPhone::normalize('12345'));
     }
+
+    public function testNormalizesHumanFormattedArgentinePhone(): void
+    {
+        self::assertSame('5493755567158', WhatsAppPhone::normalize('+54 9 3755 56-7158'));
+        self::assertSame('5493764123456', WhatsAppPhone::normalize('(+54) 9 3764.12.3456'));
+        self::assertSame('5493764123456', WhatsAppPhone::normalize("+54\u{00A0}9\u{00A0}3764/12-3456"));
+    }
+
+    public function testFormattedPhoneStillRequiresTheArgentineMobileNine(): void
+    {
+        self::assertNull(WhatsAppPhone::normalize('+54 3764 12-3456'));
+    }
+
+    public function testRejectsFormattingWithLettersOrOnlySeparators(): void
+    {
+        self::assertNull(WhatsAppPhone::normalize('+54 9 3755 ABC'));
+        self::assertNull(WhatsAppPhone::normalize(''));
+        self::assertNull(WhatsAppPhone::normalize('+'));
+        self::assertNull(WhatsAppPhone::normalize('- -'));
+    }
 }

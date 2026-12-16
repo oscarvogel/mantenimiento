@@ -235,7 +235,7 @@ final class TenantAdministrationService
 
         $normalized = WhatsAppPhone::normalize($raw);
         if ($normalized === null) {
-            throw new DomainException('El celular debe cargarse en formato internacional, solo números (ej.: 5493764123456).');
+            throw new DomainException('El celular debe cargarse en formato internacional con el 9 para Argentina (ej.: +54 9 3764 12-3456).');
         }
 
         return $normalized;

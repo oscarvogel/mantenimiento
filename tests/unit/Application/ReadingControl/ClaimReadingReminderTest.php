@@ -38,15 +38,7 @@ final class RecordingWhatsAppGateway implements WhatsAppNotificationGateway
 
     public function normalizePhone(string $phone): ?string
     {
-        $raw = trim($phone);
-        if ($raw === '' || preg_match('/^[0-9]+$/', $raw) !== 1) {
-            return null;
-        }
-        if (str_starts_with($raw, '54')) {
-            return preg_match('/^549[0-9]{10}$/', $raw) === 1 ? $raw : null;
-        }
-
-        return preg_match('/^[1-9][0-9]{9,14}$/', $raw) === 1 ? $raw : null;
+        return \App\Domain\Notifications\WhatsAppPhone::normalize($phone);
     }
 
     public function sendText(
@@ -420,6 +412,18 @@ final class ClaimReadingReminderTest extends TestCase
         self::assertSame('5493514449999', $this->gateway->sent[0]['phone'], 'El destinatario sale del chofer vigente.');
         self::assertCount(1, $this->queue->accepted);
         self::assertSame('wamid.test.1', $this->queue->accepted[0]['messageId']);
+    }
+
+    public function testValidClaimNormalizesHumanFormattedDriverPhone(): void
+    {
+        $this->db->table('empleados')->where('id', 55)->update([
+            'telefono' => '+54 9 3755 56-7158',
+        ]);
+
+        $result = $this->useCase()->execute($this->actor(), 10);
+
+        self::assertTrue($result->sent);
+        self::assertSame('5493755567158', $this->gateway->sent[0]['phone']);
     }
 
     public function testClaimIsRejectedWhenLastReadingIsFromToday(): void

@@ -8,8 +8,11 @@ El encabezado opcional es el texto que va en el pie de cada pagina; por
 defecto se usa el nombre del archivo de entrada.
 
 Soporta: titulo y metadatos de portada, encabezados h2-h4, parrafos, listas,
-tablas con ancho proporcional, citas, bloques de codigo, separadores y
-marcado en linea (**negrita**, *cursiva*, `codigo`).
+tablas con ancho proporcional, citas, bloques de codigo, separadores,
+imagenes con epigrafe (`![Figura N. texto](ruta)`) y marcado en linea
+(**negrita**, *cursiva*, `codigo`).
+
+Las rutas de las imagenes son relativas a la carpeta del Markdown de origen.
 """
 
 import os
@@ -18,13 +21,15 @@ import sys
 from xml.sax.saxutils import escape
 
 from reportlab.lib import colors
-from reportlab.lib.enums import TA_LEFT
+from reportlab.lib.enums import TA_CENTER, TA_LEFT
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.lib.units import cm
+from reportlab.lib.utils import ImageReader
 from reportlab.platypus import (
     BaseDocTemplate,
     Frame,
+    Image,
     KeepTogether,
     PageBreak,
     PageTemplate,
@@ -45,6 +50,7 @@ FONDO_ALT = colors.HexColor("#FAFBFC")
 CODIGO_FONDO = colors.HexColor("#F2F3F5")
 
 ANCHO_UTIL = A4[0] - 4 * cm
+MAX_IMAGEN_ALTO = 13.5 * cm
 
 
 # --------------------------------------------------------------------------- #
@@ -78,6 +84,13 @@ def leer_bloques(lineas):
         # Separador
         if re.fullmatch(r"\s*(-{3,}|\*{3,}|_{3,})\s*", linea):
             bloques.append(("separador", None))
+            i += 1
+            continue
+
+        # Imagen con epigrafe: ![Figura 1. Texto](ruta)
+        m = re.fullmatch(r"\s*!\[([^\]]*)\]\((.+)\)\s*", linea)
+        if m:
+            bloques.append(("imagen", (m.group(1).strip(), m.group(2).strip())))
             i += 1
             continue
 
@@ -123,7 +136,7 @@ def leer_bloques(lineas):
         parrafo = []
         while i < n and lineas[i].strip() and not re.match(
             r"^\s*(#{1,6}\s|```|>)", lineas[i]
-        ) and not re.match(r"^\s*([-*+]|\d+[.)])\s+", lineas[i]) and not es_tabla(lineas, i):
+        ) and not re.match(r"^\s*!\[[^\]]*\]\(.+\)\s*$", lineas[i]) and not re.match(r"^\s*([-*+]|\d+[.)])\s+", lineas[i]) and not es_tabla(lineas, i):
             parrafo.append(lineas[i].strip())
             i += 1
         if not parrafo:
@@ -268,6 +281,59 @@ def construir_estilos():
         textColor=TINTA_SUAVE,
         spaceAfter=22,
     )
+    estilos["portada_titulo_azul"] = ParagraphStyle(
+        "portada_titulo_azul",
+        parent=ss["Normal"],
+        fontName="Helvetica-Bold",
+        fontSize=25,
+        leading=30,
+        alignment=TA_CENTER,
+        textColor=colors.white,
+        spaceAfter=6,
+    )
+    estilos["portada_sub_azul"] = ParagraphStyle(
+        "portada_sub_azul",
+        parent=ss["Normal"],
+        fontName="Helvetica",
+        fontSize=11.2,
+        leading=16.2,
+        alignment=TA_CENTER,
+        textColor=colors.HexColor("#D7E6F8"),
+    )
+    estilos["portada_marca"] = ParagraphStyle(
+        "portada_marca",
+        parent=ss["Normal"],
+        fontName="Helvetica-Bold",
+        fontSize=9.8,
+        leading=13,
+        alignment=TA_CENTER,
+        textColor=colors.HexColor("#8CC2FF"),
+    )
+    estilos["portada_meta_clave"] = ParagraphStyle(
+        "portada_meta_clave",
+        parent=ss["Normal"],
+        fontName="Helvetica-Bold",
+        fontSize=8.7,
+        leading=12,
+        textColor=colors.HexColor("#9CC3FF"),
+    )
+    estilos["portada_meta_valor"] = ParagraphStyle(
+        "portada_meta_valor",
+        parent=ss["Normal"],
+        fontName="Helvetica",
+        fontSize=9.2,
+        leading=12.8,
+        textColor=colors.HexColor("#F3F8FF"),
+    )
+    estilos["portada_pie"] = ParagraphStyle(
+        "portada_pie",
+        parent=ss["Normal"],
+        fontName="Helvetica-Oblique",
+        fontSize=8.2,
+        leading=11,
+        alignment=TA_CENTER,
+        textColor=colors.HexColor("#91ACCD"),
+    )
     estilos["celda"] = ParagraphStyle(
         "celda",
         parent=ss["Normal"],
@@ -325,6 +391,17 @@ def construir_estilos():
         leftIndent=2,
         firstLineIndent=0,
         spaceBefore=2,
+    )
+    estilos["figura"] = ParagraphStyle(
+        "figura",
+        parent=ss["Normal"],
+        fontName="Helvetica-Oblique",
+        fontSize=8.4,
+        leading=11.4,
+        alignment=TA_CENTER,
+        textColor=TINTA_SUAVE,
+        spaceBefore=4,
+        spaceAfter=8,
     )
     return estilos
 
@@ -420,41 +497,137 @@ def anchos_columnas(cabecera, filas, ancho_total):
     return anchos
 
 
-def construir_story(bloques, estilos, titulo, subtitulo, meta):
-    story = []
+def construir_portada_azul(titulo, subtitulo, meta, estilos, base_dir, logo, fondo):
+    """Portada de pagina completa con logo y fondo de color.
 
-    # --- Portada -----------------------------------------------------------
-    story.append(Spacer(1, 3.4 * cm))
-    story.append(Paragraph(en_linea(titulo), estilos["portada_titulo"]))
+    Dibuja el fondo en el canvas (ver `pintar` en main y el atributo
+    `portada_fondo`); aqui se apilan el logo, el titulo, la bajada y los
+    metadatos en colores claros.
+    """
+    story = [Spacer(1, 2.3 * cm)]
+    if logo:
+        ruta = logo if os.path.isabs(logo) else os.path.join(base_dir, logo)
+        if not os.path.isfile(ruta):
+            raise FileNotFoundError(
+                "No se encontro el logo de portada del Markdown: %s" % ruta
+            )
+        ancho_px, alto_px = ImageReader(ruta).getSize()
+        ancho = 9.2 * cm
+        alto = ancho * alto_px / ancho_px
+        imagen = Image(ruta, width=ancho, height=alto)
+        imagen.hAlign = "CENTER"
+        story.append(imagen)
+        story.append(Spacer(1, 0.15 * cm))
+    story.append(Paragraph("VOGEL CONSULTORÍA", estilos["portada_marca"]))
+    story.append(Spacer(1, 1.35 * cm))
+    story.append(Paragraph(en_linea(titulo), estilos["portada_titulo_azul"]))
+    story.append(Spacer(1, 0.35 * cm))
     story.append(
         Table(
             [[""]],
-            colWidths=[3.2 * cm],
-            rowHeights=[2.4],
+            colWidths=[3.4 * cm],
+            rowHeights=[3],
+            hAlign="CENTER",
             style=TableStyle(
-                [("BACKGROUND", (0, 0), (-1, -1), ACENTO), ("LINEBELOW", (0, 0), (-1, -1), 0, ACENTO)]
+                [
+                    ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#F5B400")),
+                    ("LINEBELOW", (0, 0), (-1, -1), 0, colors.HexColor("#F5B400")),
+                ]
             ),
         )
     )
-    story.append(Spacer(1, 0.5 * cm))
+    story.append(Spacer(1, 0.45 * cm))
     if subtitulo:
-        story.append(Paragraph(en_linea(subtitulo), estilos["portada_sub"]))
-    else:
-        story.append(Spacer(1, 0.4 * cm))
-    for clave, valor in meta:
-        story.append(
-            Paragraph(
-                '<b>%s</b> %s' % (escape(clave), en_linea(valor)),
-                estilos["meta"],
+        story.append(Paragraph(en_linea(subtitulo), estilos["portada_sub_azul"]))
+    story.append(Spacer(1, 1.0 * cm))
+
+    if meta:
+        filas = [
+            [
+                Paragraph(escape(clave), estilos["portada_meta_clave"]),
+                Paragraph(en_linea(valor), estilos["portada_meta_valor"]),
+            ]
+            for clave, valor in meta
+        ]
+        tabla_meta = Table(filas, colWidths=[3.3 * cm, 9.1 * cm], hAlign="CENTER")
+        estilo_tabla = [
+            ("VALIGN", (0, 0), (-1, -1), "TOP"),
+            ("LEFTPADDING", (0, 0), (-1, -1), 6),
+            ("RIGHTPADDING", (0, 0), (-1, -1), 6),
+            ("TOPPADDING", (0, 0), (-1, -1), 4),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
+            ("LINEBELOW", (0, 0), (-1, -2), 0.4, colors.HexColor("#2B4A70")),
+        ]
+        tabla_meta.setStyle(TableStyle(estilo_tabla))
+        story.append(tabla_meta)
+
+    story.append(Spacer(1, 0.95 * cm))
+    story.append(
+        Paragraph("Guía del operador · Documento de uso interno", estilos["portada_pie"])
+    )
+    return story
+
+
+def construir_story(bloques, estilos, titulo, subtitulo, meta, base_dir="."):
+    story = []
+
+    opciones = {
+        str(clave).strip().rstrip(":").strip().lower(): str(valor).strip()
+        for clave, valor in meta
+    }
+    logo_portada = opciones.get("logo de portada")
+    fondo_portada = opciones.get("fondo de portada")
+    meta_visible = [
+        (clave, valor)
+        for clave, valor in meta
+        if str(clave).strip().rstrip(":").strip().lower() not in ("logo de portada", "fondo de portada")
+    ]
+
+    if logo_portada or fondo_portada:
+        story.extend(
+            construir_portada_azul(
+                titulo, subtitulo, meta_visible, estilos, base_dir, logo_portada, fondo_portada
             )
         )
-    story.append(Spacer(1, 1.2 * cm))
+        story.append(PageBreak())
+        story.append(Paragraph("Contenido", estilos["H2SinIndice"]))
+        toc = TableOfContents()
+        toc.levelStyles = [estilos["toc1"]]
+        story.append(toc)
+        story.append(PageBreak())
+    else:
+        # --- Portada -------------------------------------------------------
+        story.append(Spacer(1, 3.4 * cm))
+        story.append(Paragraph(en_linea(titulo), estilos["portada_titulo"]))
+        story.append(
+            Table(
+                [[""]],
+                colWidths=[3.2 * cm],
+                rowHeights=[2.4],
+                style=TableStyle(
+                    [("BACKGROUND", (0, 0), (-1, -1), ACENTO), ("LINEBELOW", (0, 0), (-1, -1), 0, ACENTO)]
+                ),
+            )
+        )
+        story.append(Spacer(1, 0.5 * cm))
+        if subtitulo:
+            story.append(Paragraph(en_linea(subtitulo), estilos["portada_sub"]))
+        else:
+            story.append(Spacer(1, 0.4 * cm))
+        for clave, valor in meta_visible:
+            story.append(
+                Paragraph(
+                    '<b>%s</b> %s' % (escape(clave), en_linea(valor)),
+                    estilos["meta"],
+                )
+            )
+        story.append(Spacer(1, 1.2 * cm))
 
-    story.append(Paragraph("Contenido", estilos["H2SinIndice"]))
-    toc = TableOfContents()
-    toc.levelStyles = [estilos["toc1"]]
-    story.append(toc)
-    story.append(PageBreak())
+        story.append(Paragraph("Contenido", estilos["H2SinIndice"]))
+        toc = TableOfContents()
+        toc.levelStyles = [estilos["toc1"]]
+        story.append(toc)
+        story.append(PageBreak())
 
     # --- Cuerpo ------------------------------------------------------------
     # Se arman primero los flowables con su etiqueta para poder emparejar un
@@ -533,6 +706,36 @@ def construir_story(bloques, estilos, titulo, subtitulo, meta):
                 items.append(("otro", tabla))
                 items.append(("otro", Spacer(1, 4)))
             items.append(("otro", Spacer(1, 4)))
+        elif tipo == "imagen":
+            epigrafe, origen = datos
+            ruta = origen if os.path.isabs(origen) else os.path.join(base_dir, origen)
+            if not os.path.isfile(ruta):
+                raise FileNotFoundError(
+                    "No se encontro la imagen referenciada en el Markdown: %s" % ruta
+                )
+            ancho_px, alto_px = ImageReader(ruta).getSize()
+            escala = min(ANCHO_UTIL / ancho_px, MAX_IMAGEN_ALTO / alto_px)
+            ancho, alto = ancho_px * escala, alto_px * escala
+            imagen = Image(ruta, width=ancho, height=alto)
+            imagen.hAlign = "CENTER"
+            caja = Table([[imagen]], colWidths=[ancho + 10], hAlign="CENTER")
+            caja.setStyle(
+                TableStyle(
+                    [
+                        ("BOX", (0, 0), (-1, -1), 0.5, LINEA),
+                        ("LEFTPADDING", (0, 0), (-1, -1), 5),
+                        ("RIGHTPADDING", (0, 0), (-1, -1), 5),
+                        ("TOPPADDING", (0, 0), (-1, -1), 5),
+                        ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
+                    ]
+                )
+            )
+            partes = [Spacer(1, 4), caja]
+            if epigrafe:
+                partes.append(Paragraph(en_linea(epigrafe), estilos["figura"]))
+            else:
+                partes.append(Spacer(1, 6))
+            items.append(("figura", KeepTogether(partes)))
         elif tipo == "tabla":
             cabecera, filas = datos
             n = len(cabecera)
@@ -566,6 +769,10 @@ def construir_story(bloques, estilos, titulo, subtitulo, meta):
         etiqueta, flujo = items[indice]
         if etiqueta == "encabezado" and indice + 1 < len(items):
             etiqueta2, flujo2 = items[indice + 1]
+            if etiqueta2 == "figura":
+                items[indice] = ("otro", KeepTogether([flujo, flujo2]))
+                del items[indice + 1]
+                continue
             if etiqueta2 in ("texto", "cita"):
                 largo = largo_texto(flujo2)
                 if largo <= 340:
@@ -627,7 +834,13 @@ def main():
             subtitulo = texto
 
     estilos = construir_estilos()
-    story = construir_story(leer_bloques(cuerpo), estilos, titulo, subtitulo, meta)
+    base_dir = os.path.dirname(os.path.abspath(origen))
+    story = construir_story(leer_bloques(cuerpo), estilos, titulo, subtitulo, meta, base_dir)
+
+    fondo_portada = None
+    for clave, valor in meta:
+        if str(clave).strip().rstrip(":").strip().lower() == "fondo de portada":
+            fondo_portada = str(valor).strip() or None
 
     doc = Documento(
         destino,
@@ -656,6 +869,14 @@ def main():
     def pintar(canvas, documento):
         canvas.saveState()
         ancho, alto = A4
+        # Portada a sangre con fondo de color: sin pie ni encabezado.
+        if fondo_portada and canvas.getPageNumber() == 1:
+            canvas.setFillColor(colors.HexColor(fondo_portada))
+            canvas.rect(0, 0, ancho, alto, stroke=0, fill=1)
+            canvas.setFillColor(colors.HexColor("#1E73D8"))
+            canvas.rect(0, 0, ancho, 0.35 * cm, stroke=0, fill=1)
+            canvas.restoreState()
+            return
         # Pie
         canvas.setStrokeColor(LINEA)
         canvas.setLineWidth(0.5)

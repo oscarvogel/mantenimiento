@@ -1321,7 +1321,7 @@ final class SuperAdmin extends BaseController
         }
 
         if (WhatsAppPhone::normalize($raw) === null) {
-            throw new DomainException('El teléfono de gerencia no es un número válido para WhatsApp. Cargalo en formato internacional, solo dígitos (ejemplo: 54911333333333).');
+            throw new DomainException('El teléfono de gerencia no es un número válido para WhatsApp. Cargalo en formato internacional con el 9 para Argentina (ej.: +54 9 3764 12-3456).');
         }
     }
 
