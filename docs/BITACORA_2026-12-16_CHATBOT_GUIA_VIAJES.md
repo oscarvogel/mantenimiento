@@ -6,6 +6,39 @@
 
 **Decisión de diseño (16/12/2026, Oscar):** el chatbot es **IA-first**. El modelo interpreta la pregunta, consulta el índice de guías y elige qué guía corresponde. El backend **no** decide la intención con aliases, anchors, puntajes ni umbrales. El backend sí controla permisos, disponibilidad del módulo y armado del link: la IA nunca construye URLs ni recibe el link de una pantalla que el actor no puede usar.
 
+**Corrección 3 (16/12/2026) — hallazgos de la prueba con el modelo real en staging:**
+
+1. **Mensajes `tool` huérfanos al rearmar el historial.** El `assistant` con `tool_calls`
+   del turno se armaba sólo en memoria y no se persistía, mientras los mensajes `tool` sí
+   quedaban guardados; en el turno siguiente el proveedor rechazaba el `tool` sin su
+   `assistant` (`tool result's tool id ... not found`). `ProcessMessageHandler::toProviderMessages`
+   reconstruye ahora, por cada tramo de mensajes `tool` consecutivos, un único mensaje
+   `assistant` con `tool_calls` (`id`, nombre y argumentos tomados de la metadata persistida
+   en cada `tool`). Si un `tool` no tiene id, genera uno estable y usa el mismo en ambos.
+   Cubre también el historial cortado que empieza con `tool` y los `tool` guardados por los
+   atajos determinísticos (`finishDeterministic`). Sin migraciones.
+2. **La IA podía escribir URLs que ninguna tool devolvió.** Se agregó el guardián puro
+   `app/Application/Chatbot/Support/AssistantLinkGuard.php`: recibe el texto final y las URLs
+   permitidas (todas las strings URL dentro de `links`, a cualquier profundidad, en los
+   resultados de tools del historial cargado más los del turno), deja intactos los links
+   Markdown y URLs sueltas con coincidencia exacta, degrada a texto un link Markdown con URL
+   no permitida y elimina las URLs sueltas no permitidas. Se aplica antes de persistir
+   `Message::assistant(...)` en el flujo principal, en `executeConfirmedToolCalls` y en los
+   atajos determinísticos (`finishDeterministic`). Como el streaming ya mostró los chunks,
+   `StreamingResponse::sendFinal` y `Chatbot::sendMessageStream` emiten `event: final` con
+   el contenido saneado antes de `done`, y `ChatWidget.vue` reemplaza el texto en curso por
+   ese contenido (lógica en `chatSse.js`, con test Vitest). El build de `assets/dashboard`
+   se regeneró.
+3. **El modelo forzaba una guía de Viajes cuando no correspondía** (por ejemplo "¿dónde
+   registro los km del camión?" o "¿cómo hago una nota de crédito?"). Se ajustó el
+   `SYSTEM_PROMPT` (sección GUÍAS DE USO): elegir una guía sólo si su `when_to_use` describe
+   lo que el usuario quiere hacer; si ninguna corresponde, decir que todavía no hay guía para
+   eso sin ofrecer otras guías ni links. Se separó `forbidden`/`available=false` (sugerir
+   pedir acceso) de `not_found` (decir que no hay guía, sin sugerir acceso). Se aclaró
+   `whenToUse` de `viajes.finalizar` (no es para registrar lecturas de km u horas fuera del
+   cierre de un viaje) y de `viajes.cargar_datos` (los haberes del viaje no son comprobantes
+   de facturación como notas de crédito o facturas).
+
 ---
 
 ## 1. Diseño
@@ -224,6 +257,15 @@ Guía: `app/Infrastructure/Chatbot/Guides/TripsUsageGuides.php:134-178`.
     `forbidden`/`not_found` no traen links.
   - `tests/unit/Application/Chatbot/ProcessMessageHandlerTest.php`: las dos tools se exponen
     al modelo para un actor con `chatbot.usar`.
+  - `tests/unit/Application/Chatbot/ProcessMessageHistoryAndGuardTest.php`: reconstrucción del
+    `assistant` con `tool_calls` antes de los `tool` (historial normal, dos tools en el mismo
+    turno, historial cortado que empieza con `tool` y atajos determinísticos), y descarte de
+    una URL alterada devuelta por el proveedor conservando sólo la devuelta por la tool.
+  - `tests/unit/Application/Chatbot/Support/AssistantLinkGuardTest.php`: link permitido
+    intacto, link Markdown no permitido degradado a texto, URL suelta no permitida eliminada,
+    texto sin URLs sin cambios y recolección de URLs sólo desde `links`.
+  - `frontend/src/pages/operations/components/ChatWidget.sse.test.js`: `event: final`
+    reemplaza el texto acumulado por chunks y `done` conserva el contenido final.
 
 ## 4. Pendientes y fuera de alcance
 
@@ -233,4 +275,7 @@ Guía: `app/Infrastructure/Chatbot/Guides/TripsUsageGuides.php:134-178`.
   buenos `whenToUse` y registrarlo en `StaticUsageGuideCatalog`.
 - La IA no ejecuta acciones ni consulta el estado de un viaje puntual.
 - No hay links con contexto de un viaje puntual (`viajes/operativos/{id}`).
-- No se tocaron frontend, migraciones ni permisos.
+- No se tocaron migraciones ni permisos.
+- Corrección 3 tocó frontend (`ChatWidget.vue` y `chatSse.js`) y regeneró
+  `assets/dashboard`; el backend suma el guardián puro, la reconstrucción del historial y el
+  evento SSE `final`.

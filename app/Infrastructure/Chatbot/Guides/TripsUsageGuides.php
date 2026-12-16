@@ -86,7 +86,7 @@ final class TripsUsageGuides implements UsageGuideProvider
             key: 'viajes.cargar_datos',
             module: 'trips',
             title: 'Cargar tramos y datos a un viaje',
-            whenToUse: 'Cuando el viaje ya existe y el operario quiere cargarle o corregirle tramos, combustible, gastos, otros haberes, diario de bordo o caja del chofer. No usar para dar de alta un viaje nuevo ni para cerrarlo.',
+            whenToUse: 'Cuando el viaje ya existe y el operario quiere cargarle o corregirle tramos, combustible, gastos, otros haberes, diario de bordo o caja del chofer. No usar para dar de alta un viaje nuevo ni para cerrarlo. Los haberes del viaje (por ejemplo, estadías) no son comprobantes de facturación como notas de crédito o facturas.',
             summary: 'Abrí el viaje existente desde Viajes operativos y cargá sus tramos, combustible, gastos, otros haberes y caja mientras esté En curso o Planificado.',
             steps: [
                 'Entrá a Viajes → Operación → Viajes operativos y abrí el viaje en el que querés cargar datos.',
@@ -137,7 +137,7 @@ final class TripsUsageGuides implements UsageGuideProvider
             key: 'viajes.finalizar',
             module: 'trips',
             title: 'Finalizar un viaje',
-            whenToUse: 'Cuando el viaje ya existe y el operario quiere iniciarlo si está Planificado o cerrarlo con el odómetro de regreso para que quede Finalizado y se genere la lectura del equipo. No usar para crear un viaje ni para cargarle datos.',
+            whenToUse: 'Cuando el viaje ya existe y el operario quiere iniciarlo si está Planificado o cerrarlo con el odómetro de regreso para que quede Finalizado y se genere la lectura del equipo. No usar para crear un viaje ni para cargarle datos. Tampoco es para registrar lecturas de km u horas fuera del cierre de un viaje (por ejemplo la pantalla "Registrar km/horas").',
             summary: 'Con el viaje En curso, abrí su ficha y usá «Cerrar viaje» con «Fecha de regreso» y «Odómetro de regreso». Al confirmar queda Finalizado y se genera la lectura del equipo; si está Planificado, primero se inicia.',
             steps: [
                 'Entrá a Viajes → Operación → Viajes operativos y abrí el viaje que querés finalizar.',
