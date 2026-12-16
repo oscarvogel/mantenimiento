@@ -1,0 +1,179 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Infrastructure\Chatbot\Guides;
+
+use App\Application\Chatbot\Guide\UsageGuide;
+
+/**
+ * Guías operativas del módulo Viajes.
+ *
+ * Todo el contenido sale del código vigente: pantallas Vue, rutas, casos de uso
+ * y validaciones del dominio. Si una pantalla o un mensaje cambia, se actualiza
+ * acá y queda cubierto por el test de consistencia de rutas.
+ */
+final class TripsUsageGuides implements UsageGuideProvider
+{
+    public function module(): string
+    {
+        return 'trips';
+    }
+
+    /**
+     * @return list<UsageGuide>
+     */
+    public function guides(): array
+    {
+        return [
+            $this->createGuide(),
+            $this->loadDataGuide(),
+            $this->finishGuide(),
+        ];
+    }
+
+    private function createGuide(): UsageGuide
+    {
+        return new UsageGuide(
+            key: 'viajes.crear',
+            module: 'trips',
+            title: 'Crear un viaje',
+            whenToUse: 'Cuando el operario quiere dar de alta un viaje nuevo que todavía no existe y dejarlo En curso con su salida real. No usar si el viaje ya existe y sólo hay que cargarle tramos, combustible, gastos u otros datos.',
+            summary: 'El alta operativa crea el viaje ya iniciado: al guardar queda En curso, con número automático, para cargarle tramos, combustible, gastos y caja.',
+            steps: [
+                'Entrá al módulo Viajes → Operación → Viajes operativos y hacé clic en «Nuevo viaje».',
+                'En «Datos del viaje» elegí «Tractor o camión», «Semirremolques del viaje» si corresponde y «Sucursal de origen». Al elegir el tractor se completan empresa, dominio, sucursal, último km y los semirremolques enganchados, y podés ajustarlos.',
+                'Completá «Fecha real de salida» y «Odómetro real de salida (km)». La pantalla muestra la última lectura registrada como referencia.',
+                'Elegí uno o más «Choferes» y revisá el «% de liquidación del chofer» de cada uno; se guarda el porcentaje vigente y después se puede ajustar.',
+                'Cargá al menos un tramo en «Tramos de flete»: «Localidad de origen», «Localidad de destino», «Cliente del tramo», y de forma opcional «Toneladas», «Km del tramo», monedas, cotizaciones, «Flete de facturación», el acuerdo de liquidación, fechas y observaciones. Podés sumar más con «Agregar tramo».',
+                'Revisá «Observaciones» si querés y presioná «Iniciar viaje». El sistema confirma «El viaje #N quedó iniciado y en curso.» y abre la ficha del viaje para completar combustible, gastos, caja y demás datos.',
+            ],
+            requiredData: [
+                'Tractor o camión',
+                'Sucursal de origen',
+                'Fecha real de salida',
+                'Odómetro real de salida (km)',
+                'Al menos un chofer',
+                'Al menos un tramo con localidad de origen, localidad de destino y cliente',
+            ],
+            preconditions: [
+                'El viaje ya está aprobado: el alta operativa registra la salida real y crea el viaje En curso, no una planificación.',
+                'El tractor debe ser un tractor o camión (no un acoplado) y los semirremolques elegidos deben ser semirremolques.',
+                'Los choferes deben existir y estar activos; el cliente, las localidades y las monedas deben estar disponibles.',
+                'No debe haber conflicto de ocupación del tractor, los semirremolques o los choferes en la fecha de salida.',
+            ],
+            commonBlocks: [
+                'Si el tractor o el chofer ya están ocupados, el sistema informa el conflicto y pide «Elegí otra unidad, otro chofer u otra fecha.»',
+                'Si no elegís chofer: «Asigná al menos un chofer al viaje.»',
+                'Si no cargás tramos: «Agregá al menos un tramo con origen, destino, cliente y fletes.»',
+                'Si falta el odómetro de salida: «Ingresá el odómetro real de salida.»',
+                'Si elegís un acoplado como tractor: «El equipo elegido es un acoplado; elegí un tractor o camión.»',
+                'Si elegís un equipo que no es semirremolque como acoplado: «El equipo elegido no es un semirremolque; revisá la asignación.»',
+                'Si un cliente del tramo no existe o está inactivo: «Uno de los clientes de los tramos no existe o está inactivo.»',
+                'Si falta permiso: «No tenés permiso para iniciar viajes.»',
+            ],
+            menuPath: 'Viajes → Operación → Viajes operativos → Nuevo viaje',
+            routePath: 'viajes/operativos/nuevo',
+            routeLabel: 'Ir a crear un viaje',
+            permission: 'viajes.operar',
+            relatedKeys: ['viajes.cargar_datos', 'viajes.finalizar'],
+        );
+    }
+
+    private function loadDataGuide(): UsageGuide
+    {
+        return new UsageGuide(
+            key: 'viajes.cargar_datos',
+            module: 'trips',
+            title: 'Cargar tramos y datos a un viaje',
+            whenToUse: 'Cuando el viaje ya existe y el operario quiere cargarle o corregirle tramos, combustible, gastos, otros haberes, diario de bordo o caja del chofer. No usar para dar de alta un viaje nuevo ni para cerrarlo.',
+            summary: 'Abrí el viaje existente desde Viajes operativos y cargá sus tramos, combustible, gastos, otros haberes y caja mientras esté En curso o Planificado.',
+            steps: [
+                'Entrá a Viajes → Operación → Viajes operativos y abrí el viaje en el que querés cargar datos.',
+                'En «Tramos», completá «Localidad de origen», «Localidad de destino», «Cliente», las toneladas y km opcionales, la moneda y cotización del flete de facturación, el «Flete de facturación» y el acuerdo de liquidación con el chofer; presioná «Agregar tramo».',
+                'Para cambiar un tramo existente usá «Editar» en la fila mientras el viaje esté abierto y «Guardar tramo». Los importes son opcionales mientras el viaje está abierto, pero al cerrar todos los tramos deben tener flete de facturación y de liquidación.',
+                'Para combustible usá «Cargar combustible»: fecha y hora, litros, destino (Camión, Cámara fría (equipo de frío) o Urea (AdBlue)), importe opcional, moneda, cotización, odómetro, estación, tramo opcional, comprobante y observaciones; guardá con «Guardar combustible». Si aún no tenés el precio, dejá el importe vacío y completalo después desde «Combustible sin precio».',
+                'Para gastos usá «Cargar gasto»: categoría, concepto del catálogo, cantidad, fecha y hora, importe, moneda, cotización, medio de pago, tramo opcional, «Pagado por» (Empresa, Chofer (a reintegrar) o Caja del chofer), comprobante y observaciones; guardá con «Guardar gasto».',
+                'Para otros haberes usá «Cargar haber»: fecha, concepto del catálogo o concepto libre, cantidad, importe, moneda, cotización y observaciones; guardá con «Guardar haber».',
+                'Para estadías por espera usá «Diario de bordo»: etapa (Carga, Frontera o Cliente / descarga), ubicación, chofer, llegada, salida, franquicia (48 h por defecto) y concepto de estadía. El sistema calcula los días por diferencia de fechas y genera el haber; guardá con «Guardar etapa».',
+                'Para anticipos, adelanto de sueldo o devoluciones usá «Caja del chofer»: tipo (Caja inicial, Anticipo, Adelanto de sueldo o Devolución), fecha y hora, importe, moneda, cotización y observaciones; guardá con «Guardar movimiento».',
+                'Si tenés el reporte de la tarjeta, usá «Importar consumos», revisá la vista previa y confirmá con «Importar N cargas».',
+            ],
+            requiredData: [
+                'Un viaje existente abierto (Planificado o En curso)',
+                'Tramo: localidad de origen, localidad de destino y cliente; los fletes, km, toneladas, monedas, fechas y observaciones son opcionales mientras el viaje esté abierto',
+                'Combustible: fecha y hora, litros y destino; el importe puede quedar vacío (sin precio) y el tramo es opcional',
+                'Gasto: fecha y hora e importe; categoría, concepto, cantidad, moneda, cotización, medio de pago, tramo, pagador y comprobante se completan según el caso',
+                'Haber: fecha e importe; concepto (del catálogo o libre) y cantidad se completan según el caso',
+                'Diario de bordo: etapa, ubicación, chofer, llegada y concepto de estadía; salida y franquicia se cargan si corresponde',
+                'Caja del chofer: tipo, fecha y hora, importe y moneda',
+            ],
+            preconditions: [
+                'El viaje debe estar En curso o Planificado: un viaje Finalizado o Cancelado no admite cargar tramos ni costos.',
+                'El viaje debe existir y pertenecer a tu empresa y a una sucursal autorizada.',
+                'Tu usuario necesita permiso viajes.operar para cargar tramos y movimientos.',
+            ],
+            commonBlocks: [
+                'Si el viaje está cerrado o cancelado: «No se pueden agregar tramos a un viaje cerrado o cancelado.»',
+                'Si falta cliente en un tramo: «Elegí un cliente para el tramo.»',
+                'Si falta la localidad de origen o destino: «Elegí una localidad de origen para el tramo.» / «Elegí una localidad de destino para el tramo.»',
+                'Si un importe es negativo: «El flete de facturación no puede ser negativo.» / «El flete de liquidación no puede ser negativo.» / «Los kilómetros no pueden ser negativos.»',
+                'Si elegís una moneda extranjera sin cotización: «Ingresá la cotización a ARS para el flete de facturación en {MONEDA}.» (o la de liquidación).',
+                'Si el viaje está finalizado o cancelado, la ficha muestra «El viaje está cancelado o finalizado; sus costos quedan de solo lectura.» (el combustible finalizado sólo admite completar precios faltantes).',
+                'Si falta permiso: «No tenés permiso para cargar tramos de viajes.»',
+            ],
+            menuPath: 'Viajes → Operación → Viajes operativos → Viaje',
+            routePath: 'viajes/operativos',
+            routeLabel: 'Ir a viajes operativos',
+            permission: 'viajes.ver',
+            relatedKeys: ['viajes.crear', 'viajes.finalizar'],
+            actionPermission: 'viajes.operar',
+        );
+    }
+
+    private function finishGuide(): UsageGuide
+    {
+        return new UsageGuide(
+            key: 'viajes.finalizar',
+            module: 'trips',
+            title: 'Finalizar un viaje',
+            whenToUse: 'Cuando el viaje ya existe y el operario quiere iniciarlo si está Planificado o cerrarlo con el odómetro de regreso para que quede Finalizado y se genere la lectura del equipo. No usar para crear un viaje ni para cargarle datos.',
+            summary: 'Con el viaje En curso, abrí su ficha y usá «Cerrar viaje» con «Fecha de regreso» y «Odómetro de regreso». Al confirmar queda Finalizado y se genera la lectura del equipo; si está Planificado, primero se inicia.',
+            steps: [
+                'Entrá a Viajes → Operación → Viajes operativos y abrí el viaje que querés finalizar.',
+                'Si el viaje está Planificado, en «Acciones del viaje» completá «Fecha de salida» y «Odómetro de salida» y presioná «Iniciar viaje»; el viaje pasa a En curso.',
+                'En «Cierre del viaje» completá «Fecha de regreso» y «Odómetro de regreso». Si el recorrido ya terminó, el formulario sugiere la fecha del último tramo cerrado y el último km conocido o de telemetría, y podés corregirlos.',
+                'Revisá el resumen de odómetro de salida, km recorridos, litros y consumo, y las advertencias. Si falta el flete de facturación o de liquidación de algún tramo, completalo en «Tramos» antes de cerrar.',
+                'Hacé clic en «Cerrar y generar lectura» y confirmá en «¿Cerrar el viaje #N?» con «Cerrar viaje». El viaje pasa a Finalizado y ya no se edita.',
+                'El sistema genera la lectura del equipo con el km de regreso y confirma «El viaje quedó cerrado y se generó la lectura del equipo.»',
+            ],
+            requiredData: [
+                'Odómetro de regreso (obligatorio)',
+                'Fecha de regreso (si no la indicás, se usa la fecha actual)',
+                'Todos los tramos con flete de facturación y flete de liquidación',
+            ],
+            preconditions: [
+                'El viaje debe estar En curso; si está Planificado primero hay que iniciarlo con fecha real y odómetro de salida.',
+                'El odómetro de regreso no puede ser menor al de salida y la fecha de regreso no puede ser anterior a la salida.',
+                'Todos los tramos deben tener flete de facturación y flete de liquidación.',
+                'Tu usuario necesita permiso viajes.operar.',
+            ],
+            commonBlocks: [
+                'Si el viaje no está En curso: «Solo se puede cerrar un viaje en curso.»',
+                'Si faltan fletes: «Completá el flete de facturación y el de liquidación de todos los tramos antes de cerrar el viaje. Faltan los tramos: …»',
+                'Si no ingresás el odómetro de regreso: «Ingresá el odómetro de regreso del viaje.»',
+                'Si el odómetro de regreso no supera al de salida, la pantalla avisa «El odómetro de regreso tiene que ser mayor que el de salida. Revisá los dos contra el tablero.» y al guardar el sistema rechaza con «El odómetro de regreso no puede ser menor al de salida.»',
+                'Si la fecha de regreso es anterior a la salida: «La fecha de regreso no puede ser anterior a la salida.»',
+                'Avisos que no bloquean el cierre: «No hay tramos cargados.», «No hay combustible cargado.», «No hay gastos cargados.» o cargas de combustible sin precio; el sistema aclara «Podés cerrar igual, pero revisá que corresponda.»',
+                'Un viaje Finalizado no se anula: «Solo se puede cancelar un viaje planificado o en curso. Un viaje finalizado no se anula.»',
+                'Si falta permiso: «No tenés permiso para cerrar viajes.»',
+            ],
+            menuPath: 'Viajes → Operación → Viajes operativos → Viaje → Cierre del viaje',
+            routePath: 'viajes/operativos',
+            routeLabel: 'Ir a viajes operativos',
+            permission: 'viajes.ver',
+            relatedKeys: ['viajes.crear', 'viajes.cargar_datos'],
+            actionPermission: 'viajes.operar',
+        );
+    }
+}

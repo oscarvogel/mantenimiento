@@ -63,6 +63,20 @@ final class ToolExecutor implements ToolExecutorPort
                 (int) env('alerts.lecturasVencidasDias', 30),
             ),
         );
+        $usageGuides = new \App\Infrastructure\Chatbot\Guides\StaticUsageGuideCatalog();
+        $guideAccess = new \App\Application\Chatbot\Guide\UsageGuideAccess(
+            new \App\Application\Platform\GetPlatformModuleCatalog(),
+        );
+        $this->handlers['listar_guias_de_uso'] = new ListUsageGuidesTool(
+            new \App\Application\Chatbot\Guide\ListUsageGuides($usageGuides, $guideAccess),
+        );
+        $this->handlers['consultar_guia_de_uso'] = new GetUsageGuideTool(
+            new \App\Application\Chatbot\Guide\GetUsageGuide(
+                $usageGuides,
+                new \App\Infrastructure\Chatbot\Guides\SiteUrlUsageGuideLinkBuilder(),
+                $guideAccess,
+            ),
+        );
     }
 
     public function execute(string $toolName, array $args, ActorContext $actor): ToolCallResult
