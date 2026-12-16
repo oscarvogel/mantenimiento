@@ -27,6 +27,7 @@ final class StaticUsageGuideCatalog implements UsageGuideCatalog
     {
         $this->providers = $providers ?? [
             new TripsUsageGuides(),
+            new MeasurementUsageGuides(),
         ];
     }
 

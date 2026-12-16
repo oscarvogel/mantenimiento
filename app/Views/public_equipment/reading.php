@@ -244,7 +244,14 @@ $helpClass  = 'mt-1.5 text-sm leading-snug text-ink-muted';
                         km.select();
                     }
                     const confidence = payload.confidence == null ? '' : fill(text.ai_confidence, { percent: Math.round(payload.confidence * 100) });
-                    status.textContent = fill(text.ai_detected, { km: Number(payload.kilometers).toLocaleString(text.number_locale), confidence });
+                    if (payload.kilometrosReconstruidos) {
+                        status.textContent = fill(text.ai_reconstructed, {
+                            visible: Number(payload.kilometrosVisibles).toLocaleString(text.number_locale),
+                            km: Number(payload.kilometers).toLocaleString(text.number_locale),
+                        });
+                    } else {
+                        status.textContent = fill(text.ai_detected, { km: Number(payload.kilometers).toLocaleString(text.number_locale), confidence });
+                    }
                     if (!payload.evidenceRef) {
                         status.textContent += ' ' + text.photo_saved_on_submit;
                     }
