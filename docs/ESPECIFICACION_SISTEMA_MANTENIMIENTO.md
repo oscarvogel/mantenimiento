@@ -2,10 +2,12 @@
 
 ## Sistema de gestión de mantenimiento de equipos
 
-**Versión:** 1.3  
-**Fecha:** 24 de octubre de 2026  
+**Versión:** 1.4  
+**Fecha:** 17 de diciembre de 2026  
 **Estado:** Documento base para desarrollo  
 **Objetivo:** definir la primera versión operativa del sistema y evitar interpretaciones ambiguas de alcance.
+
+> **Cambio de alcance 1.4 (17 de diciembre de 2026).** Se formaliza el criterio **Agentic First**: toda funcionalidad de negocio nueva o modificada debe poder operarse desde la interfaz tradicional y desde el agente, con una única lógica de negocio, mismos permisos y alcance, confirmación persistida e idempotencia en escrituras y pruebas de paridad. La visión oficial está en `VISION.md`; la arquitectura, auditoría, UX y roadmap están en `docs/architecture/AGENTIC_*.md`; el criterio obligatorio de desarrollo está en `AGENTS.md`. Esta versión **no modifica las reglas de negocio vigentes** de los módulos existentes.
 
 > **Cambio de alcance 1.3 (24 de octubre de 2026).** Se reconcilia la especificación con el módulo de Viajes ya
 > implementado. 5.13 pasa a describir los dos modelos que conviven —el modelo operativo y el historial importado—
@@ -825,6 +827,18 @@ importes se guardan con dos decimales y los cálculos intermedios con cuatro, re
 `UNIDAD: <patente>` se asocian al equipo y habilitan el informe de ingresos por unidad comparado con el costo de
 mantenimiento de esa misma unidad.
 
+### 5.15 Interfaz agéntica (Agentic First)
+
+La plataforma incorpora una interfaz agéntica como interfaz principal de operación, sin duplicar reglas ni reemplazar la interfaz tradicional:
+
+- El **catálogo modular de capacidades** por bounded context declara cada operación con parámetros estructurados, permiso, alcance de empresa/sucursal, tipo de operación, riesgo, política de confirmación, idempotencia, auditoría y pruebas de paridad.
+- El agente reutiliza los **mismos casos de uso de aplicación y reglas de dominio** que la interfaz tradicional. No puede ejecutar SQL libre ni operaciones de escritura generadas por IA.
+- Las lecturas y análisis se ejecutan dentro del alcance autorizado. Las escrituras requieren **vista previa estructurada, confirmación persistida en servidor, vinculación a la propuesta y argumentos canónicos del servidor, idempotencia y auditoría**.
+- Las operaciones sensibles requieren confirmación reforzada y motivo cuando corresponda. Las operaciones incompatibles con el agente (autenticación, contraseñas, migraciones, provisión demo, secretos de integración sin diseño específico) quedan bloqueadas o documentadas como excepción.
+- El agente resuelve entidades con evidencia, pide aclaraciones ante ambigüedad y pide los datos faltantes; nunca inventa kilometrajes, importes, fechas, IDs ni resultados.
+- La experiencia objetivo es el **Centro de Operaciones IA** de pantalla completa, complementado por el asistente flotante contextual; el detalle está en `docs/architecture/AGENTIC_WORKSPACE_UX.md`.
+- La evolución se rige por `docs/architecture/AGENTIC_ROADMAP.md`; la cobertura agéntica se calcula desde el inventario/catálogo real (`docs/architecture/AGENTIC_SYSTEM_AUDIT.md`) y no se estima manualmente.
+- Una funcionalidad nueva no se considera terminada hasta cumplir la Definition of Done Agentic de `AGENTS.md`, salvo excepción explícita, justificada, documentada y aprobada.
 
 ## 6. Pantallas requeridas
 
@@ -1218,6 +1232,7 @@ La primera versión se considerará entregada cuando:
 - Los reportes y exportaciones acordados estén disponibles.
 - Existan copias de seguridad documentadas y una instalación reproducible.
 - Un piloto con equipos, planes y órdenes reales haya sido completado por usuarios finales antes del despliegue general.
+- Toda funcionalidad nueva o modificada cumpla el criterio Agentic First y la Definition of Done de `AGENTS.md` (interfaz tradicional + agente, mismos permisos, confirmación persistida, idempotencia, auditoría y pruebas de paridad), o cuente con una excepción explícita, justificada, documentada y aprobada.
 
 ---
 
@@ -1339,6 +1354,8 @@ El piloto se considera aprobado cuando un usuario puede informar una falla, el r
 ---
 
 ## 18. Definición de terminado por funcionalidad
+
+> **Agentic First (v1.4):** además de los criterios de esta sección, rige la Definition of Done específica de `AGENTS.md` («Criterio obligatorio Agentic First»). Las funcionalidades existentes aún no migradas registran su deuda de cobertura agéntica sin bloquear indiscriminadamente el mantenimiento correctivo.
 
 Una funcionalidad se considera terminada únicamente cuando:
 

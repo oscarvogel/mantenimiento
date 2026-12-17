@@ -5,6 +5,15 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es/1.1.0/) y
 el proyecto adhiere a [Semantic Versioning](https://semver.org/lang/es/) para
 la especificación funcional.
 
+## [1.4] - 2026-12-17
+
+### Agregado
+- **Visión estratégica Vogel-Flotas** en `VISION.md`: plataforma de gestión de flotas nativamente agéntica, Centro de Operaciones IA, autonomía controlada, multimodalidad y evolución progresiva.
+- **Criterio obligatorio Agentic First** en `AGENTS.md`: una sola lógica de negocio, casos de uso reutilizables, catálogo de capacidades, parámetros estructurados, resolución de entidades, confirmaciones persistidas, idempotencia, auditoría, paridad funcional y Definition of Done específica.
+- **Auditoría funcional y agéntica** en `docs/architecture/AGENTIC_SYSTEM_AUDIT.md`: inventario real de operaciones, cobertura calculada desde el inventario, riesgos P0 de confirmación de herramientas, deuda técnica e issues/PR relacionados.
+- **Arquitectura agéntica objetivo** (`docs/architecture/AGENTIC_ARCHITECTURE.md`), **diseño del Centro de Operaciones IA** (`docs/architecture/AGENTIC_WORKSPACE_UX.md`) y **roadmap por fases** (`docs/architecture/AGENTIC_ROADMAP.md`) con control de cobertura en CI propuesto.
+- Especificación 5.15 «Interfaz agéntica (Agentic First)» y referencia en criterios de aceptación y Definition of Done. No se modifican reglas de negocio vigentes ni se implementa código en esta versión documental.
+
 ## [1.1] - 2026-08-05
 
 ### Agregado

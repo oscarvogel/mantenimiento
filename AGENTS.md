@@ -40,12 +40,52 @@ El sistema debe diseñarse y validarse como una herramienta para una persona que
 
 El portal autenticado `/inicio` es el punto de entrada y origen de navegación de los módulos. Después del login, el usuario llega al portal y desde allí entra al módulo autorizado; cada módulo nuevo se incorpora al catálogo y ofrece un retorno visible al portal. La navegación interna de un módulo sigue perteneciendo a ese módulo.
 
+## Criterio obligatorio Agentic First
+
+> **Vogel-Flotas se diseña y evoluciona como una plataforma nativamente agéntica.** La visión oficial y el criterio de producto están en [`VISION.md`](VISION.md). Es referencia obligatoria para cualquier agente de desarrollo o revisión.
+
+Toda funcionalidad de negocio nueva o modificada debe poder utilizarse mediante la **interfaz tradicional** y mediante el **agente**, con una única lógica de negocio. El agente no es un chatbot adicional ni una capa que duplica reglas: es una interfaz de operación sobre los mismos casos de uso.
+
+### Reglas obligatorias
+
+- **Una única lógica de negocio.** Controladores, vistas, comandos y capacidades del agente llaman a los mismos casos de uso de `Application`; no se duplican validaciones, transacciones ni cálculos entre interfaces.
+- **Casos de uso reutilizables.** La operación debe residir en un caso de uso o puerto de aplicación con `ActorContext` y alcance explícito. Si la lógica vive en un controlador, en SQL directo o en la vista, primero se extrae o se documenta como deuda con refactor requerido.
+- **Sin SQL generado por IA para escrituras.** El modelo nunca recibe permiso para ejecutar SQL libre ni consultas de escritura. Las capacidades acceden solo a casos de uso o puertos autorizados.
+- **Sin automatizar clics sobre pantallas** como arquitectura principal. El agente ejecuta casos de uso; los enlaces sirven para que el usuario revise o complete en la interfaz tradicional.
+- **Respetar DDD, Clean Architecture y Hexagonal.** `Presentation/Infrastructure -> Application -> Domain`; el dominio no conoce CodeIgniter, HTTP, IA ni base de datos. No crear un segundo orquestador, un segundo chatbot ni un Shared Kernel innecesario.
+- **Aislamiento por empresa, sucursal y usuario.** Toda capacidad valida alcance con `ActorContext` y pertenencia de cada entidad; no confía en IDs enviados por el cliente. El Superadministrador global no hereda permisos operativos de empresa.
+- **Mismos permisos en ambas interfaces.** Cada capacidad declara su permiso de negocio y lo revalida en servidor; el filtro de ruta `chatbot.usar` o la habilitación de IA no reemplazan la autorización de la operación.
+- **Catálogo de capacidades.** La operación se registra en el catálogo modular del bounded context con nombre, versión, tipo (`read`/`write`), permiso, alcance, esquema de parámetros, riesgo, política de confirmación, idempotencia, auditoría, resultado y pruebas de paridad.
+- **Parámetros estructurados y validados.** El esquema se valida en servidor (tipos, rangos, obligatorios, longitudes); no se confía en la validación del modelo ni del cliente.
+- **Resolver entidades y ambigüedades.** Equipos, choferes, clientes, viajes, OT, lecturas, planes, neumáticos, comprobantes, etc. se resuelven con resolvedores de aplicación y alcance autorizado. Si no hay coincidencia inequívoca, se pregunta; nunca se elige en silencio.
+- **Solicitar información faltante.** El agente pide solo los datos necesarios, con formulario dinámico o conversación, y conserva el borrador recuperable. No inventa datos, IDs, importes ni resultados.
+- **Presentar vistas previas estructuradas.** Toda escritura muestra datos, antes/después, advertencias, duplicados, impacto y campos faltantes antes de confirmar.
+- **Políticas de confirmación según riesgo.** Leer/analizar puede ser directo; escribir requiere confirmación persistida en servidor, vinculada a la propuesta y a los argumentos canónicos (nunca enviados por el cliente al confirmar). Operaciones sensibles requieren confirmación reforzada y motivo cuando aplique. No habilitar herramientas `write` mientras sigan abiertos los riesgos P0 de confirmación descritos en `docs/architecture/AGENTIC_SYSTEM_AUDIT.md`.
+- **Idempotencia.** Las operaciones confirmadas y los procesos programados no se duplican ante reintentos, doble clic o ejecución concurrente; los reintentos devuelven el resultado previo.
+- **Registrar auditoría.** Las operaciones sensibles usan `AuditTrail` append-only con actor, empresa/sucursal, antes/después, motivo, origen agéntico y resultado; si la auditoría falla en operación sensible, se hace rollback. La traza conversacional no reemplaza la auditoría de negocio.
+- **Pruebas de paridad funcional.** Cada capacidad nueva o modificada incluye pruebas que verifiquen la misma regla, permiso y alcance por la interfaz tradicional y por el adaptador del agente (dominio/aplicación + contrato de capacidad + feature cuando aplique).
+- **Contexto de pantalla.** La interfaz puede enviar contexto acotado (ruta, entidad activa, filtros, selección) como pista; el servidor lo valida siempre y no confía en él para autorizar. El agente no recibe secretos ni datos innecesarios.
+- **Documentación actualizada.** Cada capacidad mantiene actualizados su contrato, parámetros, permisos, guía de uso (o justificación de ausencia), estado de cobertura y pruebas. El inventario funcional y la cobertura se calculan desde el catálogo real, no se estiman a mano.
+
+### Definición de terminado específica (Agentic DoD)
+
+Una funcionalidad de negocio nueva **no se considera terminada** hasta que pueda utilizarse desde ambas interfaces (tradicional y agente), con la misma lógica, permisos, alcance, validaciones, idempotencia, auditoría y documentación, **salvo excepción explícita, justificada, documentada y aprobada** por el responsable del producto.
+
+Para funcionalidades existentes todavía no migradas:
+
+- registrar la **deuda de cobertura agéntica** en `docs/architecture/AGENTIC_SYSTEM_AUDIT.md` y en el manifiesto/catálogo cuando exista, indicando estado (`REUSABLE_USE_CASE`, `REQUIRES_ADAPTER`, `REQUIRES_REFACTOR`, `REQUIRES_NEW_USE_CASE`, `SECURITY_BLOCKED` o `DOCUMENTED_EXCEPTION`), motivo y fase del roadmap;
+- no bloquear indiscriminadamente el mantenimiento correctivo del sistema por esa deuda;
+- no declarar cobertura agéntica sin una capacidad registrada y probada;
+- no exponer una escritura sin cerrar la seguridad transaccional P0 y sin confirmación persistida, idempotencia y auditoría.
+
+La transformación debe alcanzar progresivamente **todo el sistema**, no solo Viajes y Mantenimiento.
+
 ## Protocolo obligatorio de inicio
 
 1. Antes de analizar, planificar o modificar código, localizar y leer completa la skill `clean-ddd-hexagonal` y las referencias que correspondan a la tarea.
 2. El uso de `clean-ddd-hexagonal` es obligatorio en todas las tareas de este proyecto, incluso si el cambio parece pequeño. Debe usarse con criterio: DDD para lenguaje y límites, Hexagonal para puertos y adaptadores, y Clean Architecture para la dirección de dependencias.
 3. Si la skill no está instalada o no puede leerse, detener los cambios de código, instalarla mediante la skill/herramienta `skill-installer` desde una fuente aprobada y comprobar que su `SKILL.md` sea accesible. No continuar la implementación hasta que esté disponible.
-4. Leer completa `docs/ESPECIFICACION_SISTEMA_MANTENIMIENTO.md`. Para tareas de despliegue, leer además `docs/DEPLOY_FEROZO.md` y `docs/SUBDOMINIO_DESCARTADO.md`. Para cambios de empresa, sucursal, usuario, rol o permisos, leer también `docs/PENDING_REFACTOR_MULTITENANCY.md`.
+4. Leer `VISION.md` y los documentos de `docs/architecture/AGENTIC_*.md` aplicables a la tarea. Leer completa `docs/ESPECIFICACION_SISTEMA_MANTENIMIENTO.md`. Para tareas de despliegue, leer además `docs/DEPLOY_FEROZO.md` y `docs/SUBDOMINIO_DESCARTADO.md`. Para cambios de empresa, sucursal, usuario, rol o permisos, leer también `docs/PENDING_REFACTOR_MULTITENANCY.md`.
 5. Inspeccionar `git status`, las rutas, migraciones, modelos, tests y configuración real antes de aceptar una hipótesis. Preservar siempre los cambios locales del usuario.
 6. No asumir que documentación y checkout coinciden. Cuando haya contradicción, mostrar evidencia y tratar el código ejecutable como estado actual, sin alterar decisiones funcionales explícitas de la especificación.
 
@@ -71,11 +111,13 @@ No agregar CQRS, Event Sourcing, brokers ni eventos de dominio por defecto. Empe
 
 ## Fuentes de verdad y prioridades
 
-1. `docs/ESPECIFICACION_SISTEMA_MANTENIMIENTO.md`: alcance, lenguaje ubicuo, reglas y 42 pruebas obligatorias.
-2. Decisiones explícitas vigentes del usuario/cliente.
-3. Migraciones y código ejecutable: estado realmente implementado.
-4. `docs/PENDING_REFACTOR_MULTITENANCY.md`: propuesta pendiente, no autorización para implementarla.
-5. `README.md` y documentación de deploy: guía operativa que debe contrastarse con el árbol real.
+1. `VISION.md`: visión estratégica, principios de producto y criterio Agentic First; referencia obligatoria para cualquier agente de desarrollo.
+2. `docs/ESPECIFICACION_SISTEMA_MANTENIMIENTO.md`: alcance, lenguaje ubicuo, reglas y 42 pruebas obligatorias.
+3. Decisiones explícitas vigentes del usuario/cliente.
+4. Migraciones y código ejecutable: estado realmente implementado.
+5. `docs/architecture/AGENTIC_*.md`: arquitectura agéntica, auditoría de cobertura, UX del Centro de Operaciones IA y roadmap; describen el objetivo y la deuda, no autorizan saltos de fase.
+6. `docs/PENDING_REFACTOR_MULTITENANCY.md`: propuesta pendiente, no autorización para implementarla.
+7. `README.md` y documentación de deploy: guía operativa que debe contrastarse con el árbol real.
 
 El Superadministrador global, la pertenencia de cada usuario común a una sola empresa y el alcance del Administrador de empresa están confirmados. El aislamiento por `empresa_id`, sucursal y permiso es una invariante de seguridad: ningún nuevo acceso puede quedar sin scope explícito.
 
@@ -194,6 +236,16 @@ Cada tarea debe tener un agente propietario. Si cruza contextos, dividir el trab
 - Mantiene pirámide: muchas pruebas puras de dominio, casos de uso con puertos falsos, integración con DB real y pocos flujos HTTP/E2E.
 - Convierte las 26 pruebas críticas de la spec en cobertura automatizada trazable.
 - Distingue evidencia automatizada de aceptación visual/móvil y piloto con usuarios reales.
+- Incluye pruebas de paridad funcional para toda capacidad agéntica y pruebas de contrato del catálogo de capacidades; no declara cobertura agéntica sin ellas.
+
+### 17. Interfaz agéntica y Centro de Operaciones IA
+
+- La inteligencia artificial es una interfaz principal de operación; el Centro de Operaciones IA es el espacio de trabajo diario objetivo y el asistente flotante es un acceso rápido contextual, no un segundo chatbot.
+- El catálogo modular de capacidades por bounded context es la fuente de verdad de lo que el agente puede hacer; el orquestador no debe crecer con reglas de negocio ocultas.
+- Las capacidades de escritura requieren confirmación persistida en servidor, idempotencia, auditoría y revalidación de permisos/estado; el cliente no envía argumentos definitivos de confirmación.
+- La multimodalidad (voz, imágenes, documentos) se integra por puertos y almacenamiento privado, con propuesta estructurada y revisión humana cuando corresponda.
+- El proveedor de IA es intercambiable detrás de un puerto; ningún caso de uso o regla de dominio depende de MiniMax ni de otro proveedor.
+- La evolución sigue `docs/architecture/AGENTIC_ROADMAP.md` por fases pequeñas y verificables. No crear decenas de issues o PR simultáneos ni habilitar escrituras antes de cerrar la Fase 1.
 
 ## Contratos entre contextos
 
