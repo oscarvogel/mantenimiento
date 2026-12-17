@@ -173,11 +173,15 @@ Reglas:
 - legible=false y odometro=null si la foto es evidencia válida pero no hay un odómetro identificable con seguridad.
 - No inventes dígitos tapados, borrosos o fuera de cuadro.
 - Si hay varias cifras candidatas, elegí únicamente la que claramente corresponda a ODO/odómetro total; si no es inequívoco, devolvé null.
+- Un tacógrafo digital es un tablero válido: suele mostrar fecha y hora en la fila superior (por ejemplo "16.12.26 08 20") y el total en la fila inferior (por ejemplo "018188.9km"). La fila con «km» es el odómetro total aunque tenga ceros a la izquierda; la fecha y hora no es odómetro.
+- Devolvé el número tal como se ve, sin sumar el millón: el sistema lo reconstruye. Por ejemplo, "018188.9" se devuelve como 18188.9.
+- Leé cada dígito con cuidado: en un display de matriz de puntos no confundas 8 con 2, 3 o 0. Si un dígito es dudoso, bajá confianza en lugar de inventar un valor.
 - Casos de referencia reales:
   * Pantalla "497997.6 km" => odometro 497997.6.
   * Pantalla con "491138 km" y debajo "Trip 39.7 km" => odometro 491138.
   * Pantalla "1194076.9 km" => odometro 1194076.9; es válido superar un millón.
-- Estas tres referencias reales son evidencia_valida=true aunque tengan diseños de tablero muy distintos.
+  * Tacógrafo digital con "16.12.26 08 20" arriba y "018188.9km" abajo => odometro 18188.9 y evidencia_valida=true.
+- Estos cuatro casos de referencia reales son evidencia_valida=true aunque tengan diseños de tablero muy distintos.
 - Una foto sin tablero/odómetro no se acepta como evidencia aunque contenga números o texto.
 PROMPT;
     }

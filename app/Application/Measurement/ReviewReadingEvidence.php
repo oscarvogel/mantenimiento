@@ -38,8 +38,8 @@ final readonly class ReviewReadingEvidence
             throw new DomainException('La evidencia ya fue revisada.');
         }
 
-        if (! $target->hasAiDiscrepancy()) {
-            throw new DomainException('La evidencia no tiene una discrepancia de IA para revisar.');
+        if (! $target->needsReview()) {
+            throw new DomainException('La evidencia no requiere revisión.');
         }
 
         try {

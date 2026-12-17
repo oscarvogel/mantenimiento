@@ -8,6 +8,7 @@ use App\Application\Measurement\AiOdometerQuality;
 use App\Application\ReadingControl\EquipmentReadingControlRow;
 use App\Application\ReadingControl\ReadingControlFilter;
 use App\Application\ReadingControl\ReadingControlQuery;
+use App\Domain\Measurement\ReadingEvidenceMethod;
 
 /**
  * Payload de la pantalla de control de lecturas.
@@ -73,7 +74,10 @@ final class ReadingControlPayload
                     'reviewUrl' => $item->lastReadingId === null
                         ? null
                         : base_url('mantenimiento/lecturas/' . $item->lastReadingId . '/evidencia/revisar'),
-                    'canReview' => $item->readingMethod === 'FOTO_IA_CORREGIDA' && $item->evidenceReviewedAt === null,
+                    'canReview' => in_array($item->readingMethod, [
+                        ReadingEvidenceMethod::AI_CORRECTED,
+                        ReadingEvidenceMethod::EVIDENCE_DOUBTFUL,
+                    ], true) && $item->evidenceReviewedAt === null,
                     'hasDriver' => $item->hasDriver(),
                     'hasValidPhone' => $item->hasValidPhone(),
                     'hasReading' => $item->hasReading(),

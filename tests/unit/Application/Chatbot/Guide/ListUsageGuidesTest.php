@@ -79,13 +79,13 @@ final class ListUsageGuidesTest extends TestCase
 
         $keys = array_column($result['guides'], 'key');
         self::assertSame(
-            ['viajes.crear', 'viajes.cargar_datos', 'viajes.finalizar', 'medicion.qr_sin_millon'],
+            ['viajes.crear', 'viajes.cargar_datos', 'viajes.finalizar', 'medicion.qr_sin_millon', 'medicion.qr_ia_sin_odometro'],
             $keys,
         );
 
         foreach ($result['guides'] as $item) {
             self::assertSame(['key', 'module', 'title', 'when_to_use', 'available'], array_keys($item));
-            $expectedModule = $item['key'] === 'medicion.qr_sin_millon' ? 'maintenance' : 'trips';
+            $expectedModule = str_starts_with($item['key'], 'medicion.') ? 'maintenance' : 'trips';
             self::assertSame($expectedModule, $item['module']);
             self::assertNotSame('', trim((string) $item['title']));
             self::assertNotSame('', trim((string) $item['when_to_use']));
@@ -104,6 +104,26 @@ final class ListUsageGuidesTest extends TestCase
         $keys = array_column(array_map(static fn ($guide): array => $guide->toArray(), $guides), 'key');
 
         self::assertContains('medicion.qr_sin_millon', $keys);
+        self::assertContains('medicion.qr_ia_sin_odometro', $keys);
+    }
+
+    public function testMeasurementGuideExplainsAiOdometerNotFoundWithoutBlocking(): void
+    {
+        $guides = (new StaticUsageGuideCatalog())->all();
+        $guide = null;
+        foreach ($guides as $candidate) {
+            if ($candidate->key === 'medicion.qr_ia_sin_odometro') {
+                $guide = $candidate;
+            }
+        }
+
+        self::assertNotNull($guide);
+        $text = implode("\n", [$guide->summary, ...$guide->steps, ...$guide->commonBlocks]);
+        self::assertStringContainsString('ODOMETER_NOT_VISIBLE', $text);
+        self::assertStringContainsString('FOTO_EVIDENCIA_DUDOSA', $text);
+        self::assertStringContainsString('EVIDENCIA_DUDOSA', $text);
+        self::assertStringContainsString('lecturas/control', $guide->routePath);
+        self::assertSame('equipos.ver', $guide->permission);
     }
 
     public function testOperatorWithTripsPermissionsSeesAllGuidesAvailable(): void
@@ -121,7 +141,7 @@ final class ListUsageGuidesTest extends TestCase
     {
         $result = $this->lister()->execute($this->readOnlyTrips());
 
-        self::assertCount(4, $result['guides']);
+        self::assertCount(5, $result['guides']);
         foreach ($result['guides'] as $item) {
             self::assertFalse($item['available'], $item['key']);
         }

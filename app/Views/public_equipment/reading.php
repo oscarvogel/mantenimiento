@@ -230,8 +230,13 @@ $helpClass  = 'mt-1.5 text-sm leading-snug text-ink-muted';
                     }
 
                     if (!payload.legible || payload.kilometers == null) {
-                        status.classList.add('error');
-                        status.textContent = payload.analysisError || text.not_readable;
+                        if (payload.aiOdometerNotFound || payload.evidenceDoubtful) {
+                            status.classList.remove('error');
+                            status.textContent = payload.warning || text.ai_odometer_not_found;
+                        } else {
+                            status.classList.add('error');
+                            status.textContent = payload.analysisError || text.not_readable;
+                        }
                         if (!payload.evidenceRef) {
                             status.textContent += ' ' + text.photo_sent_on_submit;
                         }

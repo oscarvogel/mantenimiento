@@ -67,7 +67,7 @@ final class UsageGuideToolsTest extends TestCase
 
         $listResult = $executor->execute('listar_guias_de_uso', [], $this->actor());
         self::assertTrue($listResult->success);
-        self::assertCount(4, $listResult->result['guides']);
+        self::assertCount(5, $listResult->result['guides']);
         self::assertArrayNotHasKey('links', $listResult->result);
 
         $getResult = $executor->execute('consultar_guia_de_uso', ['guide_key' => 'viajes.crear'], $this->actor());

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Controllers;
 
+use App\Application\Measurement\OdometerImageAnalysis;
 use App\Application\Notifications\ReadingReceiptMessageBuilder;
 use App\Application\PublicEquipmentAccess\ResolvePublicEquipmentToken;
 use App\Infrastructure\Identity\SessionActorContext;
@@ -15,6 +16,7 @@ use App\Domain\Measurement\AiDiscrepancyPolicy;
 use App\Domain\Measurement\AiDiscrepancySeverityPolicy;
 use App\Domain\Measurement\AiOdometerPlausibility;
 use App\Domain\Measurement\OdometroSinMillon;
+use App\Domain\Measurement\ReadingEvidenceMethod;
 use App\Domain\Notifications\NotifiableEvent;
 use App\Domain\Notifications\NotificationSeverity;
 use CodeIgniter\HTTP\RedirectResponse;
@@ -30,6 +32,8 @@ final class PublicEquipmentReadings extends BaseController
     private const MAX_KM_JUMP = 5000;
     private const MAX_HOURS_JUMP = 500.0;
     private const MAX_EVIDENCE_BYTES = 8 * 1024 * 1024;
+    private const INVALID_REASON_ODOMETER_NOT_VISIBLE = 'ODOMETER_NOT_VISIBLE';
+    private const AI_STATUS_EVIDENCE_DOUBTFUL = 'EVIDENCIA_DUDOSA';
 
     public function show(string $token): string
     {
@@ -99,7 +103,8 @@ final class PublicEquipmentReadings extends BaseController
 
             $evidenceRef = null;
             $storageError = null;
-            $visibleKm = $analysis?->kilometers;
+            $evidenceDoubtful = $this->isDoubtfulEvidence($analysis);
+            $visibleKm = $evidenceDoubtful ? null : $analysis?->kilometers;
             $currentKm = $equipment['km_actual'] === null ? null : (int) $equipment['km_actual'];
             $kilometersReconstruidos = false;
             $reconstructedKm = null;
@@ -117,8 +122,9 @@ final class PublicEquipmentReadings extends BaseController
             $discardMessage = ! $plausibilityAccepted
                 ? $this->tr($locale, 'ai_lower')
                 : ($detectedJumpImplausible ? $this->tr($locale, 'ai_implausible') : null);
+            $legible = $evidenceDoubtful ? false : ($detectionDiscarded ? false : ($analysis?->legible ?? false));
 
-            if ($analysis === null || $analysis->evidenceValid) {
+            if ($analysis === null || $analysis->evidenceValid || $evidenceDoubtful) {
                 try {
                     $stored = $this->evidenceStorage()->store(
                         $tempPath,
@@ -137,7 +143,7 @@ final class PublicEquipmentReadings extends BaseController
                         'km_detectado_ia' => $detectedKm,
                         'km_visible_ia' => $kilometersReconstruidos ? $visibleKm : null,
                         'confianza_ia' => $analysis?->confidence,
-                        'legible_ia' => $detectionDiscarded ? false : ($analysis?->legible ?? false),
+                        'legible_ia' => $legible,
                         'observacion_ia' => $analysis?->observation,
                         'evidencia_valida_ia' => $analysis?->evidenceValid ?? true,
                         'motivo_invalido_ia' => $analysis?->invalidReason,
@@ -154,21 +160,26 @@ final class PublicEquipmentReadings extends BaseController
 
             return $this->response->setJSON([
                 'ok' => true,
-                'kilometers' => $detectionDiscarded ? null : $detectedKm,
+                'kilometers' => $evidenceDoubtful ? null : ($detectionDiscarded ? null : $detectedKm),
                 'confidence' => $analysis?->confidence,
-                'legible' => $detectionDiscarded ? false : ($analysis?->legible ?? false),
+                'legible' => $legible,
                 'observation' => $analysis?->observation,
                 'evidenceValid' => $analysis?->evidenceValid ?? false,
                 'invalidReason' => $analysis?->invalidReason,
                 'deteccionDescartada' => $detectionDiscarded,
                 'kilometrosReconstruidos' => $kilometersReconstruidos,
                 'kilometrosVisibles' => $kilometersReconstruidos ? $visibleKm : null,
-                'evidenceError' => $analysis !== null && ! $analysis->evidenceValid
+                'evidenceError' => $analysis !== null && ! $analysis->evidenceValid && ! $evidenceDoubtful
                     ? $this->invalidEvidenceMessage($analysis->invalidReason, $locale)
                     : null,
                 'analysisError' => $analysis === null
                     ? $this->tr($locale, 'ai_unreadable')
                     : $discardMessage,
+                'evidenceDoubtful' => $evidenceDoubtful,
+                'aiOdometerNotFound' => $evidenceDoubtful,
+                'warning' => $evidenceDoubtful
+                    ? $this->tr($locale, 'ai_odometer_not_found')
+                    : null,
                 'evidenceRef' => $evidenceRef,
                 'storageReady' => $evidenceRef !== null,
                 'storageError' => $storageError,
@@ -335,7 +346,8 @@ final class PublicEquipmentReadings extends BaseController
                 }
             }
 
-            if ($aiAnalysis !== null && ! $aiAnalysis->evidenceValid) {
+            $evidenceDoubtful = $this->isDoubtfulEvidence($aiAnalysis);
+            if ($aiAnalysis !== null && ! $aiAnalysis->evidenceValid && ! $evidenceDoubtful) {
                 throw new DomainException($this->invalidEvidenceMessage($aiAnalysis->invalidReason, $locale));
             }
 
@@ -451,14 +463,18 @@ final class PublicEquipmentReadings extends BaseController
                 }
                 $readingId = (int) $database->insertID();
 
-                $detectedKm = $aiAnalysis?->kilometers;
+                $detectedKm = $evidenceDoubtful ? null : $aiAnalysis?->kilometers;
                 $confidence = $aiAnalysis?->confidence;
-                $aiStatus = $aiAnalysis === null
-                    ? 'NO_DISPONIBLE'
-                    : ($aiAnalysis->legible ? 'DETECTADO' : 'NO_LEGIBLE');
-                $method = $detectedKm === null
-                    ? 'FOTO_MANUAL'
-                    : ($kilometers === $detectedKm ? 'FOTO_IA_CONFIRMADA' : 'FOTO_IA_CORREGIDA');
+                $aiStatus = $evidenceDoubtful
+                    ? self::AI_STATUS_EVIDENCE_DOUBTFUL
+                    : ($aiAnalysis === null
+                        ? 'NO_DISPONIBLE'
+                        : ($aiAnalysis->legible ? 'DETECTADO' : 'NO_LEGIBLE'));
+                $method = $evidenceDoubtful
+                    ? ReadingEvidenceMethod::EVIDENCE_DOUBTFUL
+                    : ($detectedKm === null
+                        ? 'FOTO_MANUAL'
+                        : ($kilometers === $detectedKm ? 'FOTO_IA_CONFIRMADA' : 'FOTO_IA_CORREGIDA'));
 
                 $aiObservation = $aiAnalysis?->observation;
                 if ($aiObservation !== null) {
@@ -546,13 +562,13 @@ final class PublicEquipmentReadings extends BaseController
                 throw $exception;
             }
 
-            if ($this->shouldAlertAiDiscrepancy($aiAnalysis?->kilometers, $kilometers, $aiAnalysis?->confidence)) {
+            if (! $evidenceDoubtful && $this->shouldAlertAiDiscrepancy($detectedKm, $kilometers, $aiAnalysis?->confidence)) {
                 try {
                     $this->publishAiDiscrepancyAlert(
                         $database,
                         $equipment,
                         $readingId,
-                        (int) $aiAnalysis->kilometers,
+                        (int) $detectedKm,
                         (int) $kilometers,
                         (float) $aiAnalysis->confidence,
                     );
@@ -827,6 +843,13 @@ final class PublicEquipmentReadings extends BaseController
         return new ReadingEvidenceStorage();
     }
 
+    private function isDoubtfulEvidence(?OdometerImageAnalysis $analysis): bool
+    {
+        return $analysis !== null
+            && ! $analysis->evidenceValid
+            && strtoupper(trim((string) $analysis->invalidReason)) === self::INVALID_REASON_ODOMETER_NOT_VISIBLE;
+    }
+
     private function invalidEvidenceMessage(?string $reason, string $locale): string
     {
         $pt = [
@@ -929,6 +952,7 @@ final class PublicEquipmentReadings extends BaseController
             'photo_saved_on_submit' => 'A foto será salva junto com a leitura ao registrar.',
             'retake_before_submit' => 'Selecione ou tire uma foto novamente antes de registrar.',
             'photo_required_submit' => 'Selecione ou tire uma foto antes de registrar.',
+            'ai_odometer_not_found' => 'Não conseguimos encontrar a quilometragem na foto. Digite o valor manualmente: a foto fica guardada para que a revisem.',
             ];
         }
 
@@ -967,6 +991,7 @@ final class PublicEquipmentReadings extends BaseController
             'photo_saved_on_submit' => 'La foto se guardará junto con la lectura al registrar.',
             'retake_before_submit' => 'Volvé a seleccionar o tomar una foto antes de registrar.',
             'photo_required_submit' => 'Seleccioná o sacá una foto antes de registrar.',
+            'ai_odometer_not_found' => 'No pudimos encontrar el kilometraje en la foto. Escribilo a mano: la foto queda guardada para que la revisen.',
         ];
     }
 
@@ -1005,6 +1030,7 @@ final class PublicEquipmentReadings extends BaseController
             'ai_lower' => 'A IA leu um valor menor que a quilometragem atual. Digite a quilometragem manualmente.',
             'ai_implausible' => 'A IA leu um valor com um salto de quilometragem impossível. Digite a quilometragem manualmente.',
             'ai_unreadable' => 'Não conseguimos ler o hodômetro automaticamente. Você pode informar a quilometragem manualmente.',
+            'ai_odometer_not_found' => 'Não conseguimos encontrar a quilometragem na foto. Digite o valor manualmente: a foto fica guardada para que a revisem.',
             'photo_retake' => 'Não conseguimos processar a foto. Tire outra.',
             'photo_required' => 'A foto do painel é obrigatória.',
             'photo_too_big_upload' => 'A foto é grande demais para enviar. Tire outra ou escolha uma imagem mais leve.',
@@ -1039,6 +1065,7 @@ final class PublicEquipmentReadings extends BaseController
             'ai_lower' => 'La IA leyó un valor menor al kilometraje actual. Ingresá el kilometraje manualmente.',
             'ai_implausible' => 'La IA leyó un valor con un salto de kilometraje imposible. Ingresá el kilometraje manualmente.',
             'ai_unreadable' => 'No pudimos leer automáticamente el odómetro. Podés ingresar el kilometraje manualmente.',
+            'ai_odometer_not_found' => 'No pudimos encontrar el kilometraje en la foto. Escribilo a mano: la foto queda guardada para que la revisen.',
             'photo_retake' => 'No pudimos procesar la foto. Volvé a tomarla.',
             'photo_required' => 'La foto del tablero es obligatoria.',
             'photo_too_big_upload' => 'La foto es demasiado grande para subirla. Volvé a tomarla o elegí una imagen más liviana.',

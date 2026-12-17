@@ -143,6 +143,25 @@ final class CodeIgniterReadingReceiptNotifierTest extends TestCase
         self::assertStringContainsString('mantenimiento lo va a revisar', $this->deliveries()[0]['mensaje']);
     }
 
+    public function testDoubtfulEvidenceReceiptDoesNotClaimAiValidation(): void
+    {
+        $this->insertReading(128, 10, 150000);
+        $this->db->table('lecturas_equipo_evidencias')->insert([
+            'id' => 4,
+            'empresa_id' => 5,
+            'lectura_id' => 128,
+            'metodo_carga' => 'FOTO_EVIDENCIA_DUDOSA',
+            'km_detectado_ia' => null,
+            'confianza_ia' => null,
+        ]);
+
+        $this->notifier()->notify(5, 10, 128);
+
+        $message = $this->deliveries()[0]['mensaje'];
+        self::assertStringContainsString('Registramos el valor que ingresaste.', $message);
+        self::assertStringNotContainsString('validada por IA', $message);
+    }
+
     public function testAnHoursOnlyReadingShowsTheHours(): void
     {
         $this->insertReading(127, 10, null, 1234.5);

@@ -10,6 +10,7 @@ use App\Application\Importations\ImportPreview;
 use App\Application\Measurement\ReadingHistoryPage;
 use App\Application\Assets\Attachment\PrimaryEquipmentPhoto;
 use App\Application\PreventiveMaintenance\ResumenProximoPlan;
+use App\Domain\Measurement\ReadingEvidenceMethod;
 use App\Domain\PreventiveMaintenance\EstadoPlan;
 
 final class OperationsPayload
@@ -439,7 +440,10 @@ final class OperationsPayload
                     'evidenceReviewObservation' => $row->evidenceReviewObservation,
                     'evidenceUrl' => $row->evidenceMethod === null ? null : base_url('mantenimiento/lecturas/' . $row->id . '/evidencia'),
                     'reviewUrl' => $row->evidenceMethod === null ? null : base_url('mantenimiento/lecturas/' . $row->id . '/evidencia/revisar'),
-                    'canReview' => $row->evidenceMethod === 'FOTO_IA_CORREGIDA' && $row->evidenceReviewedAt === null,
+                    'canReview' => in_array($row->evidenceMethod, [
+                        ReadingEvidenceMethod::AI_CORRECTED,
+                        ReadingEvidenceMethod::EVIDENCE_DOUBTFUL,
+                    ], true) && $row->evidenceReviewedAt === null,
                 ], $readings->items),
             ],
             'transfers' => [

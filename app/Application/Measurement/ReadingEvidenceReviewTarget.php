@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Application\Measurement;
 
+use App\Domain\Measurement\ReadingEvidenceMethod;
 use DateTimeImmutable;
 
 final readonly class ReadingEvidenceReviewTarget
@@ -26,9 +27,15 @@ final readonly class ReadingEvidenceReviewTarget
 
     public function hasAiDiscrepancy(): bool
     {
-        return $this->method === 'FOTO_IA_CORREGIDA'
+        return $this->method === ReadingEvidenceMethod::AI_CORRECTED
             && $this->aiDetectedKm !== null
             && $this->confirmedKm !== null
             && $this->aiDetectedKm !== $this->confirmedKm;
+    }
+
+    public function needsReview(): bool
+    {
+        return $this->hasAiDiscrepancy()
+            || $this->method === ReadingEvidenceMethod::EVIDENCE_DOUBTFUL;
     }
 }

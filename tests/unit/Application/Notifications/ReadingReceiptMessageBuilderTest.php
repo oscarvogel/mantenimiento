@@ -43,6 +43,15 @@ final class ReadingReceiptMessageBuilderTest extends TestCase
         self::assertStringContainsString('Registramos el valor que ingresaste.', $message);
     }
 
+    public function testItTreatsDoubtfulEvidenceAsAManualEntry(): void
+    {
+        $message = $this->build(method: ReadingReceiptMessageBuilder::METHOD_EVIDENCE_DOUBTFUL);
+
+        self::assertStringContainsString('Registramos el valor que ingresaste.', $message);
+        self::assertStringNotContainsString('validada por IA', $message);
+        self::assertStringNotContainsString('La IA había leído', $message);
+    }
+
     public function testItFlagsAReadingThatNeedsReview(): void
     {
         $message = $this->build(needsReview: true);

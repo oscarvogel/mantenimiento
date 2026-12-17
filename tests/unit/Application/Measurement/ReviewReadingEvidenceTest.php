@@ -47,12 +47,39 @@ final class ReviewReadingEvidenceTest extends TestCase
         $repository = new FakeReadingEvidenceReviewRepository($this->target(null, null, 507738, 'FOTO_IA_CONFIRMADA'));
 
         $this->expectException(DomainException::class);
+        $this->expectExceptionMessage('La evidencia no requiere revisión.');
         (new ReviewReadingEvidence($repository))->execute(
             $this->actor(),
             99,
             ReadingEvidenceReviewReason::FALSE_POSITIVE->value,
             null,
         );
+    }
+
+    public function testItSavesAReviewForDoubtfulEvidenceWithoutDetectedKm(): void
+    {
+        $target = $this->target(null, null, 507738, 'FOTO_EVIDENCIA_DUDOSA');
+        $repository = new FakeReadingEvidenceReviewRepository($target);
+
+        self::assertTrue($target->needsReview());
+        self::assertFalse($target->hasAiDiscrepancy());
+
+        (new ReviewReadingEvidence($repository))->execute(
+            $this->actor(),
+            99,
+            ReadingEvidenceReviewReason::FALSE_POSITIVE->value,
+            null,
+        );
+
+        self::assertNotNull($repository->saved);
+        self::assertSame($target->evidenceId, $repository->saved['target']->evidenceId);
+    }
+
+    public function testNeedsReviewIsFalseForManualAndAiConfirmedEvidence(): void
+    {
+        self::assertFalse($this->target(null, null, 507738, 'FOTO_MANUAL')->needsReview());
+        self::assertFalse($this->target(null, 507738, 507738, 'FOTO_IA_CONFIRMADA')->needsReview());
+        self::assertTrue($this->target(null, 17, 507738, 'FOTO_IA_CORREGIDA')->needsReview());
     }
 
     public function testItRequiresObservationForOtherReason(): void

@@ -136,6 +136,28 @@ describe('ReadingControlPage · evidencia', () => {
     expect(dialogEl()).toBeNull()
   })
 
+  it('etiqueta la evidencia dudosa de IA sin odómetro y permite revisarla', async () => {
+    const wrapper = mountPage({
+      results: [row({
+        readingMethod: 'FOTO_EVIDENCIA_DUDOSA',
+        evidenceUrl: '/mantenimiento/lecturas/100/evidencia',
+        aiDetectedKm: null,
+        aiConfidence: 0.2,
+        canReview: true,
+        reviewUrl: '/mantenimiento/lecturas/100/evidencia/revisar',
+        evidenceReviewedAt: null,
+      })],
+    })
+
+    const evidenceButton = wrapper.findAll('button').find((button) => button.text().includes('Foto · IA sin odómetro, revisar'))
+    expect(evidenceButton).toBeDefined()
+    await evidenceButton.trigger('click')
+
+    expect(dialogText()).toContain('Foto · IA sin odómetro, revisar')
+    expect(dialogText()).toContain('Revisar detección de IA')
+    expect(dialogEl().querySelector('form[action="/mantenimiento/lecturas/100/evidencia/revisar"]')).not.toBeNull()
+  })
+
   it('permite marcar como revisada una detección descartada', async () => {
     const wrapper = mountPage({
       results: [row({

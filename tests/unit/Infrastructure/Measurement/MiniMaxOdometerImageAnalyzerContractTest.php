@@ -32,6 +32,22 @@ final class MiniMaxOdometerImageAnalyzerContractTest extends TestCase
         self::assertStringContainsString('TOO_BLURRY', $prompt);
         self::assertStringContainsString('foto sin tablero/odómetro no se acepta', $prompt);
     }
+
+    public function testPromptRecognizesDigitalTachographAndDoesNotSumTheMillion(): void
+    {
+        $analyzer = new MiniMaxOdometerImageAnalyzer('dummy');
+        $method = new ReflectionMethod($analyzer, 'prompt');
+        $prompt = (string) $method->invoke($analyzer);
+
+        self::assertStringContainsString('tacógrafo digital', $prompt);
+        self::assertStringContainsString('16.12.26 08 20', $prompt);
+        self::assertStringContainsString('018188.9km', $prompt);
+        self::assertStringContainsString('18188.9', $prompt);
+        self::assertStringContainsString('sin sumar el millón', $prompt);
+        self::assertStringContainsString('la fecha y hora no es odómetro', $prompt);
+        self::assertStringContainsString('matriz de puntos', $prompt);
+        self::assertStringContainsString('bajá confianza', $prompt);
+    }
     public function testOdometerNormalizationCoversRealTruckFormats(): void
     {
         $analyzer = new MiniMaxOdometerImageAnalyzer('dummy');

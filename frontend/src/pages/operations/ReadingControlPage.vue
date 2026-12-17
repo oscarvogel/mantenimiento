@@ -306,6 +306,7 @@ const methodLabel = (item) => {
   if (item.readingMethod === 'FOTO_IA_CONFIRMADA') return 'Foto · IA confirmada'
   if (item.readingMethod === 'FOTO_IA_CORREGIDA') return 'Foto · IA corregida'
   if (item.readingMethod === 'FOTO_MANUAL') return 'Foto · carga manual'
+  if (item.readingMethod === 'FOTO_EVIDENCIA_DUDOSA') return 'Foto · IA sin odómetro, revisar'
   return 'Foto'
 }
 </script>

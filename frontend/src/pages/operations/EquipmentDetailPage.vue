@@ -25,6 +25,7 @@ const readingEvidenceLabel = (reading) => {
   if (reading.evidenceMethod === 'FOTO_IA_CONFIRMADA') return 'Foto · IA confirmada'
   if (reading.evidenceMethod === 'FOTO_IA_CORREGIDA') return 'Foto · IA corregida'
   if (reading.evidenceMethod === 'FOTO_MANUAL') return 'Foto · carga manual'
+  if (reading.evidenceMethod === 'FOTO_EVIDENCIA_DUDOSA') return 'Foto · IA sin odómetro, revisar'
   return 'Foto'
 }
 const reviewReasons = [

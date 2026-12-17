@@ -28,7 +28,44 @@ final class MeasurementUsageGuides implements UsageGuideProvider
     {
         return [
             $this->qrSixDigitsGuide(),
+            $this->qrAiOdometerNotFoundGuide(),
         ];
+    }
+
+    private function qrAiOdometerNotFoundGuide(): UsageGuide
+    {
+        return new UsageGuide(
+            key: 'medicion.qr_ia_sin_odometro',
+            module: 'maintenance',
+            title: 'Qué pasa si la IA no encuentra el odómetro en la foto del QR',
+            whenToUse: 'Cuando el chofer o quien revisa lecturas pregunta qué hacer si la IA ve el tablero pero no encuentra el odómetro total en la lectura por QR, o si aparece el aviso de que no pudo encontrar el kilometraje en la foto.',
+            summary: 'Si la IA ve el tablero pero no encuentra el odómetro total (ODOMETER_NOT_VISIBLE), la lectura no se bloquea: el chofer escribe el kilometraje a mano y la foto queda guardada como evidencia dudosa para revisar en Control de lecturas.',
+            steps: [
+                'El chofer escanea el QR público del equipo y saca una foto del tablero; la pantalla abre sin sesión y analiza la imagen con IA.',
+                'Si la IA responde ODOMETER_NOT_VISIBLE, la pantalla avisa «No pudimos encontrar el kilometraje en la foto. Escribilo a mano: la foto queda guardada para que la revisen.» sin bloquear el envío.',
+                'El chofer escribe el kilometraje que ve en el tablero y envía la lectura. El sistema valida el km como siempre y guarda la evidencia con método FOTO_EVIDENCIA_DUDOSA y estado EVIDENCIA_DUDOSA.',
+                'La evidencia queda pendiente de revisión en Control de lecturas de kilometraje (lecturas/control), donde se puede marcar como revisada con permiso lecturas.cargar.',
+            ],
+            requiredData: [
+                'La foto del tablero donde la IA reconoció el tablero pero no el odómetro total.',
+                'El kilometraje actual que el chofer lee manualmente en el tablero.',
+            ],
+            preconditions: [
+                'El motivo informado por la IA debe ser ODOMETER_NOT_VISIBLE: otros motivos (NOT_DASHBOARD, TRIP_ONLY, TOO_BLURRY u OTHER) siguen bloqueando la lectura y piden otra foto.',
+                'El kilometraje tipeado debe ser válido y cumplir las mismas reglas de siempre (obligatorio si el equipo controla km, no menor al actual, sin saltos imposibles).',
+            ],
+            commonBlocks: [
+                'Si la lectura no trae el kilometraje tipeado, el sistema rechaza igual que siempre con «Ingresá los kilómetros actuales.» (km_required).',
+                'El método FOTO_EVIDENCIA_DUDOSA se trata como carga manual en el comprobante: no se afirma que la IA haya validado el valor.',
+                'La evidencia dudosa se revisa desde Control de lecturas; una evidencia FOTO_MANUAL o FOTO_IA_CONFIRMADA no requiere revisión.',
+            ],
+            menuPath: 'Mantenimiento → Lecturas → Control de lecturas de kilometraje',
+            routePath: 'lecturas/control',
+            routeLabel: 'Ir a control de lecturas de kilometraje',
+            permission: 'equipos.ver',
+            relatedKeys: ['medicion.qr_sin_millon'],
+            actionPermission: 'lecturas.cargar',
+        );
     }
 
     private function qrSixDigitsGuide(): UsageGuide

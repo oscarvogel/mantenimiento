@@ -4,13 +4,15 @@ declare(strict_types=1);
 
 namespace App\Application\Notifications;
 
+use App\Domain\Measurement\ReadingEvidenceMethod;
 use DateTimeImmutable;
 
 final class ReadingReceiptMessageBuilder
 {
-    public const METHOD_AI_CONFIRMED = 'FOTO_IA_CONFIRMADA';
-    public const METHOD_AI_CORRECTED = 'FOTO_IA_CORREGIDA';
-    public const METHOD_MANUAL = 'FOTO_MANUAL';
+    public const METHOD_AI_CONFIRMED = ReadingEvidenceMethod::AI_CONFIRMED;
+    public const METHOD_AI_CORRECTED = ReadingEvidenceMethod::AI_CORRECTED;
+    public const METHOD_MANUAL = ReadingEvidenceMethod::MANUAL;
+    public const METHOD_EVIDENCE_DOUBTFUL = ReadingEvidenceMethod::EVIDENCE_DOUBTFUL;
 
     public static function receiptCode(int $readingId): string
     {
@@ -98,6 +100,12 @@ final class ReadingReceiptMessageBuilder
             return $locale === 'PT'
                 ? 'A foto foi validada pela IA.'
                 : 'La foto fue validada por IA.';
+        }
+
+        if ($method === self::METHOD_MANUAL || $method === self::METHOD_EVIDENCE_DOUBTFUL) {
+            return $locale === 'PT'
+                ? 'Registramos o valor que você informou.'
+                : 'Registramos el valor que ingresaste.';
         }
 
         if ($method === self::METHOD_AI_CORRECTED && $detectedKm !== null) {
