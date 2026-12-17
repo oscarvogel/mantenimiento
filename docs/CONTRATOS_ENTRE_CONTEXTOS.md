@@ -1,8 +1,9 @@
 # Contratos entre contextos
 
-**Fecha:** 05/11/2026
+**Fecha:** 05/11/2026 (actualizado 17/12/2026 con la visión Agentic First)
 **Estado:** Fase 0 — alcance y contratos, con seguimiento de Automatizaciones.
 **Origen:** `docs/PLAN_AMPLIACION_NEUMATICOS_VIAJES_FACTURACION.md` §2.4.
+**Nota Agentic First (17/12/2026):** las capacidades del agente deben reutilizar estos contratos y casos de uso; el catálogo modular y las reglas de confirmación/idempotencia están en `docs/architecture/AGENTIC_ARCHITECTURE.md` y el inventario de cobertura en `docs/architecture/AGENTIC_SYSTEM_AUDIT.md`. Ver `VISION.md`.
 
 ---
 

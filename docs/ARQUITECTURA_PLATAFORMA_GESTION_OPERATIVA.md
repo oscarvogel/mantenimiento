@@ -5,7 +5,8 @@
 > **Repositorio:** `oscarvogel/mantenimiento`.
 > **Base de análisis:** rama `main`, inspección inicial del árbol de archivos, navegación, rutas, identidad, permisos y documentación vigente.
 > **Alcance:** evolución incremental del producto actual de mantenimiento hacia una plataforma operativa integral.
-> **Prioridad normativa:** respetar `AGENTS.md`, `docs/ESPECIFICACION_SISTEMA_MANTENIMIENTO.md`, las decisiones explícitas vigentes y el código ejecutable.
+> **Prioridad normativa:** respetar `VISION.md`, `AGENTS.md`, `docs/ESPECIFICACION_SISTEMA_MANTENIMIENTO.md`, las decisiones explícitas vigentes y el código ejecutable.
+> **Actualización 17/12/2026:** la visión estratégica vigente y el criterio Agentic First están en `VISION.md` y `docs/architecture/AGENTIC_*.md`. La sección 9 de este documento sigue siendo el antecedente del asistente transversal sin SQL directo; la arquitectura agéntica objetivo, la auditoría real de cobertura y el roadmap de fases la amplían y reemplazan como guía de ejecución.
 > **Este documento no cambia el alcance de mantenimiento v1.1:** describe una propuesta para capacidades futuras.
 
 ## 1. Resumen ejecutivo y decisión
@@ -206,6 +207,8 @@ La rentabilidad requiere distinguir:
 No comparar importes de monedas distintas sin tipo de cambio identificado y fecha. No reescribir históricos cuando se modifica una tarifa o criterio. Los dashboards deben exponer período, fecha de actualización, cobertura de datos y diferencias entre costo real/estimado.
 
 ## 9. Integración con el agente IA
+
+> **Vigente desde 17/12/2026:** ver `VISION.md` y `docs/architecture/AGENTIC_ARCHITECTURE.md` para la arquitectura Agentic First, el catálogo modular de capacidades, las confirmaciones persistidas en servidor, la idempotencia y el Centro de Operaciones IA. Esta sección se conserva como antecedente.
 
 El chatbot actual puede transformarse en asistente transversal **sin acceso SQL directo**.
 

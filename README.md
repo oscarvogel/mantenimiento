@@ -1,15 +1,27 @@
-# Sistema de Gestión de Mantenimiento de Equipos
+# Vogel-Flotas — Plataforma de gestión de flotas nativamente agéntica
 
-Aplicación web para administrar el mantenimiento preventivo y correctivo de una
-flota heterogénea: camiones, tractores, acoplados, máquinas, vehículos livianos
-y otros tipos de equipo que puedan incorporarse a futuro.
+Aplicación web para administrar la operación integral de una flota heterogénea
+—camiones, tractores, acoplados, máquinas, vehículos livianos y otros equipos—:
+mantenimiento preventivo y correctivo, lecturas, viajes, combustible, neumáticos,
+cuenta corriente, facturación electrónica, telemetría y gerencial.
 
-El documento rector del proyecto es la especificación funcional y técnica
-versión **1.1** que se encuentra en
-[`docs/ESPECIFICACION_SISTEMA_MANTENIMIENTO.md`](docs/ESPECIFICACION_SISTEMA_MANTENIMIENTO.md).
+> **Identidad estratégica (17/12/2026):** Vogel-Flotas adopta la visión de ser una plataforma de gestión de flotas **nativamente agéntica**, donde cada usuario puede realizar toda su jornada laboral desde un único espacio de trabajo inteligente interactuando por lenguaje natural, voz, documentos e imágenes. **El usuario dice qué necesita. Vogel-Flotas sabe cómo hacerlo.** La fuente de verdad estratégica es [`VISION.md`](VISION.md) y el criterio obligatorio de desarrollo es [`AGENTS.md`](AGENTS.md) (Agentic First).
+
+Documentación estratégica y de arquitectura agéntica:
+
+- [`VISION.md`](VISION.md) — visión oficial, misión, principios, experiencia objetivo y criterios de éxito.
+- [`docs/architecture/AGENTIC_SYSTEM_AUDIT.md`](docs/architecture/AGENTIC_SYSTEM_AUDIT.md) — inventario funcional real, cobertura agéntica calculada, riesgos P0 de seguridad y deuda.
+- [`docs/architecture/AGENTIC_ARCHITECTURE.md`](docs/architecture/AGENTIC_ARCHITECTURE.md) — arquitectura Agentic First: orquestador, catálogo de capacidades, confirmaciones, idempotencia y auditoría.
+- [`docs/architecture/AGENTIC_WORKSPACE_UX.md`](docs/architecture/AGENTIC_WORKSPACE_UX.md) — diseño del Centro de Operaciones IA y ejemplos funcionales obligatorios.
+- [`docs/architecture/AGENTIC_ROADMAP.md`](docs/architecture/AGENTIC_ROADMAP.md) — fases 0 a 10, criterios de aceptación, riesgos y control de cobertura en CI.
+
+El documento rector funcional es la especificación funcional y técnica
+versión **1.4** que se encuentra en
+[`docs/ESPECIFICACION_SISTEMA_MANTENIMIENTO.md`](docs/ESPECIFICACION_SISTEMA_MANTENIMIENTO.md)
+(incluye el criterio Agentic First sin alterar las reglas de negocio vigentes).
 El historial de cambios del documento está en
 [`CHANGELOG.md`](CHANGELOG.md). Antes de tomar decisiones de diseño o
-implementación, leer la spec completa.
+implementación, leer `VISION.md`, `AGENTS.md` y la spec completa.
 
 El primer circuito vertical está diseñado en
 [`docs/FASE_1A_DISENO_CIRCUITO_VERTICAL.md`](docs/FASE_1A_DISENO_CIRCUITO_VERTICAL.md):
