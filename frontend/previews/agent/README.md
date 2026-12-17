@@ -4,7 +4,7 @@
 
 Abrí `frontend/dist/Agente-Vogel.html` con doble clic. Es un archivo portátil que funciona sin servidor. Para compartir la maqueta alcanza con enviar ese HTML. No ingreses información real.
 
-- Elegí **Crear un viaje**, seleccioná un chofer y tocá **Revisar**. Podés editar los datos antes de ver el ejemplo de confirmación. **Ver estado** permite saltar a espera, resultado o error.
+- Elegí **Crear un viaje**, seleccioná un chofer y tocá **Revisar**. Podés editar los datos antes de ver el ejemplo de confirmación. **Ver estado** permite saltar a Procesando, resultado o error.
 - Los otros accesos muestran lecturas, reparaciones, gastos, margen y una guía. Los pendientes abren listados con búsqueda.
 - Abrí **Consumo y costos** para filtrar y desplegar consultas. El total mensual ilustrativo es independiente de los filtros. En **Configuración** podés cambiar la selección de proveedor y modelo. La clave está desactivada.
 - En celular, el menú está arriba a la izquierda. El control de tema está a la derecha.
@@ -16,11 +16,17 @@ Los borradores de formularios se conservan en memoria por operación hasta cance
 Con las dependencias habituales instaladas, desde `frontend` ejecutá
 
 ```powershell
+npm run qa:agent-preview
+```
+
+También podés ejecutar los pasos por separado:
+
+```powershell
 node scripts/build-agent-preview.mjs
 node scripts/check-agent-preview.mjs
 ```
 
-La segunda orden requiere Chromium de Playwright. Inspecciona solo el archivo generado, sin conexión, en tres anchos. El directorio dist se ignora en Git. La compilación es independiente de los bundles de producción.
+La comprobación requiere Chromium de Playwright. Inspecciona solo el archivo generado, sin conexión, en cinco anchos. El directorio dist se ignora en Git. La compilación es independiente de los bundles de producción.
 
 ## Integración futura
 

@@ -2,6 +2,7 @@
 import { computed, ref } from 'vue'
 import { ArrowRightIcon, CheckCircleIcon, ExclamationTriangleIcon, ArrowPathIcon } from '@heroicons/vue/24/outline'
 import { fieldClass, primaryButton, secondaryButton } from '../../src/ui/buttons.js'
+import { formatDate } from '../../src/ui/format.js'
 
 const props = defineProps({
   operation: { type: Object, required: true },
@@ -17,7 +18,7 @@ const current = field => props.values[field.key] ?? field.value
 </script>
 
 <template>
-  <article class="rounded-[22px] bg-surface-raised p-5 shadow-card sm:p-6">
+  <article class="rounded-card bg-surface-raised p-5 shadow-card sm:p-6">
     <h2 class="text-lg font-bold">{{ operation.title }}</h2>
     <p v-if="state === 'processing'" role="status" class="mt-5 flex items-center gap-3">
       <ArrowPathIcon class="size-5 motion-safe:animate-spin" />{{ feedback || 'Procesando la solicitud…' }}
@@ -37,7 +38,7 @@ const current = field => props.values[field.key] ?? field.value
       <dl v-if="state === 'review'" class="mt-4 divide-y divide-border-subtle text-sm">
         <div v-for="field in operation.fields" :key="field.key" class="flex justify-between gap-4 py-2">
           <dt class="text-ink-muted">{{ field.label }}</dt>
-          <dd class="min-w-0 break-words text-right font-semibold">{{ field.type === 'date' && current(field) ? current(field).split('-').reverse().join('/') : current(field) || 'Sin completar' }}</dd>
+          <dd class="min-w-0 break-words text-right font-semibold">{{ field.type === 'date' ? formatDate(current(field), 'Sin completar') : current(field) || 'Sin completar' }}</dd>
         </div>
       </dl>
       <div v-else class="mt-5 grid gap-4 sm:grid-cols-2">

@@ -9,7 +9,7 @@ const model = ref(provider.value?.models[0])
 <template>
   <section>
     <h1 class="text-2xl font-bold">Configuración de IA</h1>
-    <div v-if="provider" class="mt-6 space-y-5 rounded-[22px] bg-surface-raised p-6 text-sm shadow-card">
+    <div v-if="provider" class="mt-6 space-y-5 rounded-card bg-surface-raised p-6 text-sm shadow-card">
       <h2 class="text-lg font-bold">Conexión de la empresa</h2>
       <label class="block">Proveedor
         <select v-model="provider" class="mt-2" :class="fieldClass" @change="model = provider.models[0]">

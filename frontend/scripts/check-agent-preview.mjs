@@ -17,8 +17,8 @@ try {
   const checkWidth = async name => {
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, name)
   }
-  for (const width of [320, 768, 1280]) {
-    await page.setViewportSize({ width, height: 840 })
+  for (const [width, height] of [[320, 840], [768, 840], [1280, 840], [1366, 768], [1638, 969]]) {
+    await page.setViewportSize({ width, height })
     await page.goto(pathToFileURL('dist/Agente-Vogel.html').href)
     await page.getByRole('heading', { name: /Qué hacemos/ }).waitFor()
     await page.evaluate(() => document.fonts.ready)
@@ -51,6 +51,13 @@ try {
       if (width < 1024) await click('Abrir menú')
       await page.locator('aside').getByText(name, { exact: false }).first().click()
       await checkWidth(name)
+      if (name === 'Actividad') {
+        const detail = page.locator('details').first()
+        await detail.locator('summary').click()
+        const text = await detail.innerText()
+        assert.ok(text.includes('tokens'), 'Actividad debe mostrar modelo y tokens')
+        assert.equal(/USD/.test(text), false, 'Actividad no debe mostrar costos')
+      }
       if (name === 'Consumo y costos') {
         await page.getByLabel('Usuario').selectOption('Ana')
         assert.equal(await page.locator('details').count(), 1)

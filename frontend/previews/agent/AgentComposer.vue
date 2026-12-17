@@ -9,7 +9,7 @@ const message = ref('')
 </script>
 
 <template>
-  <form class="rounded-[26px] bg-surface-raised p-3 shadow-card ring-1 ring-border-subtle focus-within:ring-2 focus-within:ring-primary" @submit.prevent="enabled && message.trim() && emit('send', message.trim())">
+  <form class="rounded-card bg-surface-raised p-3 shadow-card ring-1 ring-border-subtle focus-within:ring-2 focus-within:ring-primary" @submit.prevent="enabled && message.trim() && emit('send', message.trim())">
     <textarea v-model="message" rows="2" aria-label="Mensaje al agente" placeholder="Escribí lo que necesitás hacer…"
       class="block w-full resize-none bg-transparent px-3 py-1 text-base text-ink placeholder:text-ink-muted focus:outline-none" />
     <div class="flex items-center">

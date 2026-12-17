@@ -76,11 +76,11 @@ function cancel() {
         <button ref="closeButton" class="ml-auto p-2 lg:hidden" aria-label="Cerrar menú" @click="toggleMenu"><XMarkIcon class="size-5" /></button>
       </div>
       <a v-if="portalUrl" :href="portalUrl" class="mb-4 flex items-center gap-2 px-2 text-sm"><ArrowLeftIcon class="size-4" />Volver al portal</a>
-      <button class="flex min-h-11 w-full items-center justify-center gap-2 rounded-full bg-accent text-sm font-bold text-secondary-900 hover:bg-accent-400" @click="open('home')">
+      <button class="flex min-h-11 w-full items-center justify-center gap-2 rounded-full bg-accent text-sm font-bold text-accent-foreground hover:bg-accent-hover" @click="open('home')">
         <PlusIcon class="size-5" />Nueva conversación
       </button>
       <nav aria-label="Espacio de trabajo" class="mt-7 space-y-1">
-        <p class="px-3 pb-2 text-[11px] font-semibold uppercase tracking-widest text-white/70">Espacio de trabajo</p>
+        <p class="px-3 pb-2 text-xs font-semibold uppercase tracking-widest text-white/70">Espacio de trabajo</p>
         <button v-for="[key, title, icon] in sections" :key="key" :aria-current="screen === key || (operation && key === 'home') ? 'page' : undefined"
           class="agent-link" @click="open(key)">
           <component :is="icon" class="size-5" />{{ title }}
@@ -88,7 +88,7 @@ function cancel() {
         </button>
       </nav>
       <nav aria-label="Conversaciones" class="mt-6 space-y-1 border-t border-white/15 pt-5">
-        <p class="px-3 pb-2 text-[11px] font-semibold uppercase tracking-widest text-white/70">Conversaciones</p>
+        <p class="px-3 pb-2 text-xs font-semibold uppercase tracking-widest text-white/70">Conversaciones</p>
         <button v-for="item in data.conversations" :key="item.id" class="agent-link" @click="open(item.id)">
           <ChatBubbleLeftIcon class="size-4 shrink-0" /><span class="truncate">{{ item.title }}</span>
         </button>
@@ -142,7 +142,7 @@ function cancel() {
               </select>
             </label>
           </div>
-          <p v-if="operation.prompt" class="mb-5 max-w-[90%] self-end rounded-[20px] rounded-br-md bg-surface-inverse px-5 py-3 text-sm text-white">{{ operation.prompt }}</p>
+          <p v-if="operation.prompt" class="mb-5 max-w-[90%] self-end rounded-card rounded-br-md bg-surface-inverse px-5 py-3 text-sm text-white">{{ operation.prompt }}</p>
           <div v-if="operation.reply" class="mb-4 flex items-center gap-3">
             <img :src="robot" alt="" class="size-10 rounded-full bg-white">
             <p class="text-sm leading-6">{{ operation.reply }}</p>
