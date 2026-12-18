@@ -126,7 +126,9 @@ TXT;
 
         $history = $this->messages->findForConversation($command->conversationId, limit: 20);
         $providerMessages = $this->withSystemPrompt($this->toProviderMessages($history));
-        $toolsForUser = $this->toolsForActor($actor);
+        $toolsForUser = \App\Application\Chatbot\Catalog\ReadCapabilitySelector::select(
+            $this->toolRegistry, $actor, $command->content, $command->screen,
+        );
         $aiResponse = $this->askProvider($providerMessages, $toolsForUser, $onChunk);
 
         $round = 0;
@@ -603,14 +605,6 @@ TXT;
             success: $result->success,
             errorMessage: $result->errorMessage,
         );
-    }
-
-    private function toolsForActor(ActorContext $actor): array
-    {
-        return array_values(array_filter(
-            $this->toolRegistry->all(),
-            fn ($tool) => ReadToolPolicy::available($tool, $actor),
-        ));
     }
 
     /**
