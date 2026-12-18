@@ -15,6 +15,7 @@ final class ToolDefinition
         public readonly bool $isWrite,
         public readonly bool $confirmationRequired,
         public readonly string $handlerClass,
+        public readonly ?ReadCapability $capability = null,
     ) {}
 
     public static function read(
@@ -23,6 +24,7 @@ final class ToolDefinition
         array $parameters,
         string $permission,
         string $handlerClass = '',
+        ?ReadCapability $capability = null,
     ): self {
         return new self(
             name: $name,
@@ -32,6 +34,7 @@ final class ToolDefinition
             isWrite: false,
             confirmationRequired: false,
             handlerClass: $handlerClass,
+            capability: $capability,
         );
     }
 

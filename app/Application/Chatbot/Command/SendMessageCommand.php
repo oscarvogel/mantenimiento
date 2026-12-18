@@ -10,5 +10,6 @@ final readonly class SendMessageCommand
         public int $conversationId,
         public string $content,
         public bool $streaming = false,
+        public string $screen = '',
     ) {}
 }

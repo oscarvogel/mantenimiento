@@ -11,7 +11,7 @@ final class ChatbotInput
 {
     public static function message(array $post): SendMessageCommand
     {
-        if (array_diff(array_keys($post), ['conversationId', 'content']) !== []) {
+        if (array_diff(array_keys($post), ['conversationId', 'content', 'screen']) !== []) {
             throw new DomainException('El mensaje contiene campos no admitidos.');
         }
 
@@ -21,7 +21,12 @@ final class ChatbotInput
             throw new DomainException('Elegí una conversación y escribí un mensaje válido de hasta 16 000 bytes.');
         }
 
-        return new SendMessageCommand($id, $content);
+        $screen = $post['screen'] ?? '';
+        if (! in_array($screen, ['', 'chatbot', 'equipment', 'work-orders', 'trips-operations', 'plans', 'quick-readings', 'dashboard'], true)) {
+            throw new DomainException('Contexto de pantalla inválido.');
+        }
+
+        return new SendMessageCommand($id, $content, screen: $screen);
     }
 
     /** @return array{string, string} */
