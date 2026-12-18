@@ -47,6 +47,8 @@ const shell = computed(() => ({
   navigation: props.dashboard.navigation,
   notifications: props.dashboard.notifications,
   homeUrl: props.dashboard.homeUrl,
+  workspaceUrl: props.dashboard.workspaceUrl,
+  chatScreen: props.dashboard.chatScreen,
   equipmentSearchUrl: props.dashboard.equipmentSearchUrl ?? null,
   moduleNavigation: props.dashboard.moduleNavigation,
   logout: props.dashboard.logout,

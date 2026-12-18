@@ -231,7 +231,7 @@ onBeforeUnmount(() => {
         <template v-if="props.shell.equipmentSearchUrl" #search>
           <EquipmentSearchBox :url="props.shell.equipmentSearchUrl" />
         </template>
-        <template v-if="!isPlatformShell" #assistant>
+        <template v-if="!isPlatformShell && shell.chatScreen !== 'chatbot'" #assistant>
           <div id="operations-assistant-launcher" ref="assistantLauncher" class="size-11 shrink-0" />
         </template>
       </AppHeader>
@@ -255,5 +255,5 @@ onBeforeUnmount(() => {
     :description="props.scrollCta.description"
   />
   <MobileTabBar v-if="!isPlatformShell" :navigation="navigation" :menu-open="sidebarOpen" :inert="sidebarOpen || undefined" @open-menu="openSidebar" />
-  <LazyChatWidget v-if="assistantLauncher" :launcher-target="assistantLauncher" />
+  <LazyChatWidget v-if="assistantLauncher" :launcher-target="assistantLauncher" :workspace-url="shell.workspaceUrl" :screen="shell.chatScreen" />
 </template>

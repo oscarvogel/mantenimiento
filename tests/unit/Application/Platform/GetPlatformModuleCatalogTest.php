@@ -8,6 +8,17 @@ use PHPUnit\Framework\TestCase;
 
 final class GetPlatformModuleCatalogTest extends TestCase
 {
+    public function testWorkspaceNeedsCompanyFlagAndChatPermission(): void
+    {
+        $catalog = new GetPlatformModuleCatalog(static fn (int $id) => $id === 4);
+        foreach ([[4, ['chatbot.usar'], true], [5, ['chatbot.usar'], false], [4, [], false]] as [$id, $permissions, $enabled]) {
+            $actor = new ActorContext(12, $id, false, false, [], $permissions, [8]);
+            $modules = $catalog->execute($actor);
+            self::assertSame($enabled ? 'mantenimiento/chatbot' : null, $this->module($modules, 'ai')['landingPath']);
+            self::assertNull($this->module($modules, 'maintenance')['landingPath']);
+        }
+    }
+
     /** @dataProvider maintenanceEntryPermissions */
     public function testListsMaintenanceForEachEffectiveEntryPermission(string $permission, string $landingPath): void
     {

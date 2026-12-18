@@ -12,6 +12,15 @@ use App\Application\Identity\ActorContext;
  */
 final class GetPlatformModuleCatalog
 {
+    public function __construct(private readonly ?\Closure $companyHasWorkspace = null) {}
+
+    public function canOpenWorkspace(ActorContext $actor): bool
+    {
+        return ! $actor->isSuperAdmin() && $actor->companyId() !== null
+            && $actor->hasPermission('chatbot.usar') && $this->companyHasWorkspace !== null
+            && ($this->companyHasWorkspace)($actor->companyId());
+    }
+
     private const MAINTENANCE_ENTRY_PATHS = [
         'equipos.ver' => 'dashboard',
         'planes.ver' => 'dashboard',
@@ -24,7 +33,6 @@ final class GetPlatformModuleCatalog
         'importaciones.ver' => 'mantenimiento/importaciones',
         'reportes.ver' => 'reportes',
         'notificaciones.ver' => 'notificaciones',
-        'chatbot.usar' => 'mantenimiento/chatbot',
     ];
 
     private const FUTURE_MODULES = [
@@ -130,8 +138,10 @@ final class GetPlatformModuleCatalog
                 && ! $actor->isSuperAdmin()
                 && $actor->companyId() !== null
                 && $actor->hasPermission('automatizaciones.ver');
-            $enabled = $tripsEnabled || $fuelEnabled || $tiresEnabled || $billingEnabled || $managementEnabled || $reportsEnabled || $automationsEnabled;
+            $aiEnabled = $module['key'] === 'ai' && $this->canOpenWorkspace($actor);
+            $enabled = $aiEnabled || $tripsEnabled || $fuelEnabled || $tiresEnabled || $billingEnabled || $managementEnabled || $reportsEnabled || $automationsEnabled;
             $landingPath = match (true) {
+                $aiEnabled => 'mantenimiento/chatbot',
                 $tripsEnabled => $tripsPath,
                 $fuelEnabled => 'viajes/combustible',
                 $tiresEnabled => 'neumaticos',

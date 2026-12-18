@@ -11,7 +11,7 @@ use InvalidArgumentException;
  *
  * - `provider`: nombre del proveedor (ej. `minimax`, `openai`).
  * - `endpoints`: mapa de proveedor → URL base. Se elige en función de `provider`.
- * - El `apiKey` y el `model` nunca deben llegar al frontend.
+ * - El frontend solo recibe el nombre del proveedor y modelo, nunca la credencial ni la URL.
  */
 final class AIProviderConfig
 {
@@ -33,10 +33,10 @@ final class AIProviderConfig
         public readonly int $rateLimitPerMinute,
     ) {}
 
-    public static function fromEnv(): self
+    public static function fromEnv(string $prefix = 'ai.'): self
     {
-        $provider = strtolower(trim((string) env('ai.provider', 'minimax')));
-        $customEndpoint = trim((string) env('ai.baseUrl', ''));
+        $provider = strtolower(trim((string) env($prefix . 'provider', $prefix === 'ai.' ? 'minimax' : '')));
+        $customEndpoint = $prefix === 'ai.' ? trim((string) env('ai.baseUrl', '')) : '';
 
         $baseUrl = $customEndpoint !== ''
             ? $customEndpoint
@@ -51,8 +51,8 @@ final class AIProviderConfig
         return new self(
             enabled: filter_var(env('ai.enabled', false), FILTER_VALIDATE_BOOL),
             provider: $provider,
-            apiKey: (string) env('ai.apiKey', ''),
-            model: (string) env('ai.model', ''),
+            apiKey: (string) env($prefix . 'apiKey', ''),
+            model: (string) env($prefix . 'model', ''),
             baseUrl: $baseUrl,
             timeoutSeconds: (int) env('ai.timeoutSeconds', 30),
             contextWindowMessages: (int) env('ai.contextWindowMessages', 20),

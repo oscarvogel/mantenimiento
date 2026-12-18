@@ -37,7 +37,7 @@ final class MiniMaxStreamBuffer
             return;
         }
 
-        $this->buffer .= $chunk;
+        $this->buffer = str_replace("\r\n", "\n", $this->buffer . $chunk);
 
         // Procesar cada bloque \n\n
         while (($sep = strpos($this->buffer, "\n\n")) !== false) {
@@ -85,6 +85,10 @@ final class MiniMaxStreamBuffer
                 continue;
             }
 
+            // El último bloque de uso puede llegar con choices vacío.
+            if (is_int($event['usage']['total_tokens'] ?? null)) {
+                $this->tokens = $event['usage']['total_tokens'];
+            }
             $delta = $event['choices'][0]['delta'] ?? null;
             if (! is_array($delta)) {
                 continue;
@@ -117,9 +121,6 @@ final class MiniMaxStreamBuffer
                 }
             }
 
-            if (isset($event['usage']['total_tokens'])) {
-                $this->tokens = (int) $event['usage']['total_tokens'];
-            }
         }
     }
 

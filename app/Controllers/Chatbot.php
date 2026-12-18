@@ -53,10 +53,69 @@ final class Chatbot extends BaseController
         ]);
     }
 
+    private function requireWorkspace(ActorContext $actor): void
+    {
+        if (! service('platformModuleCatalog')->canOpenWorkspace($actor)) {
+            throw ConfirmationError::denied();
+        }
+    }
+
+    private function workspaceRead(callable $read): ResponseInterface
+    {
+        try {
+            $actor = $this->aiActor();
+            $this->requireWorkspace($actor);
+            return $this->jsonOk($read($actor));
+        } catch (DomainException $e) {
+            return $this->jsonError($e, 403);
+        } catch (Throwable $e) {
+            log_message('error', 'Centro IA: ' . $e::class);
+            return $this->jsonError(new DomainException('No se pudieron cargar los datos.'), 500);
+        }
+    }
+
+    public function workspace(): ResponseInterface
+    {
+        return $this->workspaceRead(fn (ActorContext $actor) =>
+            service('chatWorkspace')->read($actor, (int) $this->request->getGet('offset'))
+        );
+    }
+
+    public function usage(): ResponseInterface
+    {
+        return $this->workspaceRead(fn (ActorContext $actor) => service('chatUsage')->overview($actor));
+    }
+
+    public function saveDraft(): ResponseInterface
+    {
+        return $this->postAction(function (ActorContext $actor, array $post) {
+            $this->requireWorkspace($actor);
+            service('chatWorkspace')->save($actor, $post);
+            return $this->jsonOk(['screen_events' => [['type' => 'refresh', 'target' => 'drafts']]]);
+        });
+    }
+
+    public function resolveEntity(): ResponseInterface
+    {
+        return $this->postAction(function (ActorContext $actor, array $post) {
+            $this->requireWorkspace($actor);
+            if (array_diff(array_keys($post), ['type', 'query']) || ! is_string($post['type'] ?? null)
+                || ! is_string($post['query'] ?? null)) {
+                throw new DomainException('Elegí el tipo de registro y escribí qué buscar.');
+            }
+            try {
+                return $this->jsonOk(service('chatEntityResolver')->handle($actor, $post['type'], $post['query']));
+            } catch (\InvalidArgumentException $e) {
+                throw new DomainException('Buscá por nombre, patente o número de registro.');
+            }
+        });
+    }
+
     public function index(): string|ResponseInterface
     {
         try {
             $actor = $this->aiActor();
+            $this->requireWorkspace($actor);
         } catch (DomainException $e) {
             return $this->response->setStatusCode(403)->setBody($e->getMessage());
         }
@@ -65,8 +124,13 @@ final class Chatbot extends BaseController
             actor: $actor,
             activeNavigation: 'chatbot',
             page: 'chatbot',
-            title: 'Asistente IA',
-            data: [],
+            title: 'Centro de Operaciones IA',
+            data: [
+                'home' => base_url('inicio'),
+                'base' => base_url('mantenimiento/chatbot'),
+                'automations' => $actor->hasPermission('automatizaciones.ver') ? base_url('automatizaciones') : null,
+                'types' => \App\Application\Chatbot\ResolveEntity::availableTypes($actor),
+            ],
         );
     }
 
@@ -153,6 +217,9 @@ final class Chatbot extends BaseController
     {
         return $this->postAction(function (ActorContext $actor, array $post) {
             $command = ChatbotInput::message($post);
+            if (session_status() === PHP_SESSION_ACTIVE) {
+                session_write_close();
+            }
             $result = service('processMessage')->execute($actor, $command);
             return $this->jsonOk([
                 'messages' => array_map(static fn ($m) => [
@@ -161,6 +228,8 @@ final class Chatbot extends BaseController
                     'content' => $m->content,
                 ], $result->messages),
                 'pendingToolCalls' => $result->pendingToolCalls,
+                'tables' => \App\Presentation\ChatTables::from($result->readResults),
+                'screen_events' => [['type' => 'refresh', 'target' => 'conversations']],
             ]);
         });
     }
@@ -195,6 +264,7 @@ final class Chatbot extends BaseController
 
             $msgRepo = new \App\Infrastructure\Chatbot\Persistence\CodeIgniterMessageRepository($database);
             $messages = $msgRepo->findForConversation($conversationId, max(1, min(100, $limit)), max(0, $offset));
+            $messages = array_values(array_filter($messages, static fn ($m) => in_array($m->role, ['assistant', 'user'], true)));
             $data = array_map(fn($m) => [
                 'id' => $m->id,
                 'role' => $m->role,
@@ -215,12 +285,16 @@ final class Chatbot extends BaseController
         return $this->postAction(function (ActorContext $actor, array $post) {
             $command = ChatbotInput::message($post);
             $sse = new \App\Infrastructure\Chatbot\SSE\StreamingResponse($this->response);
+            if (session_status() === PHP_SESSION_ACTIVE) {
+                session_write_close();
+            }
             $sse->sendHeaders();
             try {
                 $result = service('processMessage')->execute($actor, $command, $sse->sendChunk(...));
                 if ($result->pendingToolCalls !== []) {
                     $sse->sendPendingTools($result->pendingToolCalls);
                 }
+                $sse->sendTables(\App\Presentation\ChatTables::from($result->readResults));
                 $finalContent = '';
                 foreach ($result->messages as $message) {
                     if ($message->role === 'assistant') {
