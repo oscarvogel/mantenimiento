@@ -3111,6 +3111,37 @@ return new AsignarPlan(
         );
     }
 
+    public static function chatRequestLimiter(bool $getShared = true): \App\Infrastructure\Chatbot\ChatRequestLimiter
+    {
+        if ($getShared) {
+            return static::getSharedInstance('chatRequestLimiter');
+        }
+
+        return new \App\Infrastructure\Chatbot\ChatRequestLimiter(
+            db_connect(),
+            new \App\Infrastructure\Chatbot\Persistence\SystemChatClock(),
+            \App\Infrastructure\Chatbot\AI\AIProviderConfig::fromEnv()->rateLimitPerMinute,
+            (int) env('ai.companyRateLimitPerMinute', 300),
+        );
+    }
+
+    public static function chatConfirmation(bool $getShared = true): \App\Application\Chatbot\Confirmation\ConfirmationService
+    {
+        if ($getShared) {
+            return static::getSharedInstance('chatConfirmation');
+        }
+
+        $database = db_connect();
+        return new \App\Application\Chatbot\Confirmation\ConfirmationService(
+            new \App\Infrastructure\Chatbot\Confirmation\CodeIgniterConfirmationStore($database),
+            new \App\Infrastructure\Chatbot\Persistence\CodeIgniterConversationRepository($database),
+            new CodeIgniterAuditTrail($database),
+            capabilities: [], // P0: ninguna escritura operativa autorizada.
+            ttlSeconds: (int) env('ai.confirmationTtlSeconds', 600),
+            clock: new \App\Infrastructure\Chatbot\Persistence\SystemChatClock(),
+        );
+    }
+
     public static function processMessage(bool $getShared = true): \App\Application\Chatbot\Handler\ProcessMessageHandler
     {
         if ($getShared) {
@@ -3119,14 +3150,16 @@ return new AsignarPlan(
 
         $database = db_connect();
 
+        $registry = new \App\Infrastructure\Chatbot\Tools\StaticToolRegistry();
         return new \App\Application\Chatbot\Handler\ProcessMessageHandler(
             new \App\Infrastructure\Chatbot\Persistence\CodeIgniterMessageRepository($database),
-            new \App\Infrastructure\Chatbot\Tools\StaticToolRegistry(),
+            $registry,
             new \App\Infrastructure\Chatbot\AI\MiniMaxProvider(
                 \App\Infrastructure\Chatbot\AI\AIProviderConfig::fromEnv(),
             ),
             new \App\Infrastructure\Chatbot\Tools\ToolExecutor(
                 new \App\Infrastructure\Assets\CodeIgniterEquipmentSearch($database),
+                $registry,
             ),
             new \App\Infrastructure\Chatbot\Persistence\SystemChatClock(),
             new \App\Infrastructure\Chatbot\Persistence\CodeIgniterConversationRepository($database),

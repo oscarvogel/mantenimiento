@@ -6,6 +6,12 @@ namespace App\Application\Audit;
 
 enum AuditAction: string
 {
+    case AGENTE_PROPUESTA = 'agente.propuesta';
+    case AGENTE_CONFIRMACION = 'agente.confirmacion';
+    case AGENTE_EJECUCION = 'agente.ejecucion';
+    case AGENTE_RESULTADO = 'agente.resultado';
+    case AGENTE_CANCELACION = 'agente.cancelacion';
+    case AGENTE_VENCIMIENTO = 'agente.vencimiento';
     case EMPRESA_CREADA = 'empresa.creada';
     case EMPRESA_ACTUALIZADA = 'empresa.actualizada';
     case SUCURSAL_CREADA = 'sucursal.creada';

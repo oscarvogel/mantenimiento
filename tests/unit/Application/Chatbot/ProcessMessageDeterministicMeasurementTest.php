@@ -12,7 +12,7 @@ use App\Application\Chatbot\Port\ChatClock;
 use App\Application\Chatbot\Port\ConversationRepository;
 use App\Application\Chatbot\Port\MessageRepository;
 use App\Application\Chatbot\Port\ToolExecutor;
-use App\Application\Chatbot\Port\ToolRegistry;
+use App\Infrastructure\Chatbot\Tools\StaticToolRegistry;
 use App\Application\Identity\ActorContext;
 use App\Domain\Chatbot\Conversation;
 use App\Domain\Chatbot\Message;
@@ -293,10 +293,7 @@ final class ProcessMessageDeterministicMeasurementTest extends TestCase
             public function findByUser(int $usuarioId, int $empresaId, int $limit = 20, int $offset = 0): array { return []; }
             public function findOwned(int $id, int $usuarioId, int $empresaId): ?Conversation { return $this->find($id); }
         };
-        $registry = new class implements ToolRegistry {
-            public function all(): array { return []; }
-            public function find(string $name): ?\App\Domain\Chatbot\ToolDefinition { return null; }
-        };
+        $registry = new StaticToolRegistry();
 
         $handler = new ProcessMessageHandler(
             $messages,
@@ -384,10 +381,7 @@ final class ProcessMessageDeterministicMeasurementTest extends TestCase
             public function findOwned(int $id, int $usuarioId, int $empresaId): ?Conversation { return $this->find($id); }
         };
 
-        $registry = new class implements ToolRegistry {
-            public function all(): array { return []; }
-            public function find(string $name): ?\App\Domain\Chatbot\ToolDefinition { return null; }
-        };
+        $registry = new StaticToolRegistry();
 
         return [
             new ProcessMessageHandler(

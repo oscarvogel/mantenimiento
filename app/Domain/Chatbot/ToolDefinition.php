@@ -69,6 +69,11 @@ final class ToolDefinition
             if (isset($def['description']) && $def['description'] !== '') {
                 $property['description'] = $def['description'];
             }
+            foreach (['enum', 'minimum', 'maximum', 'maxLength', 'format', 'items', 'maxItems'] as $constraint) {
+                if (isset($def[$constraint])) {
+                    $property[$constraint] = $def[$constraint];
+                }
+            }
             $properties[$key] = $property;
 
             if (($def['required'] ?? true) === true) {
@@ -83,6 +88,7 @@ final class ToolDefinition
                 'description' => $this->description,
                 'parameters' => [
                     'type' => 'object',
+                    'additionalProperties' => false,
                     'properties' => $properties,
                     'required' => $required,
                 ],

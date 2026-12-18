@@ -5,11 +5,12 @@ declare(strict_types=1);
 namespace App\Controllers;
 
 use App\Application\AI\CompanyAiAccess;
-use App\Application\Chatbot\Command\SendMessageCommand;
 use App\Application\Chatbot\Command\StartConversationCommand;
+use App\Application\Chatbot\Confirmation\ConfirmationError;
 use App\Application\Identity\ActorContext;
 use App\Domain\Chatbot\ChatError;
 use App\Infrastructure\Identity\SessionActorContext;
+use App\Presentation\ChatbotInput;
 use CodeIgniter\HTTP\ResponseInterface;
 use DomainException;
 use Throwable;
@@ -29,6 +30,9 @@ final class Chatbot extends BaseController
     private function aiActor(): ActorContext
     {
         $actor = $this->actor();
+        if ($actor->isSuperAdmin() || ! $actor->hasPermission('chatbot.usar')) {
+            throw ConfirmationError::denied();
+        }
         (new CompanyAiAccess(db_connect()))->assertEnabledForCompany($actor->companyId());
 
         return $actor;
@@ -98,12 +102,43 @@ final class Chatbot extends BaseController
         }
     }
 
-    public function startConversation(): ResponseInterface
+    /** Valida antes de llamar al proveedor o emitir el primer fragmento SSE. */
+    private function postAction(callable $action): ?ResponseInterface
     {
         try {
-            $handler = service('startConversation');
-            $result = $handler->execute($this->aiActor(), new StartConversationCommand());
+            $actor = $this->aiActor();
+            if (! service('chatRequestLimiter')->allow($actor)) {
+                $this->response->setHeader('Retry-After', '60');
+                return $this->jsonError(ChatError::rateLimited(), 429);
+            }
+            if ((int) $this->request->getHeaderLine('Content-Length') > 32768
+                || $this->request->getFiles() !== []
+                || str_contains(strtolower($this->request->getHeaderLine('Content-Type')), 'json')) {
+                throw new DomainException('Enviá únicamente los campos del formulario.');
+            }
 
+            $post = $this->request->getPost();
+            unset($post[csrf_token()]);
+            return $action($actor, $post);
+        } catch (ConfirmationError $e) {
+            return $this->jsonError($e, $e->getCode());
+        } catch (DomainException $e) {
+            return $this->jsonError($e, $e->getMessage() === CompanyAiAccess::DISABLED_MESSAGE ? 403 : 422);
+        } catch (ChatError $e) {
+            return $this->jsonError($e);
+        } catch (Throwable $e) {
+            log_message('error', 'Chatbot: ' . $e::class);
+            return $this->jsonError(new \RuntimeException('Error interno del asistente.'), 500);
+        }
+    }
+
+    public function startConversation(): ResponseInterface
+    {
+        return $this->postAction(function (ActorContext $actor, array $post) {
+            if ($post !== []) {
+                throw new DomainException('No se admiten campos al iniciar una conversación.');
+            }
+            $result = service('startConversation')->execute($actor, new StartConversationCommand());
             return $this->jsonOk([
                 'conversation' => [
                     'id' => $result->conversation->id,
@@ -111,82 +146,31 @@ final class Chatbot extends BaseController
                     'titulo' => $result->conversation->titulo,
                 ],
             ]);
-        } catch (DomainException $e) {
-            return $this->jsonError($e, $e->getMessage() === CompanyAiAccess::DISABLED_MESSAGE ? 403 : 422);
-        } catch (Throwable $e) {
-            return $this->jsonError($e);
-        }
+        });
     }
 
     public function sendMessage(): ResponseInterface
     {
-        try {
-            $actor = $this->aiActor();
-            $conversationId = (int) $this->request->getPost('conversationId');
-            $content = (string) ($this->request->getPost('content') ?? '');
-            $confirmedRaw = $this->request->getPost('confirmedToolCalls');
-            $confirmedToolCalls = is_string($confirmedRaw) ? json_decode($confirmedRaw, true) : null;
-
-            $handler = service('processMessage');
-            $result = $handler->execute($actor, new SendMessageCommand(
-                conversationId: $conversationId,
-                content: $content,
-                confirmedToolCalls: $confirmedToolCalls,
-            ));
-
-            $messages = array_map(fn($m) => [
-                'id' => $m->id,
-                'role' => $m->role,
-                'content' => $m->content,
-                'toolCalls' => $m->toolCalls,
-                'toolCallId' => $m->toolCallId,
-            ], $result->messages);
-
+        return $this->postAction(function (ActorContext $actor, array $post) {
+            $command = ChatbotInput::message($post);
+            $result = service('processMessage')->execute($actor, $command);
             return $this->jsonOk([
-                'messages' => $messages,
+                'messages' => array_map(static fn ($m) => [
+                    'id' => $m->id,
+                    'role' => $m->role,
+                    'content' => $m->content,
+                ], $result->messages),
                 'pendingToolCalls' => $result->pendingToolCalls,
             ]);
-        } catch (DomainException $e) {
-            return $this->jsonError($e, $e->getMessage() === CompanyAiAccess::DISABLED_MESSAGE ? 403 : 422);
-        } catch (ChatError $e) {
-            return $this->jsonError($e);
-        } catch (Throwable $e) {
-            log_message('error', 'Chatbot error: ' . $e->getMessage() . ' @ ' . $e->getFile() . ':' . $e->getLine());
-            return $this->jsonError(new \RuntimeException('Error interno del asistente.'), 500);
-        }
+        });
     }
 
     public function confirmTool(): ResponseInterface
     {
-        try {
-            $actor = $this->aiActor();
-            $conversationId = (int) $this->request->getPost('conversationId');
-            $toolCalls = json_decode((string) ($this->request->getPost('toolCalls') ?? '[]'), true);
-            if (! is_array($toolCalls)) {
-                $toolCalls = [];
-            }
-
-            $handler = service('processMessage');
-            $result = $handler->execute($actor, new SendMessageCommand(
-                conversationId: $conversationId,
-                content: '',
-                confirmedToolCalls: $toolCalls,
-            ));
-
-            $messages = array_map(fn($m) => [
-                'id' => $m->id,
-                'role' => $m->role,
-                'content' => $m->content,
-                'toolCalls' => $m->toolCalls,
-                'toolCallId' => $m->toolCallId,
-            ], $result->messages);
-
-            return $this->jsonOk(['messages' => $messages]);
-        } catch (DomainException $e) {
-            return $this->jsonError($e, $e->getMessage() === CompanyAiAccess::DISABLED_MESSAGE ? 403 : 422);
-        } catch (Throwable $e) {
-            return $this->jsonError($e);
-        }
+        return $this->postAction(function (ActorContext $actor, array $post) {
+            [$id, $action] = ChatbotInput::decision($post);
+            return $this->jsonOk(service('chatConfirmation')->decide($actor, $id, $action));
+        });
     }
 
     public function history(): ResponseInterface
@@ -204,20 +188,17 @@ final class Chatbot extends BaseController
                 return $this->jsonError(new DomainException('Sin empresa asociada.'), 422);
             }
 
-            $conversation = $actor->isSuperAdmin()
-                ? $convRepo->find($conversationId)
-                : $convRepo->findOwned($conversationId, $actor->userId(), $companyId);
+            $conversation = $convRepo->findOwned($conversationId, $actor->userId(), $companyId);
             if ($conversation === null) {
                 return $this->jsonError(ChatError::conversationAccessDenied(), 404);
             }
 
             $msgRepo = new \App\Infrastructure\Chatbot\Persistence\CodeIgniterMessageRepository($database);
-            $messages = $msgRepo->findForConversation($conversationId, $limit, $offset);
+            $messages = $msgRepo->findForConversation($conversationId, max(1, min(100, $limit)), max(0, $offset));
             $data = array_map(fn($m) => [
                 'id' => $m->id,
                 'role' => $m->role,
                 'content' => $m->content,
-                'toolCalls' => $m->toolCalls,
                 'createdAt' => $m->createdAt->format('c'),
             ], $messages);
 
@@ -225,79 +206,38 @@ final class Chatbot extends BaseController
         } catch (DomainException $e) {
             return $this->jsonError($e, $e->getMessage() === CompanyAiAccess::DISABLED_MESSAGE ? 403 : 422);
         } catch (Throwable $e) {
-            return $this->jsonError($e);
+            return $this->jsonError(new \RuntimeException('No se pudo leer la conversación.'), 500);
         }
     }
 
-    public function sendMessageStream(): void
+    public function sendMessageStream(): ?ResponseInterface
     {
-        $sse = new \App\Infrastructure\Chatbot\SSE\StreamingResponse($this->response);
-        $sse->sendHeaders();
-
-        $actor = $this->safeAiActor();
-        if ($actor === null) {
-            $sse->sendError(CompanyAiAccess::DISABLED_MESSAGE);
-            $sse->sendDone();
-            return;
-        }
-
-        $conversationId = (int) $this->request->getPost('conversationId');
-        $content = (string) ($this->request->getPost('content') ?? '');
-        $toolCallsRaw = $this->request->getPost('toolCalls');
-        $confirmedToolCalls = is_string($toolCallsRaw) ? json_decode($toolCallsRaw, true) : null;
-        if (! is_array($confirmedToolCalls)) {
-            $confirmedToolCalls = null;
-        }
-
-        ignore_user_abort(false);
-        @set_time_limit(0);
-
-        try {
-            $handler = service('processMessage');
-            $result = $handler->execute(
-                $actor,
-                new SendMessageCommand(
-                    conversationId: $conversationId,
-                    content: $content,
-                    confirmedToolCalls: $confirmedToolCalls,
-                ),
-                static function (string $chunk) use ($sse): void {
-                    $sse->sendChunk($chunk);
-                },
-            );
-
-            if ($result->pendingToolCalls !== []) {
-                $sse->sendPendingTools($result->pendingToolCalls);
-            }
-
-            $finalContent = '';
-            foreach ($result->messages as $message) {
-                if ($message->role === 'assistant') {
-                    $finalContent = $message->content;
+        return $this->postAction(function (ActorContext $actor, array $post) {
+            $command = ChatbotInput::message($post);
+            $sse = new \App\Infrastructure\Chatbot\SSE\StreamingResponse($this->response);
+            $sse->sendHeaders();
+            try {
+                $result = service('processMessage')->execute($actor, $command, $sse->sendChunk(...));
+                if ($result->pendingToolCalls !== []) {
+                    $sse->sendPendingTools($result->pendingToolCalls);
                 }
+                $finalContent = '';
+                foreach ($result->messages as $message) {
+                    if ($message->role === 'assistant') {
+                        $finalContent = $message->content;
+                    }
+                }
+                if ($finalContent !== '') {
+                    $sse->sendFinal($finalContent);
+                }
+            } catch (ChatError $e) {
+                $sse->sendError($e->getMessage());
+            } catch (Throwable $e) {
+                log_message('error', 'Chatbot SSE: ' . $e::class);
+                $sse->sendError('Error interno del asistente.');
             }
-            if ($finalContent !== '') {
-                $sse->sendFinal($finalContent);
-            }
-
             $sse->sendDone();
-        } catch (ChatError $e) {
-            $sse->sendError($e->getMessage());
-            $sse->sendDone();
-        } catch (Throwable $e) {
-            log_message('error', 'Chatbot SSE error: ' . $e->getMessage());
-            $sse->sendError('Error interno del asistente.');
-            $sse->sendDone();
-        }
-    }
-
-    private function safeAiActor(): ?ActorContext
-    {
-        try {
-            return $this->aiActor();
-        } catch (DomainException $e) {
-            $this->response->setStatusCode($e->getMessage() === CompanyAiAccess::DISABLED_MESSAGE ? 403 : 401);
             return null;
-        }
+        });
     }
 }

@@ -1,5 +1,7 @@
 # Auditoría funcional y agéntica — Vogel-Flotas
 
+> **Seguimiento del 18/12/2026.** La [implementación parcial de P0](../BITACORA_2026-12-18_AGENTE_P0.md) bloquea las llamadas suministradas por el cliente. Las escrituras continúan en `SECURITY_BLOCKED` hasta validar la fase 1. Los hallazgos originales corresponden al SHA indicado debajo.
+
 > **Fecha de auditoría:** 17 de diciembre de 2026.  
 > **Repositorio:** `oscarvogel/mantenimiento`.  
 > **SHA auditado:** `0244d6da83d3eed5f4235745b8104ff7294edb3f` (`origin/main`, merge PR #666).  

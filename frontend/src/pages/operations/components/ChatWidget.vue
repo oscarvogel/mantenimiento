@@ -70,11 +70,13 @@
         :streaming="msg.streaming"
       />
       <ChatToolConfirm
-        v-for="(tc, idx) in pendingToolCalls"
-        :key="`tc-${idx}`"
+        v-for="tc in pendingToolCalls"
+        :key="tc.confirmation_id"
+        :disabled="loading"
         :tool-call="tc"
-        @confirm="confirmTool(tc)"
-        @cancel="cancelTool(tc)"
+        @confirm="decide(tc, 'confirm')"
+        @cancel="decide(tc, 'cancel')"
+        @correct="decide(tc, 'correct')"
       />
       <div
         v-if="briefing && !briefingDismissed"
@@ -168,7 +170,6 @@ import ChatToolConfirm from './ChatToolConfirm.vue'
 import ChatVoiceButton from './ChatVoiceButton.vue'
 import ChatRobot from './ChatRobot.vue'
 import ChatLauncher from './ChatLauncher.vue'
-import { applyChatSseBlock } from './chatSse.js'
 
 const REQUEST_TIMEOUT_MS = 30000
 const CHAT_STORAGE_KEY = 'mantenimiento.chatbot.conv'
@@ -410,10 +411,8 @@ const sendMessage = async () => {
     })
     clearTimeout(timeoutId)
 
-    if (!res.ok) {
-      const errorBody = await res.text().catch(() => '')
-      throw new Error(`HTTP ${res.status}: ${errorBody.substring(0, 200)}`)
-    }
+    if (res.status === 429) throw new Error('Alcanzaste el límite de consultas. Esperá un minuto')
+    if (!res.ok) throw new Error('No se pudo procesar el mensaje')
 
     const data = await res.json()
     if (data.error) {
@@ -421,6 +420,10 @@ const sendMessage = async () => {
     }
 
     isConnected.value = true
+    pendingToolCalls.value = Array.isArray(data.pendingToolCalls)
+      ? data.pendingToolCalls.filter(item => item?.status === 'PENDIENTE' && /^[a-f0-9]{64}$/.test(item.confirmation_id)
+        && typeof item.preview?.summary === 'string' && item.preview.summary.trim())
+      : []
     let assistantText = '(sin respuesta)'
     if (Array.isArray(data.messages)) {
       const assistantMsg = data.messages.find((m) => m.role === 'assistant')
@@ -456,110 +459,46 @@ const sendMessage = async () => {
   }
 }
 
-const readSse = async (body, streamingMsg) => {
-  const reader = body.getReader()
-  const decoder = new TextDecoder('utf-8')
-  let buffer = ''
-
-  while (true) {
-    const { value, done } = await reader.read()
-    if (done) break
-    buffer += decoder.decode(value, { stream: true })
-
-    let sep
-    while ((sep = buffer.indexOf('\n\n')) !== -1) {
-      const block = buffer.slice(0, sep)
-      buffer = buffer.slice(sep + 2)
-      handleSseBlock(block, streamingMsg)
-      scrollToBottom()
-    }
-  }
-}
-
-const handleSseBlock = (block, streamingMsg) => {
-  const current = {
-    streamingText: streamingText.value,
-    content: streamingMsg.content,
-    pendingTools: pendingToolCalls.value,
-    error: lastError.value,
-    done: false,
-  }
-  const { changed, state } = applyChatSseBlock(block, current)
-  if (!changed) return
-
-  streamingText.value = state.streamingText
-  streamingMsg.content = state.content
-  pendingToolCalls.value = state.pendingTools
-  lastError.value = state.error
-  if (state.done) streamingMsg.streaming = false
-}
-
-const confirmTool = async (toolCall) => {
-  abortActive()
-  pendingToolCalls.value = pendingToolCalls.value.filter((tc) => tc.id !== toolCall.id)
+const decide = async (proposal, action) => {
+  if (loading.value || !pendingToolCalls.value.includes(proposal)) return
+  const id = proposal.confirmation_id
   loading.value = true
-  resetRobotState()
-  robotState.value = 'thinking'
-  streamingText.value = ''
   lastError.value = ''
-  scrollToBottom()
-
-  const streamingMsg = {
-    tempId: ++tempIdCounter,
-    role: 'assistant',
-    content: '',
-    streaming: true,
+  activeController = new AbortController()
+  const timeout = setTimeout(() => activeController?.abort(), REQUEST_TIMEOUT_MS)
+  const remove = () => {
+    pendingToolCalls.value = pendingToolCalls.value.filter(item => item.confirmation_id !== id)
   }
-  messages.value.push(streamingMsg)
-  scrollToBottom()
-
   try {
     const body = new FormData()
-    body.append('conversationId', String(conversationId.value ?? ''))
-    body.append('toolCalls', JSON.stringify([toolCall]))
-
-    activeController = new AbortController()
-    const res = await fetch(`${CHATBOT_BASE_PATH}/mensajes`, {
-      method: 'POST',
-      body,
-      credentials: 'same-origin',
+    body.append('confirmation_id', id)
+    body.append('action', action)
+    const res = await fetch(`${CHATBOT_BASE_PATH}/confirmar`, {
+      method: 'POST', body, credentials: 'same-origin',
       headers: { 'X-CSRF-TOKEN': getCsrfToken(), 'Accept': 'application/json' },
       signal: activeController.signal,
     })
-
-    if (!res.ok) {
-      throw new Error(`HTTP ${res.status}`)
+    if ([403, 404, 409, 422].includes(res.status)) {
+      remove()
+      lastError.value = 'La propuesta ya no está disponible. Pedí una nueva vista previa.'
+      return
     }
+    if (!res.ok) throw new Error()
     const data = await res.json()
-    if (data.error) {
-      throw new Error(data.error)
-    }
-    isConnected.value = true
-    if (Array.isArray(data.messages)) {
-      const assistantMsg = data.messages.find((m) => m.role === 'assistant')
-      streamingMsg.content = assistantMsg?.content ?? '(respuesta vacía)'
-    }
-    streamingMsg.streaming = false
+    if (data.confirmation_id !== id || data.status !== (action === 'confirm' ? 'EJECUTADA' : 'CANCELADA')) throw new Error()
+    remove()
+    const content = action === 'confirm' ? (data.result?.summary || 'Operación realizada.')
+      : action === 'correct' ? 'Propuesta descartada. Indicá qué querés corregir.' : 'Propuesta cancelada.'
+    messages.value.push({ tempId: ++tempIdCounter, role: 'assistant', content })
     showRobotSuccessBriefly()
-  } catch (e) {
-    if (e.name !== 'AbortError') {
-      isConnected.value = false
-      robotState.value = typeof navigator !== 'undefined' && navigator.onLine === false ? 'offline' : 'error'
-      lastError.value = 'No pude ejecutar la acción confirmada.'
-    } else {
-      robotState.value = 'error'
-    }
-    streamingMsg.streaming = false
+  } catch {
+    lastError.value = 'No pude verificar el resultado. Reintentá la misma decisión en un minuto.'
   } finally {
+    clearTimeout(timeout)
     loading.value = false
-    streamingText.value = ''
     activeController = null
     scrollToBottom()
   }
-}
-
-const cancelTool = (toolCall) => {
-  pendingToolCalls.value = pendingToolCalls.value.filter((tc) => tc.id !== toolCall.id)
 }
 
 const sendSuggestion = (text) => {

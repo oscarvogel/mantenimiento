@@ -15,15 +15,16 @@ use App\Application\Chatbot\Port\ToolRegistry;
 use App\Application\Chatbot\Result\MessageProcessedResult;
 use App\Application\Chatbot\Support\AssistantLinkGuard;
 use App\Application\Chatbot\Support\MarkdownTextCleaner;
+use App\Application\Chatbot\Support\ReadToolPolicy;
 use App\Application\Identity\ActorContext;
 use App\Domain\Chatbot\ChatError;
-use App\Domain\Chatbot\Conversation;
 use App\Domain\Chatbot\Message;
 use App\Domain\Chatbot\ToolCallResult;
 
 final class ProcessMessageHandler
 {
     private const MAX_TOOL_ROUNDS = 4;
+    private const MAX_CALLS_PER_ROUND = 8;
 
     private const SYSTEM_PROMPT = <<<'TXT'
 Sos el asistente virtual del sistema de Gestión de Mantenimiento (Vogel Consultoría).
@@ -45,7 +46,7 @@ MODO PROACTIVO:
 - El ranking de analizar_prioridades_operativas es la fuente de verdad para el orden: NO reordenarlo por intuición del modelo.
 - Explicá brevemente el motivo usando score_components y reason; no inventes factores que la herramienta no haya devuelto.
 - No recalcules por tu cuenta lo que ya determina el backend.
-- Podés recomendar un orden de atención y explicar por qué, pero no marques notificaciones como leídas ni ejecutes cambios sin confirmación.
+- El asistente es de solo lectura. Podés recomendar un orden de atención y explicar por qué. Nunca marques notificaciones como leídas ni digas que guardaste cambios, aunque el usuario los confirme.
 - Si no hay prioridades pendientes, decilo claramente y ofrecé revisar preventivos u órdenes abiertas.
 - Cuando el usuario pregunte qué equipo preocupa más, cuál está peor, cuál tiene más riesgo o quiera un ranking de salud de la flota, usar OBLIGATORIAMENTE analizar_salud_equipos.
 - Para salud/riesgo de equipos, respetá el ranking y score devuelto por backend. No inventes umbrales, factores ni reordenes equipos.
@@ -103,11 +104,7 @@ TXT;
 
     public function execute(ActorContext $actor, SendMessageCommand $command, ?callable $onChunk = null): MessageProcessedResult
     {
-        $conversation = $this->loadAccessibleConversation($actor, $command->conversationId);
-
-        if ($command->confirmedToolCalls !== null) {
-            return $this->executeConfirmedToolCalls($actor, $command, $conversation, $onChunk);
-        }
+        $this->assertAccessibleConversation($actor, $command->conversationId);
 
         $userMessage = Message::user($command->conversationId, $command->content);
         $this->messages->append($userMessage);
@@ -140,10 +137,16 @@ TXT;
             }
             $round++;
 
-            $pendingWrites = [];
+            if (count($aiResponse->toolCalls) > self::MAX_CALLS_PER_ROUND) {
+                throw new ChatError('La consulta requiere demasiadas herramientas. Acotá el pedido.');
+            }
             $toolProviderMessages = [];
             $currentToolCalls = [];
             foreach ($aiResponse->toolCalls as $position => $tc) {
+                if (! is_array($tc) || ! is_string($tc['name'] ?? null) || ! is_array($tc['arguments'] ?? null)
+                    || ! is_string($tc['id'] ?? '') || strlen($tc['id'] ?? '') > 128) {
+                    throw new ChatError('No se pudo interpretar la consulta. Revisá los datos e intentá de nuevo.');
+                }
                 $callId = trim((string) ($tc['id'] ?? ''));
                 if ($callId === '') {
                     $callId = 'call_' . substr(sha1(implode('|', [
@@ -159,29 +162,11 @@ TXT;
             }
 
             foreach ($currentToolCalls as $tc) {
-                $toolDef = $this->toolRegistry->find((string) ($tc['name'] ?? ''));
-                if ($toolDef === null) {
-                    continue;
-                }
-
-                if ($toolDef->isWrite && $toolDef->confirmationRequired) {
-                    $pendingWrites[] = $tc;
-                    continue;
-                }
-
-                $result = $this->toolExecutor->execute($tc['name'], $tc['arguments'], $actor);
+                $result = $this->executeRead($tc['name'], $tc['arguments'], $actor);
                 $toolMsg = $this->buildToolMessage($command->conversationId, $tc, $result);
                 $this->messages->append($toolMsg);
                 $turnToolMessages[] = $toolMsg;
                 $toolProviderMessages[] = $this->toolMessageForProvider($toolMsg);
-            }
-
-            if ($pendingWrites !== []) {
-                return new MessageProcessedResult(
-                    messages: [$userMessage],
-                    pendingToolCalls: $pendingWrites,
-                    streaming: $onChunk !== null,
-                );
             }
 
             $providerMessages[] = $this->assistantToolCallsForProvider($aiResponse, $currentToolCalls);
@@ -231,7 +216,7 @@ TXT;
             'arguments' => ['limit' => $limit],
         ];
 
-        $result = $this->toolExecutor->execute($call['name'], $call['arguments'], $actor);
+        $result = $this->executeRead($call['name'], $call['arguments'], $actor);
         $this->messages->append($this->buildToolMessage($command->conversationId, $call, $result));
 
         if (! $result->success) {
@@ -313,7 +298,7 @@ TXT;
             'arguments' => ['limit' => $limit],
         ];
 
-        $result = $this->toolExecutor->execute($call['name'], $call['arguments'], $actor);
+        $result = $this->executeRead($call['name'], $call['arguments'], $actor);
         $this->messages->append($this->buildToolMessage($command->conversationId, $call, $result));
 
         if (! $result->success) {
@@ -379,7 +364,7 @@ TXT;
             'name' => 'buscar_equipo',
             'arguments' => ['query' => $identifier],
         ];
-        $searchResult = $this->toolExecutor->execute('buscar_equipo', $searchCall['arguments'], $actor);
+        $searchResult = $this->executeRead('buscar_equipo', $searchCall['arguments'], $actor);
         $this->messages->append($this->buildToolMessage($command->conversationId, $searchCall, $searchResult));
 
         if (! $searchResult->success) {
@@ -422,7 +407,7 @@ TXT;
             'name' => $toolName,
             'arguments' => ['equipment_id' => $equipmentId],
         ];
-        $metricResult = $this->toolExecutor->execute($toolName, $metricCall['arguments'], $actor);
+        $metricResult = $this->executeRead($toolName, $metricCall['arguments'], $actor);
         $this->messages->append($this->buildToolMessage($command->conversationId, $metricCall, $metricResult));
 
         if (! $metricResult->success) {
@@ -582,71 +567,29 @@ TXT;
         return new MessageProcessedResult(messages: [$userMessage, $assistant], streaming: false);
     }
 
-    private function executeConfirmedToolCalls(ActorContext $actor, SendMessageCommand $command, Conversation $conversation, ?callable $onChunk = null): MessageProcessedResult
+    private function executeRead(string $name, array $arguments, ActorContext $actor): ToolCallResult
     {
-        foreach ($command->confirmedToolCalls as $tc) {
-            $name = (string) ($tc['name'] ?? '');
-            if ($name === '') {
-                continue;
-            }
-
-            $toolDef = $this->toolRegistry->find($name);
-            if ($toolDef === null || ! $toolDef->isWrite) {
-                continue;
-            }
-
-            // La confirmacion del usuario NO reemplaza la autorizacion en servidor.
-            // Al proponer la tool solo se le muestran al modelo las que el actor podia
-            // ver, pero la confirmacion es un POST del cliente: entre la propuesta y el
-            // POST el permiso pudo cambiar o revocarse, y el nombre de la tool lo elige
-            // el cliente. Se revalida antes de ejecutar (#112).
-            if (! $actor->hasPermission($toolDef->permission)) {
-                $this->messages->append($this->buildToolMessage(
-                    $command->conversationId,
-                    $tc,
-                    ToolCallResult::failure(
-                        (string) ($tc['id'] ?? ''),
-                        $name,
-                        'No tenés permiso para ejecutar esta acción.',
-                    ),
-                ));
-                continue;
-            }
-
-            $result = $this->toolExecutor->execute($name, $tc['arguments'] ?? [], $actor);
-            $this->messages->append($this->buildToolMessage($command->conversationId, $tc, $result));
+        $tool = $this->toolRegistry->find($name);
+        if (! ReadToolPolicy::available($tool, $actor) || $tool->name !== $name) {
+            throw new ChatError('Esta operación no está disponible desde el asistente.');
+        }
+        if (! ReadToolPolicy::validArguments($tool, $arguments)) {
+            throw new ChatError('No se pudo interpretar la consulta. Revisá los datos e intentá de nuevo.');
         }
 
-        $history = $this->messages->findForConversation($command->conversationId, limit: 20);
-        $aiResponse = $this->askProvider($this->withSystemPrompt($this->toProviderMessages($history)), $this->toolsForActor($actor), $onChunk);
-
-        $assistantMessage = Message::assistant(
-            $command->conversationId,
-            $this->guardAssistantContent($aiResponse->content, $history),
-            $aiResponse->tokensUsed,
-        );
-        $this->messages->append($assistantMessage);
-
-        return new MessageProcessedResult(messages: [$assistantMessage], streaming: $onChunk !== null);
+        return $this->toolExecutor->execute($name, $arguments, $actor);
     }
 
-    private function loadAccessibleConversation(ActorContext $actor, int $conversationId): Conversation
+    private function assertAccessibleConversation(ActorContext $actor, int $conversationId): void
     {
-        $conversation = $this->conversations->find($conversationId);
-        if ($conversation === null) {
+        if ($actor->isSuperAdmin() || ! $actor->hasPermission('chatbot.usar') || $actor->companyId() === null) {
             throw ChatError::conversationAccessDenied();
         }
-
-        if (! $actor->isSuperAdmin()) {
-            if ($conversation->empresaId !== $actor->companyId()) {
-                throw ChatError::conversationAccessDenied();
-            }
-            if ($conversation->usuarioId !== $actor->userId()) {
-                throw ChatError::conversationAccessDenied();
-            }
+        $conversation = $this->conversations->findOwned($conversationId, $actor->userId(), $actor->companyId());
+        if ($conversation === null || $conversation->empresaId !== $actor->companyId()
+            || $conversation->usuarioId !== $actor->userId()) {
+            throw ChatError::conversationAccessDenied();
         }
-
-        return $conversation;
     }
 
     private function buildToolMessage(int $conversationId, array $tc, ToolCallResult $result): Message
@@ -666,7 +609,7 @@ TXT;
     {
         return array_values(array_filter(
             $this->toolRegistry->all(),
-            fn ($tool) => $actor->hasPermission($tool->permission),
+            fn ($tool) => ReadToolPolicy::available($tool, $actor),
         ));
     }
 

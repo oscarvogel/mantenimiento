@@ -13,6 +13,9 @@ use App\Infrastructure\Chatbot\AI\DTOs\MiniMaxResponse;
 
 final class MiniMaxProvider implements AIProvider
 {
+    private const MAX_RESPONSE_BYTES = 1048576;
+    private ?int $deadline = null;
+
     public function __construct(
         private readonly AIProviderConfig $config,
     ) {}
@@ -30,7 +33,7 @@ final class MiniMaxProvider implements AIProvider
     private function call(array $messages, array $tools, bool $stream, ?callable $onChunk = null): AIResponse
     {
         if (! $this->config->enabled) {
-            throw ChatError::providerError('El chatbot está deshabilitado. Configure ai.enabled=true en .env');
+            throw ChatError::providerError('El asistente está deshabilitado.');
         }
         if ($stream && $onChunk === null) {
             throw new \InvalidArgumentException('sendMessageStreaming requiere un callback $onChunk.');
@@ -58,38 +61,46 @@ final class MiniMaxProvider implements AIProvider
 
         $streamBuffer = new MiniMaxStreamBuffer($onChunk);
 
+        // Los pasos encadenados de una misma consulta comparten el presupuesto.
+        $this->deadline ??= hrtime(true) + max(1, min(55, $this->config->timeoutSeconds)) * 1_000_000_000;
+        $remainingMs = intdiv($this->deadline - hrtime(true), 1_000_000);
+        if ($remainingMs <= 0) {
+            throw ChatError::providerError('Se agotó el tiempo de la consulta.');
+        }
+
+        $raw = '';
+        $received = 0;
         $ch = curl_init($this->config->baseUrl);
         curl_setopt_array($ch, [
             CURLOPT_RETURNTRANSFER => ! $stream,
             CURLOPT_POST => true,
             CURLOPT_POSTFIELDS => $payload,
             CURLOPT_HTTPHEADER => $headers,
-            CURLOPT_TIMEOUT => $stream ? 0 : $this->config->timeoutSeconds,
-            CURLOPT_CONNECTTIMEOUT => $this->config->timeoutSeconds,
+            CURLOPT_TIMEOUT_MS => $remainingMs,
+            CURLOPT_CONNECTTIMEOUT_MS => min(10000, $remainingMs),
+            CURLOPT_WRITEFUNCTION => static function ($handle, string $chunk) use (&$received, &$raw, $stream, $streamBuffer): int {
+                $received += strlen($chunk);
+                if ($received > self::MAX_RESPONSE_BYTES) {
+                    return 0;
+                }
+                if ($stream) {
+                    $streamBuffer->append($chunk);
+                } else {
+                    $raw .= $chunk;
+                }
+                return strlen($chunk);
+            },
         ]);
 
-        if ($stream) {
-            curl_setopt($ch, CURLOPT_WRITEFUNCTION, static function ($ch, string $chunk) use ($streamBuffer): int {
-                $streamBuffer->append($chunk);
-                return strlen($chunk);
-            });
-        }
-
-        $raw = curl_exec($ch);
-        if ($raw === false) {
-            $error = curl_error($ch);
-            curl_close($ch);
-            throw ChatError::providerError("Error de conexión: {$error}");
-        }
+        $ok = curl_exec($ch);
         $httpCode = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
         curl_close($ch);
-
-        if ($httpCode !== 200) {
-            $msg = $this->extractErrorMessage((string) $raw) ?? "HTTP {$httpCode}";
-            throw ChatError::providerError($msg);
+        if ($ok === false || $httpCode !== 200) {
+            throw ChatError::providerError('No se pudo completar la consulta. Reintentá en unos minutos.');
         }
 
         if ($stream) {
+            $streamBuffer->close();
             $content = $streamBuffer->accumulatedContent();
             $toolCalls = $streamBuffer->accumulatedToolCalls();
             $tokensUsed = $streamBuffer->accumulatedTokens();
@@ -106,18 +117,5 @@ final class MiniMaxProvider implements AIProvider
             toolCalls: $toolCalls,
             tokensUsed: $tokensUsed,
         );
-    }
-
-    private function extractErrorMessage(string $raw): ?string
-    {
-        if ($raw === '') {
-            return null;
-        }
-        try {
-            $data = json_decode($raw, true, 512, JSON_THROW_ON_ERROR);
-            return $data['error']['message'] ?? null;
-        } catch (\Throwable) {
-            return null;
-        }
     }
 }
