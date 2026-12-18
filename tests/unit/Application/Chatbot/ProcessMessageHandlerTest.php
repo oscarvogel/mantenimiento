@@ -14,10 +14,10 @@ use App\Application\Chatbot\Port\MessageRepository;
 use App\Application\Chatbot\Port\ToolExecutor;
 use App\Application\Chatbot\Port\ToolRegistry;
 use App\Application\Identity\ActorContext;
+use App\Domain\Chatbot\ChatError;
 use App\Domain\Chatbot\Conversation;
 use App\Domain\Chatbot\ToolCallResult;
 use App\Domain\Chatbot\ToolDefinition;
-use App\Domain\Chatbot\Message;
 use App\Infrastructure\Chatbot\Tools\StaticToolRegistry;
 use PHPUnit\Framework\TestCase;
 
@@ -67,7 +67,7 @@ final class ProcessMessageHandlerTest extends TestCase
         $msgRepo->expects($this->any())->method('findForConversation')->willReturn([]);
 
         $convRepo = $this->createMock(ConversationRepository::class);
-        $convRepo->method('find')->willReturn(
+        $convRepo->method('findOwned')->willReturn(
             Conversation::reconstitute(1, 1, 1, null, new \DateTimeImmutable(), new \DateTimeImmutable())
         );
 
@@ -96,50 +96,50 @@ final class ProcessMessageHandlerTest extends TestCase
         $this->assertSame('assistant', $result->messages[1]->role);
     }
 
-    public function testWriteToolCallsReturnPendingConfirmation(): void
+    public function testWriteToolsAreNeverOfferedOrExecuted(): void
     {
-        $writeTool = ToolDefinition::write(
-            name: 'registrar_lectura',
-            description: 'Registra una lectura',
-            parameters: ['equipmentId' => ['type' => 'integer']],
-            permission: 'lecturas.cargar',
-        );
+        foreach ([true, false] as $confirmationRequired) {
+            $tool = ToolDefinition::write('registrar_lectura', 'Lectura', [], 'lecturas.cargar', $confirmationRequired);
+            $this->assertBlocked($tool, []);
+        }
+    }
 
-        $msgRepo = $this->createMock(MessageRepository::class);
-        $msgRepo->method('findForConversation')->willReturn([]);
+    public function testProviderCannotInvokeAReadOutsideTheActorPermissions(): void
+    {
+        $this->assertBlocked(ToolDefinition::read('privada', 'Privada', [], 'lecturas.ver'), []);
+    }
 
-        $convRepo = $this->createMock(ConversationRepository::class);
-        $convRepo->method('find')->willReturn(
-            Conversation::reconstitute(1, 1, 1, null, new \DateTimeImmutable(), new \DateTimeImmutable())
-        );
+    public function testInvalidArgumentsAreRejectedBeforeDispatch(): void
+    {
+        $this->assertBlocked(ToolDefinition::read('buscar_equipo', 'Equipo', ['query' => ['type' => 'string']], 'equipos.ver'),
+            ['query' => 'CAM-14', 'empresa_id' => 1], exposed: true);
+    }
 
-        $ai = $this->createMock(AIProvider::class);
-        $ai->method('sendMessage')->willReturn(new AIResponse(
-            content: '',
-            toolCalls: [['id' => 'call_2', 'name' => 'registrar_lectura', 'arguments' => ['equipmentId' => 14]]],
-        ));
+    private function assertBlocked(ToolDefinition $tool, array $args, bool $exposed = false): void
+    {
+        $registry = $this->createMock(ToolRegistry::class);
+        $registry->method('find')->with($tool->name)->willReturn($tool);
+        $registry->method('all')->willReturn([$tool]);
+        $conversations = $this->createMock(ConversationRepository::class);
+        $conversations->method('findOwned')->willReturn($this->conversationOwnedBy(1, 1, 1));
 
-        $registry = new class ($writeTool) implements ToolRegistry {
-            public function __construct(private readonly ToolDefinition $tool) {}
-            public function all(): array { return [$this->tool]; }
-            public function find(string $name): ?ToolDefinition { return $name === $this->tool->name ? $this->tool : null; }
-        };
+        $provider = $this->createMock(AIProvider::class);
+        $provider->expects($this->once())->method('sendMessage')
+            ->with($this->anything(), $exposed ? [$tool] : [])
+            ->willReturn(new AIResponse('', [['name' => $tool->name, 'arguments' => $args]]));
+        $executor = $this->createMock(ToolExecutor::class);
+        $executor->expects($this->never())->method('execute');
 
         $handler = new ProcessMessageHandler(
-            messages: $msgRepo,
-            toolRegistry: $registry,
-            aiProvider: $ai,
-            toolExecutor: $this->createMock(ToolExecutor::class),
-            clock: new class implements ChatClock {
-                public function now(): \DateTimeImmutable { return new \DateTimeImmutable(); }
-            },
-            conversations: $convRepo,
+            $this->createMock(MessageRepository::class), $registry, $provider, $executor,
+            $this->createMock(ChatClock::class), $conversations,
         );
-
-        $result = $handler->execute($this->createActor(), new SendMessageCommand(conversationId: 1, content: 'Cargá lectura'));
-
-        $this->assertCount(1, $result->pendingToolCalls);
-        $this->assertSame('registrar_lectura', $result->pendingToolCalls[0]['name']);
+        try {
+            $handler->execute($this->createActor(), new SendMessageCommand(1, 'Hola'));
+            self::fail('La invocación debía rechazarse.');
+        } catch (ChatError $error) {
+            self::assertStringContainsString($exposed ? 'interpretar' : 'no está disponible', $error->getMessage());
+        }
     }
 
     public function testReadToolCallsAreExecuted(): void
@@ -150,7 +150,7 @@ final class ProcessMessageHandlerTest extends TestCase
         $msgRepo->method('findForConversation')->willReturn([]);
 
         $convRepo = $this->createMock(ConversationRepository::class);
-        $convRepo->method('find')->willReturn(
+        $convRepo->method('findOwned')->willReturn(
             Conversation::reconstitute(1, 1, 1, null, new \DateTimeImmutable(), new \DateTimeImmutable())
         );
 
@@ -188,201 +188,10 @@ final class ProcessMessageHandlerTest extends TestCase
         $this->assertCount(2, $result->messages);
     }
 
-    public function testConfirmedToolCallsAreExecutedWithoutCallingProviderAgain(): void
-    {
-        $writeTool = ToolDefinition::write(
-            name: 'registrar_lectura',
-            description: 'Registra una lectura',
-            parameters: ['equipmentId' => ['type' => 'integer']],
-            permission: 'lecturas.cargar',
-        );
-
-        $msgRepo = $this->createMock(MessageRepository::class);
-        $msgRepo->method('findForConversation')->willReturn([]);
-
-        $convRepo = $this->createMock(ConversationRepository::class);
-        $convRepo->method('find')->willReturn(
-            Conversation::reconstitute(1, 1, 1, null, new \DateTimeImmutable(), new \DateTimeImmutable())
-        );
-
-        $ai = $this->createMock(AIProvider::class);
-        $ai->expects($this->once())
-            ->method('sendMessage')
-            ->willReturn(new AIResponse(content: 'Lectura registrada.'));
-
-        $executor = $this->createMock(ToolExecutor::class);
-        $executor->expects($this->once())
-            ->method('execute')
-            ->with('registrar_lectura', ['equipmentId' => 14], $this->anything())
-            ->willReturn(ToolCallResult::success('call_2', 'registrar_lectura', ['readingId' => 99]));
-
-        $registry = new class ($writeTool) implements ToolRegistry {
-            public function __construct(private readonly ToolDefinition $tool) {}
-            public function all(): array { return [$this->tool]; }
-            public function find(string $name): ?ToolDefinition { return $name === $this->tool->name ? $this->tool : null; }
-        };
-
-        $handler = new ProcessMessageHandler(
-            messages: $msgRepo,
-            toolRegistry: $registry,
-            aiProvider: $ai,
-            toolExecutor: $executor,
-            clock: new class implements ChatClock {
-                public function now(): \DateTimeImmutable { return new \DateTimeImmutable(); }
-            },
-            conversations: $convRepo,
-        );
-
-        $actor = ActorContext::fromArray([
-            'user_id' => 1,
-            'company_id' => 1,
-            'super_admin' => false,
-            'all_company_branches' => false,
-            'roles' => ['tecnico'],
-            'permissions' => ['chatbot.usar', 'equipos.ver', 'lecturas.cargar'],
-            'branch_ids' => [1],
-        ]);
-
-        $result = $handler->execute($actor, new SendMessageCommand(
-            conversationId: 1,
-            content: '',
-            confirmedToolCalls: [
-                ['id' => 'call_2', 'name' => 'registrar_lectura', 'arguments' => ['equipmentId' => 14]],
-            ],
-        ));
-
-        $this->assertEmpty($result->pendingToolCalls);
-        $this->assertCount(1, $result->messages);
-        $this->assertSame('assistant', $result->messages[0]->role);
-        $this->assertSame('Lectura registrada.', $result->messages[0]->content);
-    }
-
-    /**
-     * #112: la confirmacion del usuario no reemplaza la autorizacion en servidor.
-     *
-     * El executor tiene `expects(never())`, asi que este test muerde por si solo:
-     * sin la revalidacion, execute() correria la tool y el test falla. Cubre el
-     * caso en que el permiso se pierde o se revoca entre que el modelo propone la
-     * tool y que el cliente POSTea la confirmacion.
-     */
-    public function testConfirmedWriteToolCallIsRejectedWhenActorNoLongerHasThePermission(): void
-    {
-        $writeTool = ToolDefinition::write(
-            name: 'registrar_lectura',
-            description: 'Registra una lectura',
-            parameters: ['equipmentId' => ['type' => 'integer']],
-            permission: 'lecturas.cargar',
-        );
-
-        $appended = [];
-        $msgRepo = $this->createMock(MessageRepository::class);
-        $msgRepo->method('append')->willReturnCallback(function (Message $m) use (&$appended): int {
-            $appended[] = $m;
-            return count($appended);
-        });
-        $msgRepo->method('findForConversation')->willReturn([]);
-
-        $convRepo = $this->createMock(ConversationRepository::class);
-        $convRepo->method('find')->willReturn(
-            Conversation::reconstitute(1, 1, 1, null, new \DateTimeImmutable(), new \DateTimeImmutable())
-        );
-
-        $ai = $this->createMock(AIProvider::class);
-        $ai->method('sendMessage')->willReturn(new AIResponse(content: 'No puedo ejecutar esa acción.'));
-
-        $executor = $this->createMock(ToolExecutor::class);
-        $executor->expects($this->never())->method('execute');
-
-        $registry = new class ($writeTool) implements ToolRegistry {
-            public function __construct(private readonly ToolDefinition $tool) {}
-            public function all(): array { return [$this->tool]; }
-            public function find(string $name): ?ToolDefinition { return $name === $this->tool->name ? $this->tool : null; }
-        };
-
-        $handler = new ProcessMessageHandler(
-            messages: $msgRepo,
-            toolRegistry: $registry,
-            aiProvider: $ai,
-            toolExecutor: $executor,
-            clock: new class implements ChatClock {
-                public function now(): \DateTimeImmutable { return new \DateTimeImmutable(); }
-            },
-            conversations: $convRepo,
-        );
-
-        // El actor conserva chatbot.usar y equipos.ver, pero YA NO tiene lecturas.cargar.
-        $actor = ActorContext::fromArray([
-            'user_id' => 1,
-            'company_id' => 1,
-            'super_admin' => false,
-            'all_company_branches' => false,
-            'roles' => ['tecnico'],
-            'permissions' => ['chatbot.usar', 'equipos.ver'],
-            'branch_ids' => [1],
-        ]);
-
-        $handler->execute($actor, new SendMessageCommand(
-            conversationId: 1,
-            content: '',
-            confirmedToolCalls: [
-                ['id' => 'call_9', 'name' => 'registrar_lectura', 'arguments' => ['equipmentId' => 14]],
-            ],
-        ));
-
-        $toolMessages = array_values(array_filter($appended, static fn (Message $m): bool => $m->role === 'tool'));
-
-        self::assertCount(1, $toolMessages, 'El rechazo debe quedar registrado como mensaje de tool para que el asistente lo explique.');
-        self::assertFalse($toolMessages[0]->toolCalls['success']);
-        self::assertSame('No tenés permiso para ejecutar esta acción.', $toolMessages[0]->toolCalls['error']);
-        self::assertStringContainsString('No tenés permiso', $toolMessages[0]->content);
-    }
-
-    public function testEmptyUserMessageIsNotPersistedOnConfirmation(): void
-    {
-        $msgRepo = $this->createMock(MessageRepository::class);
-        $msgRepo->expects($this->once())
-            ->method('append')
-            ->with($this->callback(function (Message $m) {
-                return $m->role === 'assistant' && $m->content === 'Listo.';
-            }))
-            ->willReturn(1);
-        $msgRepo->method('findForConversation')->willReturn([]);
-
-        $convRepo = $this->createMock(ConversationRepository::class);
-        $convRepo->method('find')->willReturn(
-            Conversation::reconstitute(1, 1, 1, null, new \DateTimeImmutable(), new \DateTimeImmutable())
-        );
-
-        $ai = $this->createMock(AIProvider::class);
-        $ai->method('sendMessage')->willReturn(new AIResponse(content: 'Listo.'));
-
-        $registry = new class implements ToolRegistry {
-            public function all(): array { return []; }
-            public function find(string $name): ?ToolDefinition { return null; }
-        };
-
-        $handler = new ProcessMessageHandler(
-            messages: $msgRepo,
-            toolRegistry: $registry,
-            aiProvider: $ai,
-            toolExecutor: $this->createMock(ToolExecutor::class),
-            clock: new class implements ChatClock {
-                public function now(): \DateTimeImmutable { return new \DateTimeImmutable(); }
-            },
-            conversations: $convRepo,
-        );
-
-        $handler->execute($this->createActor(), new SendMessageCommand(
-            conversationId: 1,
-            content: '',
-            confirmedToolCalls: [],
-        ));
-    }
-
     public function testAccessDeniedWhenConversationBelongsToOtherUserInSameCompany(): void
     {
         $convRepo = $this->createMock(ConversationRepository::class);
-        $convRepo->method('find')->willReturn(
+        $convRepo->method('findOwned')->willReturn(
             $this->conversationOwnedBy(convId: 1, userId: 2, companyId: 1)
         );
 
@@ -412,7 +221,7 @@ final class ProcessMessageHandlerTest extends TestCase
     public function testAccessDeniedWhenConversationBelongsToAnotherCompany(): void
     {
         $convRepo = $this->createMock(ConversationRepository::class);
-        $convRepo->method('find')->willReturn(
+        $convRepo->method('findOwned')->willReturn(
             $this->conversationOwnedBy(convId: 1, userId: 1, companyId: 9)
         );
 
@@ -441,7 +250,7 @@ final class ProcessMessageHandlerTest extends TestCase
     public function testAccessDeniedWhenConversationNotFound(): void
     {
         $convRepo = $this->createMock(ConversationRepository::class);
-        $convRepo->method('find')->willReturn(null);
+        $convRepo->method('findOwned')->willReturn(null);
 
         $handler = new ProcessMessageHandler(
             messages: $this->createMock(MessageRepository::class),
@@ -470,7 +279,7 @@ final class ProcessMessageHandlerTest extends TestCase
         $msgRepo = $this->createMock(MessageRepository::class);
         $msgRepo->method('findForConversation')->willReturn([]);
         $convRepo = $this->createMock(ConversationRepository::class);
-        $convRepo->method('find')->willReturn(
+        $convRepo->method('findOwned')->willReturn(
             $this->conversationOwnedBy(convId: 7, userId: 5, companyId: 1)
         );
         $ai = $this->createMock(AIProvider::class);
@@ -500,18 +309,16 @@ final class ProcessMessageHandlerTest extends TestCase
         $this->assertSame('Hola.', $result->messages[1]->content);
     }
 
-    public function testSuperAdminCanAccessAnyConversation(): void
+    public function testSuperAdminCannotOperateOnAnotherUsersConversation(): void
     {
         $msgRepo = $this->createMock(MessageRepository::class);
         $msgRepo->method('findForConversation')->willReturn([]);
         $convRepo = $this->createMock(ConversationRepository::class);
-        $convRepo->method('find')->willReturn(
+        $convRepo->method('findOwned')->willReturn(
             $this->conversationOwnedBy(convId: 7, userId: 5, companyId: 12)
         );
         $ai = $this->createMock(AIProvider::class);
-        $ai->expects($this->once())
-            ->method('sendMessage')
-            ->willReturn(new AIResponse(content: 'Hola desde superadmin.'));
+        $ai->expects($this->never())->method('sendMessage');
 
         $handler = new ProcessMessageHandler(
             messages: $msgRepo,
@@ -527,12 +334,11 @@ final class ProcessMessageHandlerTest extends TestCase
             conversations: $convRepo,
         );
 
-        $result = $handler->execute(
+        $this->expectException(ChatError::class);
+        $handler->execute(
             $this->createSuperAdmin(),
             new SendMessageCommand(conversationId: 7, content: 'Hola')
         );
-
-        $this->assertSame('Hola desde superadmin.', $result->messages[1]->content);
     }
 
     public function testUsageGuideToolIsExposedToActorWithChatbotPermission(): void
@@ -542,7 +348,7 @@ final class ProcessMessageHandlerTest extends TestCase
         $msgRepo->method('append')->willReturn(1);
 
         $convRepo = $this->createMock(ConversationRepository::class);
-        $convRepo->method('find')->willReturn(
+        $convRepo->method('findOwned')->willReturn(
             $this->conversationOwnedBy(convId: 1, userId: 1, companyId: 1)
         );
 

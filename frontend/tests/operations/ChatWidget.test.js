@@ -20,7 +20,6 @@ describe('ChatWidget', () => {
       global: {
         stubs: {
           ChatMessage: true,
-          ChatToolConfirm: true,
           ChatVoiceButton: true,
         },
       },
@@ -83,4 +82,33 @@ describe('ChatWidget', () => {
     expect(wrapper.text().match(/Ver vencimientos pendientes/g) ?? []).toHaveLength(1)
   })
 
+  it.each([['Confirmar', 'confirm'], ['Cancelar', 'cancel'], ['Corregir', 'correct']])(
+    '%s transmite solo el identificador y la decisión', async (label, action) => {
+      const id = 'a'.repeat(64)
+      const wrapper = await mountWidget('/')
+      await wrapper.get('button[title="Abrir asistente IA"]').trigger('click')
+      await flushPromises()
+      fetch.mockImplementation(async url => ({
+        ok: true,
+        json: async () => url.endsWith('/mensajes') ? {
+          pendingToolCalls: [
+            { name: 'legacy', arguments: { secret: true } },
+            { confirmation_id: id, status: 'PENDIENTE', preview: { summary: 'Revisión de prueba' }, arguments: { extra: true } },
+          ],
+        } : { confirmation_id: id, status: action === 'confirm' ? 'EJECUTADA' : 'CANCELADA' },
+      }))
+      await wrapper.get('#chat-message-input').setValue('Prueba')
+      await wrapper.get('form').trigger('submit')
+      await flushPromises()
+      expect(wrapper.text()).not.toContain('legacy')
+      const button = wrapper.findAll('button').find(item => item.text() === label)
+      await button.trigger('click')
+      await flushPromises()
+      const calls = fetch.mock.calls.filter(([url]) => url.endsWith('/confirmar'))
+      expect(calls).toHaveLength(1)
+      expect([...calls[0][1].body]).toEqual([['confirmation_id', id], ['action', action]])
+      expect(wrapper.text()).not.toContain('Revisión de prueba')
+      wrapper.unmount()
+    },
+  )
 })

@@ -1,0 +1,1 @@
+import{b as o}from"./main-Bk0VgP39.js";import"./vendor-B594v3Eo.js";import"./admin-CYHLgXxo.js";import"./chatbot-BOpoW2OQ.js";import"./reports-9gppZrmk.js";const i=Object.freeze({...o,key:"platform"});export{i as default};

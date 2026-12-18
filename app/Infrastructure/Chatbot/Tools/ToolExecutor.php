@@ -6,6 +6,8 @@ namespace App\Infrastructure\Chatbot\Tools;
 
 use App\Application\Assets\Port\EquipmentListReadModel;
 use App\Application\Chatbot\Port\ToolExecutor as ToolExecutorPort;
+use App\Application\Chatbot\Port\ToolRegistry;
+use App\Application\Chatbot\Support\ReadToolPolicy;
 use App\Application\Identity\ActorContext;
 use App\Domain\Chatbot\ToolCallResult;
 use App\Domain\Chatbot\ToolHandler;
@@ -17,8 +19,10 @@ final class ToolExecutor implements ToolExecutorPort
     /** @var array<string, ToolHandler> */
     private array $handlers = [];
 
-    public function __construct(EquipmentListReadModel $equipmentListReadModel)
-    {
+    public function __construct(
+        EquipmentListReadModel $equipmentListReadModel,
+        private readonly ToolRegistry $registry = new StaticToolRegistry(),
+    ) {
         $links = new ChatbotEntityLinkBuilder();
         $this->handlers['buscar_equipo'] = new SearchEquipmentTool($equipmentListReadModel, $links);
         $this->handlers['consultar_equipo'] = new ConsultEquipmentTool($links);
@@ -81,16 +85,18 @@ final class ToolExecutor implements ToolExecutorPort
 
     public function execute(string $toolName, array $args, ActorContext $actor): ToolCallResult
     {
+        $definition = $this->registry->find($toolName);
         $handler = $this->handlers[$toolName] ?? null;
-        if ($handler === null) {
-            return ToolCallResult::failure('unknown', $toolName, "Tool '{$toolName}' no encontrada o inactiva.");
+        if ($handler === null || ! ReadToolPolicy::available($definition, $actor)
+            || $definition->name !== $toolName || ! ReadToolPolicy::validArguments($definition, $args)) {
+            return ToolCallResult::failure('invalid', $toolName, 'La consulta no está disponible con esos datos.');
         }
 
         try {
             $result = $handler->execute($args, $actor);
             return ToolCallResult::success('exec_' . uniqid(), $toolName, $result);
-        } catch (\Throwable $e) {
-            return ToolCallResult::failure('error_' . uniqid(), $toolName, $e->getMessage());
+        } catch (\Throwable) {
+            return ToolCallResult::failure('error_' . uniqid(), $toolName, 'No se pudo completar la consulta.');
         }
     }
 }

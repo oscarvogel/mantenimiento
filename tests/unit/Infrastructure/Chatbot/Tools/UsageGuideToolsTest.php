@@ -108,15 +108,25 @@ final class UsageGuideToolsTest extends TestCase
         self::assertArrayNotHasKey('steps', $result->result);
     }
 
-    public function testGetToolReturnsNotFoundForUnknownOrMissingKey(): void
+    public function testGetToolDistinguishesUnknownKeyFromMissingRequiredArgument(): void
     {
         $executor = new ToolExecutor($this->createMock(EquipmentListReadModel::class));
 
-        foreach ([['guide_key' => 'viajes.inexistente'], []] as $args) {
-            $result = $executor->execute('consultar_guia_de_uso', $args, $this->actor());
-            self::assertTrue($result->success);
-            self::assertSame('not_found', $result->result['status']);
-            self::assertArrayNotHasKey('links', $result->result);
-        }
+        $result = $executor->execute('consultar_guia_de_uso', ['guide_key' => 'viajes.inexistente'], $this->actor());
+        self::assertTrue($result->success);
+        self::assertSame('not_found', $result->result['status']);
+        self::assertArrayNotHasKey('links', $result->result);
+        self::assertFalse($executor->execute('consultar_guia_de_uso', [], $this->actor())->success);
+    }
+
+    public function testExecutorRefusesAWriteEvenIfAMatchingHandlerExists(): void
+    {
+        $registry = new StaticToolRegistry();
+        $registry->register(\App\Domain\Chatbot\ToolDefinition::write(
+            'listar_guias_de_uso', 'Escritura', [], 'chatbot.usar', false,
+        ));
+        $executor = new ToolExecutor($this->createMock(EquipmentListReadModel::class), $registry);
+
+        self::assertFalse($executor->execute('listar_guias_de_uso', [], $this->actor())->success);
     }
 }
