@@ -214,6 +214,8 @@ export function normalizeAppShellPayload(payload) {
       href: item.disabled ? null : item.href,
     })),
     homeUrl: source.homeUrl ? asUrl(source.homeUrl, '#') : null,
+    chatScreen: asText(source.chatScreen, ''),
+    workspaceUrl: source.workspaceUrl ? asUrl(source.workspaceUrl, '#') : null,
     equipmentSearchUrl: source.equipmentSearchUrl ? asUrl(source.equipmentSearchUrl, '#') : null,
     notifications: notifications
       ? {

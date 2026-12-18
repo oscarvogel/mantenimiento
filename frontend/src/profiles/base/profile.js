@@ -1,3 +1,4 @@
+import { defineAsyncComponent } from 'vue'
 import App from '../../App.vue'
 import ManagerialApp from '../../ManagerialApp.vue'
 import ApplicationShell from '../../components/ApplicationShell.vue'
@@ -12,6 +13,7 @@ import CommandCenterPage from '../../pages/platform/CommandCenterPage.vue'
 
 const basePages = Object.freeze({
   ...operationPageComponents,
+  chatbot: defineAsyncComponent(() => import('../../pages/operations/ChatbotPage.vue')),
   ...facturacionPageComponents,
   ...adminPagesByType,
   ...managerialPagesByType,

@@ -100,12 +100,21 @@ TXT;
         private readonly ToolExecutor $toolExecutor,
         private readonly ChatClock $clock,
         private readonly ConversationRepository $conversations,
+        private readonly ?\App\Application\Chatbot\Usage\ChatUsage $usage = null,
     ) {}
 
     public function execute(ActorContext $actor, SendMessageCommand $command, ?callable $onChunk = null): MessageProcessedResult
     {
         $this->assertAccessibleConversation($actor, $command->conversationId);
+        if ($this->usage !== null) {
+            return $this->usage->run($actor, $command->conversationId,
+                fn (AIProvider $provider) => $this->process($actor, $command, $onChunk, $provider));
+        }
+        return $this->process($actor, $command, $onChunk, $this->aiProvider);
+    }
 
+    private function process(ActorContext $actor, SendMessageCommand $command, ?callable $onChunk, AIProvider $provider): MessageProcessedResult
+    {
         $userMessage = Message::user($command->conversationId, $command->content);
         $this->messages->append($userMessage);
 
@@ -129,10 +138,11 @@ TXT;
         $toolsForUser = \App\Application\Chatbot\Catalog\ReadCapabilitySelector::select(
             $this->toolRegistry, $actor, $command->content, $command->screen,
         );
-        $aiResponse = $this->askProvider($providerMessages, $toolsForUser, $onChunk);
+        $aiResponse = $this->askProvider($provider, $providerMessages, $toolsForUser, $onChunk);
 
         $round = 0;
         $turnToolMessages = [];
+        $readResults = [];
         while ($aiResponse->toolCalls !== []) {
             if ($round >= self::MAX_TOOL_ROUNDS) {
                 throw ChatError::providerError('Se alcanzó el límite de pasos de herramientas para esta consulta.');
@@ -165,6 +175,7 @@ TXT;
 
             foreach ($currentToolCalls as $tc) {
                 $result = $this->executeRead($tc['name'], $tc['arguments'], $actor);
+                $readResults[] = $result;
                 $toolMsg = $this->buildToolMessage($command->conversationId, $tc, $result);
                 $this->messages->append($toolMsg);
                 $turnToolMessages[] = $toolMsg;
@@ -176,7 +187,7 @@ TXT;
                 $providerMessages[] = $providerToolMessage;
             }
 
-            $aiResponse = $this->askProvider($this->withSystemPrompt($providerMessages), $toolsForUser, $onChunk);
+            $aiResponse = $this->askProvider($provider, $this->withSystemPrompt($providerMessages), $toolsForUser, $onChunk);
         }
 
         $assistantMessage = Message::assistant(
@@ -189,7 +200,7 @@ TXT;
         );
         $this->messages->append($assistantMessage);
 
-        return new MessageProcessedResult(messages: [$userMessage, $assistantMessage], streaming: $onChunk !== null);
+        return new MessageProcessedResult(messages: [$userMessage, $assistantMessage], streaming: $onChunk !== null, readResults: $readResults);
     }
 
     private function tryHandleOperationalPrioritization(
@@ -394,7 +405,7 @@ TXT;
                     $text .= ' Encontré como posibles coincidencias: ' . implode(', ', $labels) . '. Confirmame cuál querés consultar.';
                 }
             }
-            return $this->finishDeterministic($command->conversationId, $userMessage, $text);
+            return $this->finishDeterministic($command->conversationId, $userMessage, $text, [$searchResult]);
         }
 
         $equipment = $items[0];
@@ -460,7 +471,7 @@ TXT;
             $text .= "\n\n[Ver equipo](" . $detail . ')';
         }
 
-        return $this->finishDeterministic($command->conversationId, $userMessage, $text);
+        return $this->finishDeterministic($command->conversationId, $userMessage, $text, [$metricResult]);
     }
 
     private function extractExplicitIdentifierForMeasurement(string $content, int $conversationId): ?string
@@ -560,13 +571,13 @@ TXT;
         return false;
     }
 
-    private function finishDeterministic(int $conversationId, Message $userMessage, string $content): MessageProcessedResult
+    private function finishDeterministic(int $conversationId, Message $userMessage, string $content, array $readResults = []): MessageProcessedResult
     {
         $history = $this->messages->findForConversation($conversationId, limit: 20);
         $assistant = Message::assistant($conversationId, $this->guardAssistantContent($content, $history));
         $this->messages->append($assistant);
 
-        return new MessageProcessedResult(messages: [$userMessage, $assistant], streaming: false);
+        return new MessageProcessedResult(messages: [$userMessage, $assistant], streaming: false, readResults: $readResults);
     }
 
     private function executeRead(string $name, array $arguments, ActorContext $actor): ToolCallResult
@@ -781,10 +792,10 @@ TXT;
         ];
     }
 
-    private function askProvider(array $providerMessages, array $tools, ?callable $onChunk): AIResponse
+    private function askProvider(AIProvider $provider, array $providerMessages, array $tools, ?callable $onChunk): AIResponse
     {
         return $onChunk === null
-            ? $this->aiProvider->sendMessage($providerMessages, $tools)
-            : $this->aiProvider->sendMessageStreaming($providerMessages, $tools, $onChunk);
+            ? $provider->sendMessage($providerMessages, $tools)
+            : $provider->sendMessageStreaming($providerMessages, $tools, $onChunk);
     }
 }

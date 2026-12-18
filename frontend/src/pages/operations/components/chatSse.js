@@ -11,7 +11,7 @@ export function parseChatSseBlock(block) {
     if (line.startsWith('event:')) {
       event = line.slice(6).trim()
     } else if (line.startsWith('data:')) {
-      data += (data ? '\n' : '') + line.slice(5).trim()
+      data += (data ? '\n' : '') + line.slice(5).replace(/^ /, '')
     }
   }
   return { event, data }
@@ -28,7 +28,7 @@ export function applyChatSseBlock(block, current) {
   const state = { ...current }
 
   if (event === 'chunk') {
-    state.streamingText += data
+    state.streamingText += unescapeChatSseData(data)
     state.content = state.streamingText
   } else if (event === 'final') {
     const finalText = unescapeChatSseData(data)
@@ -41,6 +41,10 @@ export function applyChatSseBlock(block, current) {
     } catch (e) {
       console.warn('SSE pending_tools no parseable', e)
     }
+  } else if (event === 'tables') {
+    state.tables = JSON.parse(data)
+  } else if (event === 'screen_events') {
+    state.events = JSON.parse(data)
   } else if (event === 'error') {
     state.error = data
   } else if (event === 'done') {
@@ -51,4 +55,29 @@ export function applyChatSseBlock(block, current) {
   }
 
   return { changed: true, state }
+}
+
+export async function readChatStream(response, onText) {
+  const reader = response.body.getReader()
+  const decoder = new TextDecoder()
+  let buffer = ''
+  let state = { streamingText: '', pendingTools: [], events: [] }
+  try {
+    while (!state.done) {
+      const { done, value } = await reader.read()
+      buffer += decoder.decode(value, { stream: !done })
+      const blocks = buffer.split(/\r?\n\r?\n/)
+      buffer = blocks.pop()
+      for (const block of blocks) {
+        const previous = state.streamingText
+        state = applyChatSseBlock(block, state).state
+        if (state.error) throw new Error(state.error)
+        if (previous !== state.streamingText) onText(state.streamingText)
+      }
+      if (done && !state.done) throw new Error('Se interrumpió la respuesta')
+    }
+    return { tables: state.tables, messages: [{ role: 'assistant', content: state.content }], pendingToolCalls: state.pendingTools, screen_events: state.events }
+  } finally {
+    reader.releaseLock()
+  }
 }

@@ -8,7 +8,7 @@
           ? 'bg-surface-muted text-ink'
           : 'bg-warning-subtle text-warning-foreground text-xs'"
     >
-      <div v-if="message.role === 'assistant'" class="prose prose-sm max-w-none break-words">
+      <div v-if="message.role === 'assistant' && !streaming" class="prose prose-sm max-w-none break-words">
         <template v-for="(line, lineIndex) in renderedLines" :key="`line-${lineIndex}`">
           <template v-for="(token, tokenIndex) in line" :key="`token-${lineIndex}-${tokenIndex}`">
             <a
@@ -26,12 +26,33 @@
         </template>
       </div>
       <div v-else>{{ message.content }}</div>
+      <div v-for="(table, i) in message.tables" :key="i" class="mt-3 overflow-x-auto">
+        <table class="w-full text-left text-xs">
+          <caption class="mb-1 text-left font-semibold">{{ table.title }}</caption>
+          <thead><tr><th v-for="label in table.columns" :key="label" class="p-2">{{ label }}</th></tr></thead>
+          <tbody>
+            <tr v-for="(row, n) in table.rows" :key="n" class="border-t border-border">
+              <td v-for="(value, j) in row.cells" :key="j" class="p-2">
+                <a v-if="j === 0 && internalLink(row.url)" :href="row.url" class="text-primary underline">{{ value }}</a>
+                <template v-else>{{ value }}</template>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
       <div v-if="message.role === 'assistant' && streaming" class="ml-0.5 inline-block h-4 w-2 animate-pulse bg-ink-subtle" />
     </div>
   </div>
 </template>
 
 <script setup>
+function internalLink(url) {
+  if (!url) return false
+  try {
+    const target = new URL(url, location.href)
+    return target.origin === location.origin && ['http:', 'https:'].includes(target.protocol)
+  } catch { return false }
+}
 import { computed } from 'vue'
 
 const props = defineProps({

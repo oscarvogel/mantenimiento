@@ -10,22 +10,24 @@
   <div
     v-if="isOpen"
 :class="[
-      'fixed z-50 flex flex-col border border-border bg-surface-raised shadow-2xl transition-all',
-      isMaximized
+      embedded ? 'flex min-h-0 flex-1 flex-col bg-surface-raised' : 'fixed z-50 flex flex-col border border-border bg-surface-raised shadow-2xl transition-all',
+      embedded ? '' : isMaximized
         ? 'inset-2 h-[calc(100dvh-1rem)] rounded-2xl sm:inset-6 sm:h-[calc(100dvh-3rem)]'
         : 'inset-x-4 bottom-4 h-[min(500px,calc(100dvh-2rem))] rounded-2xl sm:inset-x-auto sm:right-6 sm:w-96'
     ]"
-    role="dialog"
-    aria-modal="true"
-    aria-labelledby="chat-widget-title"
+    :role="embedded ? 'region' : 'dialog'"
+    :aria-modal="embedded ? undefined : true"
+    aria-label="Asistente IA"
   >
-    <div class="flex items-center justify-between rounded-t-2xl border-b border-primary/30 bg-primary px-4 py-3 text-primary-foreground">
+    <div v-if="!embedded" class="flex items-center justify-between rounded-t-2xl border-b border-primary/30 bg-primary px-4 py-3 text-primary-foreground">
       <div class="flex items-center gap-2">
         <ChatRobot variant="fab" :state="robotState" />
         <span id="chat-widget-title" class="font-medium text-sm">Asistente IA</span>
         <span v-if="!isConnected" class="rounded bg-danger px-1.5 py-0.5 text-xs text-danger-foreground">offline</span>
       </div>
       <div class="flex items-center gap-1">
+        <a v-if="workspaceUrl && conversationId" :href="workspaceUrl + '?conversation=' + conversationId + '&screen=' + safeScreen"
+          class="text-xs underline" aria-label="Abrir en pantalla completa">Abrir Centro</a>
         <button
           type="button"
           @click="isMaximized = !isMaximized"
@@ -50,7 +52,7 @@
 
     <div ref="messagesContainer" class="flex-1 overflow-y-auto p-4 space-y-3" role="log" aria-live="polite" aria-relevant="additions text">
       <div
-        v-if="messages.length <= 1 && pendingToolCalls.length === 0"
+        v-if="!embedded && messages.length <= 1 && pendingToolCalls.length === 0"
         class="flex flex-col items-center gap-1 py-2 text-center"
         aria-hidden="true"
       >
@@ -63,6 +65,7 @@
       >
         Mostrando los últimos {{ CHAT_VISIBLE_HISTORY_LIMIT }} mensajes
       </div>
+      <slot v-if="embedded && messages.length === 0" name="welcome" />
       <ChatMessage
         v-for="msg in messages"
         :key="msg.tempId"
@@ -135,10 +138,12 @@
     </div>
 
     <div class="border-t border-border p-3">
+      <slot name="tools" :text="input" :busy="loading" :conversation="conversationId" />
       <form @submit.prevent="sendMessage" class="flex items-center gap-2">
         <ChatVoiceButton @transcript="onVoiceTranscript" />
         <label for="chat-message-input" class="sr-only">Mensaje para el asistente</label>
         <input
+          ref="composer"
           id="chat-message-input"
           v-model="input"
           type="text"
@@ -163,6 +168,7 @@
 </template>
 
 <script setup>
+import { readChatStream } from './chatSse.js'
 import { primaryButton } from '../../../ui/buttons.js'
 import { ref, nextTick, onMounted, onBeforeUnmount } from 'vue'
 import ChatMessage from './ChatMessage.vue'
@@ -171,18 +177,25 @@ import ChatVoiceButton from './ChatVoiceButton.vue'
 import ChatRobot from './ChatRobot.vue'
 import ChatLauncher from './ChatLauncher.vue'
 
-const REQUEST_TIMEOUT_MS = 30000
+const REQUEST_TIMEOUT_MS = 60000
 const CHAT_STORAGE_KEY = 'mantenimiento.chatbot.conv'
 const CHAT_VISIBLE_HISTORY_LIMIT = 10
 const appBaseUrl = (document.body?.dataset?.baseUrl ?? '/').replace(/\/?$/, '/')
 const CHATBOT_BASE_PATH = `${appBaseUrl}mantenimiento/chatbot`
 
 const props = defineProps({
+  embedded: Boolean,
+  initialId: Number,
+  workspaceUrl: String,
+  screen: String,
   autoOpen: { type: Boolean, default: false },
   launcherTarget: { type: Object, default: null },
 })
 
-const isOpen = ref(props.autoOpen)
+const emit = defineEmits(['active', 'refresh', 'sent'])
+const composer = ref(null)
+const safeScreen = ['equipment', 'work-orders', 'trips-operations', 'plans', 'quick-readings', 'dashboard', 'chatbot'].includes(props.screen) ? props.screen : ''
+const isOpen = ref(props.autoOpen || props.embedded)
 const messages = ref([])
 const pendingToolCalls = ref([])
 const input = ref('')
@@ -290,10 +303,12 @@ const startConversation = async () => {
     }
     const data = await res.json()
     conversationId.value = data.conversation.id
+    emit('active', conversationId.value)
+    emit('refresh')
     try {
       window.localStorage.setItem(CHAT_STORAGE_KEY, String(conversationId.value))
     } catch (_) { /* ignorar errores de storage */ }
-    messages.value.push({
+    if (!props.embedded) messages.value.push({
       tempId: ++tempIdCounter,
       role: 'assistant',
       content: 'Hola, soy tu asistente de mantenimiento. ¿En qué puedo ayudarte?',
@@ -309,10 +324,10 @@ const startConversation = async () => {
   }
 }
 
-const restoreConversation = async () => {
-  let stored = null
+const restoreConversation = async (id = props.initialId) => {
+  let stored = id
   try {
-    stored = window.localStorage.getItem(CHAT_STORAGE_KEY)
+    stored ||= window.localStorage.getItem(CHAT_STORAGE_KEY)
   } catch (_) { /* ignorar */ }
   if (!stored) return false
   const convId = parseInt(stored, 10)
@@ -329,14 +344,16 @@ const restoreConversation = async () => {
       return false
     }
     const data = await res.json()
-    if (!data.messages || data.messages.length === 0) {
+    if (!Array.isArray(data.messages) || (!props.embedded && data.messages.length === 0)) {
       try { window.localStorage.removeItem(CHAT_STORAGE_KEY) } catch (_) {}
       return false
     }
 
     conversationId.value = convId
-    const recentMessages = data.messages.slice(-CHAT_VISIBLE_HISTORY_LIMIT)
-    historyTruncated.value = data.messages.length > CHAT_VISIBLE_HISTORY_LIMIT
+    emit('active', convId)
+    try { window.localStorage.setItem(CHAT_STORAGE_KEY, String(convId)) } catch {}
+    const recentMessages = props.embedded ? data.messages : data.messages.slice(-CHAT_VISIBLE_HISTORY_LIMIT)
+    historyTruncated.value = !props.embedded && data.messages.length > CHAT_VISIBLE_HISTORY_LIMIT
     messages.value = recentMessages.map((m) => ({
       tempId: ++tempIdCounter,
       role: m.role,
@@ -364,6 +381,10 @@ const abortActive = () => {
 
 const sendMessage = async () => {
   if (!input.value.trim() || loading.value) return
+  if (!conversationId.value) {
+    lastError.value = 'Iniciá una conversación antes de enviar el mensaje.'
+    return
+  }
 
   abortActive()
 
@@ -389,32 +410,39 @@ const sendMessage = async () => {
   messages.value.push(streamingMsg)
   scrollToBottom()
 
+  let timeoutId
   try {
     const body = new FormData()
     body.append('conversationId', String(conversationId.value ?? ''))
     body.append('content', sentContent)
+    if (safeScreen) body.append('screen', safeScreen)
+    const stream = props.embedded || !!props.workspaceUrl
 
     activeController = new AbortController()
-    const timeoutId = setTimeout(() => {
+    timeoutId = setTimeout(() => {
       if (activeController) {
         try { activeController.abort('timeout') } catch (_) { /* noop */ }
       }
     }, REQUEST_TIMEOUT_MS)
 
     const csrfToken = getCsrfToken()
-    const res = await fetch(`${CHATBOT_BASE_PATH}/mensajes`, {
+    const res = await fetch(`${CHATBOT_BASE_PATH}/mensajes${stream ? '/stream' : ''}`, {
       method: 'POST',
       body,
       credentials: 'same-origin',
-      headers: { 'X-CSRF-TOKEN': csrfToken, 'Accept': 'application/json' },
+      headers: { 'X-CSRF-TOKEN': csrfToken, 'Accept': stream ? 'text/event-stream' : 'application/json' },
       signal: activeController.signal,
     })
-    clearTimeout(timeoutId)
 
     if (res.status === 429) throw new Error('Alcanzaste el límite de consultas. Esperá un minuto')
     if (!res.ok) throw new Error('No se pudo procesar el mensaje')
 
-    const data = await res.json()
+    const data = stream ? await readChatStream(res, text => {
+      streamingText.value = text
+      const current = messages.value.find(m => m.tempId === streamingMsg.tempId)
+      if (current) current.content = text
+      scrollToBottom()
+    }) : await res.json()
     if (data.error) {
       throw new Error(data.error)
     }
@@ -435,9 +463,12 @@ const sendMessage = async () => {
         tempId: streamingMsg.tempId,
         role: 'assistant',
         content: assistantText,
+        tables: data.tables,
         streaming: false,
       }
     }
+    emit('sent')
+    if (data.screen_events?.some(e => e.type === 'refresh' && e.target === 'conversations')) emit('refresh')
     showRobotSuccessBriefly()
     fetchBriefing()
   } catch (e) {
@@ -450,8 +481,10 @@ const sendMessage = async () => {
       robotState.value = typeof navigator !== 'undefined' && navigator.onLine === false ? 'offline' : 'error'
       lastError.value = `No pude comunicarme con el asistente. (${e.message}). Reintentá.`
     }
-    streamingMsg.streaming = false
+    input.value = sentContent
+    messages.value = messages.value.filter(m => m.tempId !== streamingMsg.tempId && m.tempId !== userMsg.tempId)
   } finally {
+    clearTimeout(timeoutId)
     loading.value = false
     streamingText.value = ''
     activeController = null
@@ -512,8 +545,45 @@ const onVoiceTranscript = (text) => {
   sendMessage()
 }
 
-onMounted(() => {
-  if (isOpen.value) ensureConversation()
+const openConversation = async (id, text = '') => {
+  if (loading.value) return false
+  loading.value = true
+  lastError.value = ''
+  try {
+    if (id && !(await restoreConversation(id))) {
+      lastError.value = 'No se pudo abrir la conversación. Actualizá la lista.'
+      return false
+    }
+    if (!id) {
+      conversationId.value = null
+      messages.value = []
+      await startConversation()
+      if (!conversationId.value) return false
+    }
+    pendingToolCalls.value = []
+    briefingDismissed.value = !!messages.value.length
+    input.value = text
+    await nextTick()
+    return true
+  } finally {
+    loading.value = false
+    nextTick(() => composer.value?.focus())
+  }
+}
+function compose(text) {
+  if (loading.value) return
+  input.value = text
+  composer.value?.focus()
+}
+defineExpose({ openConversation, compose, input, loading })
+
+onMounted(async () => {
+  if (props.embedded) {
+    loading.value = true
+    if (!(await restoreConversation())) await startConversation()
+    loading.value = false
+    briefingDismissed.value = !!messages.value.length
+  } else if (isOpen.value) ensureConversation()
   window.addEventListener('beforeunload', abortActive)
 })
 
