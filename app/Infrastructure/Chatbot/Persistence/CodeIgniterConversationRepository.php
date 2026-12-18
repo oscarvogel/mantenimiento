@@ -71,7 +71,7 @@ final class CodeIgniterConversationRepository implements ConversationRepository
         $rows = $this->database->table('conversaciones')
             ->where('usuario_id', $usuarioId)
             ->where('empresa_id', $empresaId)
-            ->orderBy('updated_at', 'DESC')
+            ->orderBy('updated_at', 'DESC')->orderBy('id', 'DESC')
             ->limit($limit, $offset)
             ->get()
             ->getResultArray();

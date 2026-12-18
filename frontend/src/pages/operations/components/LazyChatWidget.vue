@@ -3,6 +3,8 @@ import { defineAsyncComponent, onMounted, ref } from 'vue'
 import ChatLauncher from './ChatLauncher.vue'
 
 defineProps({
+  workspaceUrl: String,
+  screen: String,
   launcherTarget: { type: Object, default: null },
 })
 
@@ -35,6 +37,6 @@ onMounted(loadBriefing)
 </script>
 
 <template>
-  <ChatWidget v-if="loaded" :auto-open="true" :launcher-target="launcherTarget" />
+  <ChatWidget v-if="loaded" :auto-open="true" :workspace-url="workspaceUrl" :screen="screen" :launcher-target="launcherTarget" />
   <ChatLauncher v-else :target="launcherTarget" :unread="unread" @open="load" />
 </template>

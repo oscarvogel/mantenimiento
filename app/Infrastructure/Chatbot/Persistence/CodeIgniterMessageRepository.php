@@ -26,14 +26,21 @@ final class CodeIgniterMessageRepository implements MessageRepository
             'created_at' => $message->createdAt->format('Y-m-d H:i:s'),
         ]);
 
-        return (int) $this->database->insertID();
+        $id = (int) $this->database->insertID();
+        if ($message->role === 'user') {
+            $conversation = $this->database->table('conversaciones')->where('id', $message->conversationId);
+            $conversation->update(['updated_at' => $message->createdAt->format('Y-m-d H:i:s')]);
+            $this->database->table('conversaciones')->where('id', $message->conversationId)
+                ->where('titulo', null)->update(['titulo' => mb_substr(trim($message->content), 0, 64)]);
+        }
+        return $id;
     }
 
     public function findForConversation(int $conversationId, int $limit = 50, int $offset = 0): array
     {
         $rows = $this->database->table('mensajes')
             ->where('conversacion_id', $conversationId)
-            ->orderBy('created_at', 'ASC')
+            ->orderBy('created_at', 'DESC')->orderBy('id', 'DESC')
             ->limit($limit, $offset)
             ->get()
             ->getResultArray();
@@ -47,7 +54,7 @@ final class CodeIgniterMessageRepository implements MessageRepository
             toolCallId: $row['tool_call_id'],
             tokensUsed: $row['tokens_used'] !== null ? (int) $row['tokens_used'] : null,
             createdAt: new \DateTimeImmutable($row['created_at']),
-        ), $rows);
+        ), array_reverse($rows));
     }
 
     /**

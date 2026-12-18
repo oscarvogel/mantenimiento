@@ -1307,7 +1307,10 @@ public static function getEquipmentTelemetry(bool $getShared = true): \App\Appli
             return static::getSharedInstance('platformModuleCatalog');
         }
 
-        return new GetPlatformModuleCatalog();
+        return new GetPlatformModuleCatalog(static fn (int $company): bool =>
+            filter_var(env('ai.workspaceEnabled', false), FILTER_VALIDATE_BOOL)
+            && (new \App\Application\AI\CompanyAiAccess(db_connect()))->isEnabledForCompany($company)
+        );
     }
 
     public static function portalHome(bool $getShared = true): \App\Application\Platform\GetPortalHome
@@ -3142,6 +3145,29 @@ return new AsignarPlan(
         );
     }
 
+    public static function chatWorkspace(bool $getShared = true): \App\Application\Chatbot\ChatWorkspace
+    {
+        return $getShared ? static::getSharedInstance('chatWorkspace') : new \App\Application\Chatbot\ChatWorkspace(
+            new \App\Infrastructure\Chatbot\Persistence\CodeIgniterConversationRepository(db_connect()),
+            new \App\Infrastructure\Chatbot\Persistence\CodeIgniterDraftStore(db_connect()),
+        );
+    }
+
+    public static function chatEntityResolver(bool $getShared = true): \App\Application\Chatbot\ResolveEntity
+    {
+        return $getShared ? static::getSharedInstance('chatEntityResolver') : new \App\Application\Chatbot\ResolveEntity(
+            new \App\Infrastructure\Chatbot\CodeIgniterEntityLookup(db_connect()),
+        );
+    }
+
+    public static function chatUsage(bool $getShared = true): \App\Application\Chatbot\Usage\ChatUsage
+    {
+        return $getShared ? static::getSharedInstance('chatUsage') : new \App\Application\Chatbot\Usage\ChatUsage(
+            new \App\Infrastructure\Chatbot\Persistence\CodeIgniterUsageStore(db_connect()),
+            new \App\Infrastructure\Chatbot\AI\CompanyProviderFactory(),
+        );
+    }
+
     public static function processMessage(bool $getShared = true): \App\Application\Chatbot\Handler\ProcessMessageHandler
     {
         if ($getShared) {
@@ -3163,6 +3189,7 @@ return new AsignarPlan(
             ),
             new \App\Infrastructure\Chatbot\Persistence\SystemChatClock(),
             new \App\Infrastructure\Chatbot\Persistence\CodeIgniterConversationRepository($database),
+            usage: static::chatUsage(),
         );
     }
 

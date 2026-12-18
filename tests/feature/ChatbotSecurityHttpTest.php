@@ -46,6 +46,7 @@ final class ChatbotSecurityHttpTest extends CIUnitTestCase
             'usuario_roles' => 'usuario_id INTEGER, rol_id INTEGER',
             'rol_permisos' => 'rol_id INTEGER, permiso_id INTEGER',
             'usuario_sucursales' => 'usuario_id INTEGER, sucursal_id INTEGER',
+            'mensajes' => 'id INTEGER PRIMARY KEY, conversacion_id INTEGER, role TEXT, content TEXT, tool_calls TEXT, tool_call_id TEXT, tokens_used INTEGER, created_at DATETIME',
             'conversaciones' => 'id INTEGER PRIMARY KEY, empresa_id INTEGER, usuario_id INTEGER, titulo TEXT, created_at DATETIME, updated_at DATETIME',
         ];
         foreach ($schema as $name => $fields) {
@@ -64,6 +65,10 @@ final class ChatbotSecurityHttpTest extends CIUnitTestCase
         require_once APPPATH . 'Database/Migrations/2026-12-17-235500_CreateChatbotRequestLimits.php';
         (new CreateChatbotConfirmations(Database::forge($db)))->up();
         (new CreateChatbotRequestLimits(Database::forge($db)))->up();
+        require_once APPPATH . 'Database/Migrations/2026-12-18-120200_CreateChatbotDrafts.php';
+        require_once APPPATH . 'Database/Migrations/2026-12-18-120300_CreateChatbotUsage.php';
+        (new \App\Database\Migrations\CreateChatbotDrafts(Database::forge($db)))->up();
+        (new \App\Database\Migrations\CreateChatbotUsage(Database::forge($db)))->up();
         $this->withSession(['usuario_id' => 12]);
     }
 
@@ -71,7 +76,7 @@ final class ChatbotSecurityHttpTest extends CIUnitTestCase
     {
         if (isset($this->database)) {
             $forge = Database::forge($this->database);
-            foreach (['chatbot_confirmaciones','chatbot_limites','conversaciones','usuario_sucursales',
+            foreach (['chatbot_borradores', 'chatbot_consumo', 'chatbot_confirmaciones','chatbot_limites','mensajes','conversaciones','usuario_sucursales',
                 'rol_permisos','usuario_roles','permisos','roles','usuarios','sucursales','empresas'] as $name) {
                 $forge->dropTable($name, true);
             }
@@ -97,6 +102,72 @@ final class ChatbotSecurityHttpTest extends CIUnitTestCase
         }
         $this->submit('mensajes', ['conversationId' => '3', 'content' => str_repeat('a', 16001)])->assertStatus(422);
         self::assertSame(0, $this->database->table('chatbot_confirmaciones')->countAllResults());
+    }
+
+    public function testHistoryShowsLatestPageInChronologicalOrderWithoutInternalMessages(): void
+    {
+        $repo = new \App\Infrastructure\Chatbot\Persistence\CodeIgniterMessageRepository($this->database);
+        $repo->append(\App\Domain\Chatbot\Message::user(3, 'Primera consulta'));
+        $repo->append(\App\Domain\Chatbot\Message::user(3, 'Última consulta'));
+        $repo->append(\App\Domain\Chatbot\Message::system(3, 'Interno'));
+        $repo->append(\App\Domain\Chatbot\Message::assistant(3, 'Respuesta'));
+        $response = $this->get(self::BASE . 'historial?conversationId=3&limit=3');
+        $response->assertStatus(200);
+        $data = json_decode($response->getJSON(), true);
+        self::assertSame(['Última consulta', 'Respuesta'], array_column($data['messages'], 'content'));
+    }
+
+    public function testWorkspaceRequiresBothCompanyAccessAndRollout(): void
+    {
+        Services::injectMock('platformModuleCatalog', new \App\Application\Platform\GetPlatformModuleCatalog());
+        $this->get(self::BASE . 'espacio')->assertStatus(403);
+        $this->submit('borradores', [])->assertStatus(403);
+        $this->get(self::BASE . 'consumo')->assertStatus(403);
+        $this->enableWorkspace();
+        $this->database->table('empresas')->where('id', 7)->update(['ia_habilitada' => 0]);
+        $this->get(self::BASE . 'espacio')->assertStatus(403);
+    }
+
+    private function enableWorkspace(): void
+    {
+        Services::injectMock('platformModuleCatalog', new \App\Application\Platform\GetPlatformModuleCatalog(
+            static fn (int $id) => $id === 7,
+        ));
+    }
+
+    public function testDraftLifecycleAndOptimisticLock(): void
+    {
+        $this->enableWorkspace();
+        $draft = ['conversationId' => '3', 'state' => 'borrador', 'content' => 'Consultar la flota'];
+        $this->submit('borradores', $draft)->assertStatus(200);
+        $response = $this->get(self::BASE . 'espacio');
+        $response->assertStatus(200);
+        $data = json_decode($response->getJSON(), true);
+        self::assertCount(1, $data['drafts']);
+        self::assertSame('Consultar la flota', $data['drafts'][0]['contenido']);
+        $draft['id'] = $data['drafts'][0]['id'];
+        $draft['revision'] = 1;
+        $draft['state'] = 'pendiente';
+        $this->submit('borradores', $draft)->assertStatus(200);
+        $this->submit('borradores', $draft)->assertStatus(422);
+        $draft['revision'] = 2;
+        $draft['state'] = 'archivado';
+        $this->submit('borradores', $draft)->assertStatus(200);
+        self::assertSame([], json_decode($this->get(self::BASE . 'espacio')->getJSON(), true)['drafts']);
+        self::assertSame(1, $this->database->table('chatbot_borradores')->countAllResults());
+    }
+
+    public function testPrivateWorkspaceExcludesOtherOwnersAndSecrets(): void
+    {
+        $this->enableWorkspace();
+        $this->database->table('conversaciones')->where('id', 3)->update(['usuario_id' => 13]);
+        $this->submit('borradores', ['conversationId' => 3, 'content' => 'Hola', 'state' => 'pendiente'])->assertStatus(422);
+        self::assertSame([], json_decode($this->get(self::BASE . 'espacio')->getJSON(), true)['conversations']);
+        $response = $this->get(self::BASE . 'consumo');
+        $response->assertStatus(200);
+        self::assertArrayNotHasKey('apiKey', json_decode($response->getJSON(), true));
+        $this->submit('resolver', ['type' => 'equipo', 'query' => '#123'])->assertStatus(422);
+        $this->submit('mensajes', ['conversationId' => 3, 'content' => 'Hola', 'screen' => 'https://example.com'])->assertStatus(422);
     }
 
     public function testCannotGuessAProposal(): void

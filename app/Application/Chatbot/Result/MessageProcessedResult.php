@@ -14,5 +14,7 @@ final class MessageProcessedResult
         /** @var array<int, array<string, mixed>> */
         public readonly array $pendingToolCalls = [],
         public readonly bool $streaming = false,
+        /** @var list<\App\Domain\Chatbot\ToolCallResult> */
+        public readonly array $readResults = [],
     ) {}
 }

@@ -430,6 +430,10 @@ $routes->group('mantenimiento/chatbot', ['filter' => ['auth', 'permission:chatbo
     $routes->post('mensajes',       'Chatbot::sendMessage');
     $routes->post('mensajes/stream','Chatbot::sendMessageStream');
     $routes->post('confirmar',      'Chatbot::confirmTool');
+    $routes->get('espacio', 'Chatbot::workspace');
+    $routes->post('borradores', 'Chatbot::saveDraft');
+    $routes->post('resolver', 'Chatbot::resolveEntity');
+    $routes->get('consumo', 'Chatbot::usage');
     $routes->get('historial',       'Chatbot::history');
 });
 

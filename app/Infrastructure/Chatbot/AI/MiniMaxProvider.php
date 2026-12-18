@@ -48,16 +48,17 @@ final class MiniMaxProvider implements AIProvider
             stream: $stream,
         );
 
-        $payload = json_encode($request->toArray(), JSON_THROW_ON_ERROR);
+        $data = $request->toArray();
+        if ($stream && $this->config->provider === 'openai') {
+            $data['stream_options'] = ['include_usage' => true];
+        }
+        $payload = json_encode($data, JSON_THROW_ON_ERROR);
 
         $headers = [
             'Authorization: Bearer ' . $this->config->apiKey,
             'Content-Type: application/json',
-            'Accept: application/json',
+            $stream ? 'Accept: text/event-stream' : 'Accept: application/json',
         ];
-        if ($stream) {
-            $headers[] = 'Accept: text/event-stream';
-        }
 
         $streamBuffer = new MiniMaxStreamBuffer($onChunk);
 

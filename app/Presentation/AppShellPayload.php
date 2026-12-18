@@ -21,6 +21,13 @@ final readonly class AppShellPayload
     {
         $payload = $this->context->execute($actor);
         $availableModules = $this->platformModules->execute($actor);
+        $payload['chatScreen'] = $active;
+        $payload['workspaceUrl'] = null;
+        foreach ($availableModules as $module) {
+            if ($module['key'] === 'ai' && $module['landingPath'] !== null) {
+                $payload['workspaceUrl'] = base_url($module['landingPath']);
+            }
+        }
         $canEnterModule = array_filter($availableModules, static fn (array $module): bool => $module['landingPath'] !== null) !== [];
         $payload['homeUrl'] = $active !== 'command-center' && $availableModules !== []
             && $canEnterModule ? base_url('inicio')
@@ -33,6 +40,7 @@ final readonly class AppShellPayload
             ? 'trips-operations'
             : $active;
         $navigation = match ($active) {
+            'chatbot' => [],
             'command-center' => $this->platformNavigation($actor, $availableModules),
             'trip-masters', 'trips-dashboard', 'trips-operations-dashboard', 'trips-operations', 'trip-operations-create', 'trip-operations-detail', 'trips-fuel-pending', 'trips-profitability', 'trips-commercial-closing', 'customer-accounts', 'customer-account-detail', 'customer-receipts', 'customer-receipt-form', 'customer-receipt-detail' => array_values(array_filter([
                 $actor->hasPermission('viajes.ver')
@@ -79,13 +87,14 @@ final readonly class AppShellPayload
                 'fuel-module' => 'fuel',
                 'tire-registry', 'tire-detail', 'tire-deposit', 'tire-masters' => 'tires',
                 'facturacion-comprobantes', 'facturacion-comprobante-form', 'facturacion-comprobante-ficha' => 'billing',
+                'chatbot' => 'ai',
                 'automations' => 'automations',
                 'reports' => 'reports',
                 'trip-masters', 'trips-dashboard', 'trips-operations-dashboard', 'trips-operations', 'trip-operations-create', 'trip-operations-detail', 'trips-fuel-pending', 'trips-profitability', 'trips-commercial-closing', 'customer-accounts', 'customer-account-detail', 'customer-receipts', 'customer-receipt-form', 'customer-receipt-detail' => 'trips',
                 default => 'maintenance',
             });
         $isTripPage = in_array($active, ['trip-masters', 'trips-dashboard', 'trips-operations-dashboard', 'trips-operations', 'trip-operations-create', 'trip-operations-detail', 'trips-fuel-pending', 'trips-profitability', 'trips-commercial-closing', 'customer-accounts', 'customer-account-detail', 'customer-receipts', 'customer-receipt-form', 'customer-receipt-detail'], true);
-        $isModulePage = in_array($active, ['theoretical-cost-km', 'fleet-board', 'trips-result', 'fuel-module', 'tire-registry', 'tire-detail', 'tire-deposit', 'tire-masters', 'reports', 'automations', 'facturacion-comprobantes', 'facturacion-comprobante-form', 'facturacion-comprobante-ficha'], true);
+        $isModulePage = in_array($active, ['chatbot', 'theoretical-cost-km', 'fleet-board', 'trips-result', 'fuel-module', 'tire-registry', 'tire-detail', 'tire-deposit', 'tire-masters', 'reports', 'automations', 'facturacion-comprobantes', 'facturacion-comprobante-form', 'facturacion-comprobante-ficha'], true);
         if ($active !== 'command-center' && ! $isModulePage && ! $isTripPage && $actor->isSuperAdmin()) {
             $navigation[] = $this->item('superadmin', 'Administración global', 'superadmin', 'building', $active);
             $navigation[] = $this->item('whatsapp-digest-preview', 'Previsualizar resumen WhatsApp', 'superadmin/whatsapp/resumen-diario', 'notifications', $active);

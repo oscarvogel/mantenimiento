@@ -28,7 +28,8 @@ final class StreamingResponse
             ->setHeader('Cache-Control', 'no-cache, no-transform')
             ->setHeader('Connection', 'keep-alive')
             ->setHeader('X-Accel-Buffering', 'no')
-            ->setHeader('X-Content-Type-Options', 'nosniff');
+            ->setHeader('X-Content-Type-Options', 'nosniff')
+            ->sendHeaders();
     }
 
     public function sendChunk(string $text): void
@@ -45,6 +46,13 @@ final class StreamingResponse
         $this->write("event: pending_tools\ndata: {$encoded}\n\n");
     }
 
+    public function sendTables(array $tables): void
+    {
+        if ($tables !== []) {
+            $this->write("event: tables\ndata: " . json_encode($tables, JSON_THROW_ON_ERROR) . "\n\n");
+        }
+    }
+
     public function sendFinal(string $text): void
     {
         $this->write("event: final\ndata: " . $this->escape($text) . "\n\n");
@@ -52,6 +60,7 @@ final class StreamingResponse
 
     public function sendDone(): void
     {
+        $this->write("event: screen_events\ndata: [{\"type\":\"refresh\",\"target\":\"conversations\"}]\n\n");
         $this->write("event: done\ndata: \n\n");
     }
 
