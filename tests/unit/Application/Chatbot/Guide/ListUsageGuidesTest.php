@@ -29,7 +29,7 @@ final class ListUsageGuidesTest extends TestCase
             'super_admin' => false,
             'all_company_branches' => false,
             'roles' => ['operador'],
-            'permissions' => ['chatbot.usar', 'viajes.ver', 'viajes.operar'],
+            'permissions' => ['chatbot.usar', 'viajes.ver', 'viajes.operar', 'viajes.liquidar'],
             'branch_ids' => [1],
         ]);
     }
@@ -80,7 +80,7 @@ final class ListUsageGuidesTest extends TestCase
         $keys = array_column($result['guides'], 'key');
         self::assertSame(
             [
-                'viajes.crear', 'viajes.cargar_datos', 'viajes.finalizar',
+                'viajes.crear', 'viajes.cargar_datos', 'viajes.finalizar', 'viajes.pagar_liquidacion',
                 'medicion.qr_sin_millon',
                 'empleados.alta', 'empleados.gestion',
                 'equipos.alta', 'equipos.ficha',
@@ -165,7 +165,7 @@ final class ListUsageGuidesTest extends TestCase
     public function testModuleFilterLimitsTheIndex(): void
     {
         $result = $this->lister()->execute($this->operator(), 'trips');
-        self::assertCount(3, $result['guides']);
+        self::assertCount(4, $result['guides']);
 
         $empty = $this->lister()->execute($this->operator(), 'inexistente');
         self::assertSame([], $empty['guides']);

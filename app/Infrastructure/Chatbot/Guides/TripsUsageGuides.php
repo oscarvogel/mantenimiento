@@ -29,6 +29,7 @@ final class TripsUsageGuides implements UsageGuideProvider
             $this->createGuide(),
             $this->loadDataGuide(),
             $this->finishGuide(),
+            $this->paySettlementGuide(),
         ];
     }
 
@@ -86,7 +87,7 @@ final class TripsUsageGuides implements UsageGuideProvider
             key: 'viajes.cargar_datos',
             module: 'trips',
             title: 'Cargar tramos y datos a un viaje',
-            whenToUse: 'Cuando el viaje ya existe y el operario quiere cargarle o corregirle tramos, combustible, gastos, otros haberes, diario de bordo o caja del chofer. No usar para dar de alta un viaje nuevo ni para cerrarlo. Los haberes del viaje (por ejemplo, estadías) no son comprobantes de facturación como notas de crédito o facturas.',
+            whenToUse: 'Cuando el viaje ya existe y el operario quiere cargarle o corregirle tramos, combustible, gastos, otros haberes, diario de bordo o caja del chofer. No usar para dar de alta un viaje nuevo ni para cerrarlo. Tampoco es para marcar pagada la liquidación del chofer: eso es al terminar el viaje y tiene su propia guía. Los haberes del viaje (por ejemplo, estadías) no son comprobantes de facturación como notas de crédito o facturas.',
             summary: 'Abrí el viaje existente desde Viajes operativos y cargá sus tramos, combustible, gastos, otros haberes y caja mientras esté En curso o Planificado.',
             steps: [
                 'Entrá a Viajes → Operación → Viajes operativos y abrí el viaje en el que querés cargar datos.',
@@ -172,8 +173,54 @@ final class TripsUsageGuides implements UsageGuideProvider
             routePath: 'viajes/operativos',
             routeLabel: 'Ir a viajes operativos',
             permission: 'viajes.ver',
-            relatedKeys: ['viajes.crear', 'viajes.cargar_datos'],
+            relatedKeys: ['viajes.crear', 'viajes.cargar_datos', 'viajes.pagar_liquidacion'],
             actionPermission: 'viajes.operar',
+        );
+    }
+
+    private function paySettlementGuide(): UsageGuide
+    {
+        return new UsageGuide(
+            key: 'viajes.pagar_liquidacion',
+            module: 'trips',
+            title: 'Marcar pagada la liquidación del chofer',
+            whenToUse: 'Cuando el viaje ya está Finalizado y el operario quiere registrar que la liquidación del chofer ya se pagó, o revertir ese registro si se marcó por error. No usar para cargar anticipos, adelantos ni gastos de un viaje abierto (eso es «Cargar tramos y datos a un viaje») ni para cerrar el viaje (eso es «Finalizar un viaje»). Acá no se carga ningún importe: el total lo calcula el servidor.',
+            summary: 'Con el viaje Finalizado, abrí su ficha en la sección «Liquidación del chofer» y usá «Marcar liquidación como pagada»: revisá el total calculado (no editable), confirmá fecha, medio de pago y comprobante, y registrá el pago con «Confirmar pago».',
+            steps: [
+                'Entrá a Viajes → Operación → Viajes operativos y abrí el viaje Finalizado cuya liquidación querés pagar. Si el listado muestra el badge «Pago pendiente», también podés usar ahí el botón «Marcar pagado», que abre la ficha con el modal ya abierto.',
+                'En la ficha, buscá la sección «Liquidación del chofer» y revisá el total a pagar: comisión + haberes + gastos pagados por el chofer − anticipos − caja. Ese importe sale del cálculo del servidor y no se puede editar en el modal.',
+                'Hacé clic en «Marcar liquidación como pagada» y se abre el modal «Marcar como pagada» con el chofer y el total.',
+                'Completá la «Fecha de pago» (viene con la fecha de hoy y podés corregirla). El «Medio de pago», el «Comprobante» y las «Observaciones» son opcionales.',
+                'Confirmá con «Confirmar pago». El sistema registra la liquidación como pagada y confirma «La liquidación del chofer quedó marcada como pagada.»; el viaje pasa a mostrar el pago hecho en vez del badge «Pago pendiente».',
+                'Si se marcó por error, usá «Revertir el pago» en la misma sección: pide un motivo obligatorio y el registro anulado se conserva en el historial del viaje, pero deja de contar como pagado.',
+            ],
+            requiredData: [
+                'Un viaje Finalizado existente, de tu empresa y sucursal autorizada',
+                'Fecha de pago (la pantalla sugiere la de hoy; podés cambiarla)',
+                'Medio de pago, comprobante y observaciones: opcionales',
+            ],
+            preconditions: [
+                'El viaje debe estar Finalizado: un viaje En curso o Planificado todavía no tiene liquidación definitiva y no se puede marcar como pagada.',
+                'Debe haber un chofer responsable con su porcentaje de liquidación y las bases de liquidación cargadas en todos los tramos, para que el total esté disponible.',
+                'La liquidación no debe estar ya marcada como pagada (si lo está, primero hay que revertir el pago con motivo).',
+                'Tu usuario necesita permiso viajes.liquidar además de poder ver el viaje.',
+            ],
+            commonBlocks: [
+                'Si el viaje no está Finalizado: «Solo se puede marcar como pagada la liquidación de un viaje finalizado.»',
+                'Si ya está pagada: «La liquidación de este viaje ya está marcada como pagada.»',
+                'Si la liquidación no se puede calcular: «La liquidación del chofer todavía no está disponible: revisá el chofer responsable, su porcentaje y las bases de los tramos.»',
+                'Si no hay chofer responsable: «La liquidación necesita un chofer responsable para poder pagarse.»',
+                'Si el viaje no es de tu empresa o sucursal: «El viaje solicitado no existe o no está autorizado.»',
+                'Si falta permiso: «No tenés permiso para marcar el pago de la liquidación del chofer.»',
+                'Para revertir sin motivo: «Indicá el motivo para revertir el pago de la liquidación.»',
+                'Para revertir algo no pagado: «La liquidación de este viaje no está marcada como pagada.»',
+            ],
+            menuPath: 'Viajes → Operación → Viajes operativos → Viaje → Liquidación del chofer',
+            routePath: 'viajes/operativos',
+            routeLabel: 'Ir a viajes operativos',
+            permission: 'viajes.ver',
+            relatedKeys: ['viajes.finalizar', 'viajes.cargar_datos'],
+            actionPermission: 'viajes.liquidar',
         );
     }
 }

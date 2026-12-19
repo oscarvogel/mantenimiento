@@ -39,7 +39,7 @@ final class GetUsageGuideTest extends TestCase
             'super_admin' => false,
             'all_company_branches' => false,
             'roles' => ['operador'],
-            'permissions' => ['chatbot.usar', 'viajes.ver', 'viajes.operar'],
+            'permissions' => ['chatbot.usar', 'viajes.ver', 'viajes.operar', 'viajes.liquidar'],
             'branch_ids' => [1],
         ]);
     }
@@ -90,6 +90,7 @@ final class GetUsageGuideTest extends TestCase
             'crear' => ['viajes.crear', 'viajes/operativos/nuevo'],
             'cargar datos' => ['viajes.cargar_datos', 'viajes/operativos'],
             'finalizar' => ['viajes.finalizar', 'viajes/operativos'],
+            'pagar liquidacion' => ['viajes.pagar_liquidacion', 'viajes/operativos'],
         ];
     }
 
@@ -113,6 +114,7 @@ final class GetUsageGuideTest extends TestCase
             'crear' => ['viajes.crear'],
             'cargar datos' => ['viajes.cargar_datos'],
             'finalizar' => ['viajes.finalizar'],
+            'pagar liquidacion' => ['viajes.pagar_liquidacion'],
         ];
     }
 
