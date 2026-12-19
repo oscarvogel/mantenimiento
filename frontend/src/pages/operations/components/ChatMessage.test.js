@@ -76,4 +76,33 @@ describe('ChatMessage', () => {
     expect(wrapper.find('a').exists()).toBe(false)
     expect(wrapper.text()).toContain(broken)
   })
+
+  it('renderiza como botón el enlace que ocupa su propia línea', () => {
+    const wrapper = mount(ChatMessage, {
+      props: {
+        message: {
+          role: 'assistant',
+          content: 'Texto previo.\n\n[Ir a empleados y choferes](https://vogelconsultoria.com.ar/mantenimiento/mantenimiento/empleados)',
+        },
+      },
+    })
+
+    const link = wrapper.get('a')
+    expect(link.classes()).toContain('bg-primary')
+    expect(link.classes()).not.toContain('underline')
+  })
+
+  it('conserva el estilo de enlace en línea dentro del texto', () => {
+    const wrapper = mount(ChatMessage, {
+      props: {
+        message: {
+          role: 'assistant',
+          content: 'Ver [detalle](https://vogelconsultoria.com.ar/mantenimiento/equipos/98) aca.',
+        },
+      },
+    })
+
+    expect(wrapper.get('a').classes()).toContain('underline')
+    expect(wrapper.get('a').classes()).not.toContain('bg-primary')
+  })
 })

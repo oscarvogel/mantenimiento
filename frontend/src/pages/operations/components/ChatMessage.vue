@@ -14,7 +14,9 @@
             <a
               v-if="token.type === 'link'"
               :href="token.href"
-              class="font-medium text-primary underline decoration-primary/60 underline-offset-2 hover:text-primary-hover"
+              :class="line.length === 1
+                ? 'mt-1 inline-flex items-center rounded-lg bg-primary px-3 py-1.5 font-semibold text-primary-foreground shadow-sm transition hover:bg-primary-hover focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/60'
+                : 'font-medium text-primary underline decoration-primary/60 underline-offset-2 hover:text-primary-hover'"
               target="_self"
               rel="noopener noreferrer"
             >{{ token.label }}</a>
