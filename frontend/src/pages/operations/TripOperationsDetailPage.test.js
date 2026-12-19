@@ -211,3 +211,70 @@ describe('TripOperationsDetailPage · tramos', () => {
     expect(wrapper.find('[data-testid="leg-basis-mode"]').text()).toBe('Monto acordado')
   })
 })
+
+describe('TripOperationsDetailPage · pago de liquidación desde el listado', () => {
+  const settlementData = (overrides = {}) => baseData({
+    settlement: {
+      driver: 'Juan Pérez',
+      commission_ars: 112000,
+      other_earnings_ars: 0,
+      driver_expenses_ars: 0,
+      cash_expenses_ars: 0,
+      advances_ars: 0,
+      returns_ars: 0,
+      account_balance_ars: 0,
+      total_ars: 112000,
+    },
+    links: { ...baseData().links, markSettlementPaid: '/viajes/operativos/55/liquidacion/pagar' },
+    ...overrides,
+  })
+
+  const paymentModal = () => document.querySelector('[data-testid="trip-settlement-payment-modal"]')
+
+  it('abre el modal de pago con pagar-liquidacion=1 cuando el usuario puede marcarlo y limpia el parámetro', async () => {
+    window.history.replaceState({}, '', '/viajes/operativos/55?pagar-liquidacion=1&volver=/viajes/operativos%3Fpagina%3D2')
+    const wrapper = mount(TripOperationsDetailPage, {
+      props: { data: settlementData({ canMarkSettlementPaid: true }) },
+      attachTo: document.body,
+    })
+    await nextTick()
+
+    expect(paymentModal()).not.toBeNull()
+    expect(paymentModal().textContent).toContain('Total a pagar')
+
+    const params = new URLSearchParams(window.location.search)
+    expect(params.has('pagar-liquidacion')).toBe(false)
+    expect(params.get('volver')).toBe('/viajes/operativos?pagina=2')
+
+    wrapper.unmount()
+    window.history.replaceState({}, '', '/viajes/operativos/55')
+  })
+
+  it('ignora pagar-liquidacion=1 sin permiso para marcar el pago', async () => {
+    window.history.replaceState({}, '', '/viajes/operativos/55?pagar-liquidacion=1&volver=/viajes/operativos%3Fpagina%3D2')
+    const wrapper = mount(TripOperationsDetailPage, {
+      props: { data: settlementData({ canMarkSettlementPaid: false }) },
+      attachTo: document.body,
+    })
+    await nextTick()
+
+    expect(paymentModal()).toBeNull()
+    expect(new URLSearchParams(window.location.search).has('pagar-liquidacion')).toBe(false)
+
+    wrapper.unmount()
+    window.history.replaceState({}, '', '/viajes/operativos/55')
+  })
+
+  it('sin el parámetro no abre el modal aunque el usuario pueda marcar el pago', async () => {
+    window.history.replaceState({}, '', '/viajes/operativos/55')
+    const wrapper = mount(TripOperationsDetailPage, {
+      props: { data: settlementData({ canMarkSettlementPaid: true }) },
+      attachTo: document.body,
+    })
+    await nextTick()
+
+    expect(paymentModal()).toBeNull()
+
+    wrapper.unmount()
+  })
+})

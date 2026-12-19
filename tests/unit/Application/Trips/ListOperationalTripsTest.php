@@ -142,6 +142,21 @@ final class ListOperationalTripsTest extends TestCase
         self::assertSame([], $readModel->listQuery);
     }
 
+    public function testExposesCanMarkSettlementPaidOnlyWithTheLiquidarPermission(): void
+    {
+        $withPermission = (new ListOperationalTrips(new ListTripsReadModelFake()))->execute(
+            new ActorContext(1, 5, false, false, [], ['viajes.ver', 'viajes.liquidar'], [10]),
+            new OperationalTripFilters(),
+        );
+        self::assertTrue($withPermission['canMarkSettlementPaid']);
+
+        $withoutPermission = (new ListOperationalTrips(new ListTripsReadModelFake()))->execute(
+            new ActorContext(1, 5, false, false, [], ['viajes.ver'], [10]),
+            new OperationalTripFilters(),
+        );
+        self::assertFalse($withoutPermission['canMarkSettlementPaid']);
+    }
+
     public function testRejectsActorWithoutReadPermission(): void
     {
         $this->expectException(DomainException::class);
