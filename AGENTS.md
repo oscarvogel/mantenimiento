@@ -204,7 +204,7 @@ Cada tarea debe tener un agente propietario. Si cruza contextos, dividir el trab
 - Conviven dos modelos que no se mezclan: el **operativo**, que se escribe y se calcula, y el **historial importado** del ERP de transporte, que es solo lectura. El circuito completo está en `docs/ESPECIFICACION_VIAJES_CIRCUITO_LIQUIDACION.md`.
 - El cierre del viaje genera una lectura del equipo con origen `VIAJE`. Es el contrato que le da valor al módulo.
 - Los adelantos del chofer son movimientos de cuenta corriente: afectan la liquidación, no el margen del viaje.
-- Falta el ciclo de aprobación y pago de liquidaciones, con su permiso `viajes.liquidar`.
+- El pago de la liquidación del chofer por viaje está implementado (`MarkTripSettlementPaid`/`VoidTripSettlementPayment`, permiso `viajes.liquidar`); la capacidad agéntica de escritura para liquidar sigue bloqueada hasta cerrar la Fase 1.
 
 ### 13. Neumáticos y gomería
 
@@ -332,8 +332,7 @@ Una tarea no está terminada si solo compila o si solo se ve bien. Debe cumplir 
   `tests/feature/RouteResolutionTest.php` barre las rutas declaradas, las URLs que la
   app construye, el catálogo de módulos, los enlaces, los formularios y los paths que
   arma el frontend. Ver `docs/BITACORA_2026-10-24_COBERTURA_HTTP_RUTAS.md`.
-- No implementado todavía: la aprobación y el pago de liquidaciones de chofer, y los
-  contextos completos de Neumáticos y Facturación.
+- No implementado todavía: los contextos completos de Neumáticos y Facturación.
 - La FASE 0A local (CLI, DB, logs, sesiones, SMTP, tarea programada y ensayo de despliegue) está automatizada y documentada en `docs/PRUEBA_TECNICA_LOCAL.md`.
 - Antes de desarrollar nuevas funciones, resolver o registrar explícitamente los gaps funcionales, de pruebas de dominio y de multi-tenancy relacionados con la tarea.
 
