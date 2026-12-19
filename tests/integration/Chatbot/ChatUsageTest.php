@@ -33,7 +33,7 @@ final class ChatUsageTest extends TestCase
         $db->query('INSERT INTO conversaciones VALUES (3,5,1),(4,6,1),(5,5,2)');
         require_once APPPATH . 'Database/Migrations/2026-12-18-120300_CreateChatbotUsage.php';
         (new CreateChatbotUsage(Database::forge($db)))->up();
-        $this->actor = new ActorContext(1, 5, false, true, [], ['chatbot.usar'], []);
+        $this->actor = new ActorContext(1, 5, false, true, [], ['chatbot.usar', 'roles.editar'], []);
         $this->provider = $this->createStub(AIProvider::class);
         $factory = $this->createStub(ProviderFactory::class);
         $factory->method('forCompany')->willReturn(new ProviderPlan($this->provider, 'demo', 'modelo', true, 'USD', '1.25'));
@@ -58,9 +58,17 @@ final class ChatUsageTest extends TestCase
         self::assertGreaterThan(0, $row['prompt_bytes']);
         self::assertStringNotContainsString('privado', json_encode($data));
         foreach ([[1,6],[2,5]] as [$user, $company]) {
-            $other = new ActorContext($user, $company, false, true, [], ['chatbot.usar'], []);
+            $other = new ActorContext($user, $company, false, true, [], ['chatbot.usar', 'roles.editar'], []);
             self::assertSame([], $this->usage->overview($other)['items']);
         }
+    }
+
+    public function testOverviewDeniedForNonAdmin(): void
+    {
+        $operator = new ActorContext(9, 5, false, true, [], ['chatbot.usar'], []);
+        $this->expectException(\DomainException::class);
+        $this->expectExceptionMessage('Solo un administrador puede consultar el consumo y los costos.');
+        $this->usage->overview($operator);
     }
 
     public function testMissingUsageAndFailureDoNotInventCost(): void
