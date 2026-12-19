@@ -54,4 +54,22 @@ describe('ChatMessage', () => {
     expect(link.classes()).toContain('bg-primary')
     expect(link.classes()).not.toContain('underline')
   })
+
+  it('renderiza como botones los enlaces de una linea de acciones separados por un punto medio', () => {
+    const wrapper = mount(ChatMessage, {
+      props: {
+        message: {
+          role: 'assistant',
+          content: '[Ver ficha del equipo](https://vogelconsultoria.com.ar/mantenimiento/mantenimiento/equipos/37) · [Ver planes](https://vogelconsultoria.com.ar/mantenimiento/mantenimiento/planes?equipo=37)',
+        },
+      },
+    })
+
+    const links = wrapper.findAll('a')
+    expect(links).toHaveLength(2)
+    for (const link of links) {
+      expect(link.classes()).toContain('bg-primary')
+      expect(link.classes()).not.toContain('underline')
+    }
+  })
 })
