@@ -18,7 +18,8 @@ describe('Centro de Operaciones', () => {
     vi.stubGlobal('fetch', vi.fn(async (url, options) => {
       if (url.includes('/espacio')) return json({ conversations: [{ id: 5, title: 'Turno' }], drafts })
       if (url.endsWith('/conversaciones')) return json({ conversation: { id: 5 } })
-      if (url.endsWith('/briefing')) return json({ briefing: null })
+      if (url.endsWith('/conversaciones/nombre')) return json({ title: options.body.get('title') })
+      if (url.endsWith('/briefing')) return json({ briefing: { suggestions: ['Ver pendientes'] } })
       if (url.endsWith('/consumo')) return json({ provider: 'minimax', model: 'Modelo', own_key: true, items: [
         { created_at: '2026-12-18 08:00:00', status: 'ok', tokens: 358, cost: null },
       ] })
@@ -32,6 +33,37 @@ describe('Centro de Operaciones', () => {
     }))
   })
   afterEach(() => vi.unstubAllGlobals())
+
+  it('renombra la conversación activa y deja las sugerencias fuera del historial', async () => {
+    const page = mountPage()
+    await flushPromises()
+    expect(page.get('[data-testid="chat-quick-actions"]').element.closest('[role="log"]')).toBeNull()
+    await page.get('[aria-label="Cambiar nombre de la conversación"]').trigger('click')
+    const field = page.get('[aria-label="Nombre de la conversación"]')
+    await field.setValue('  Mantenimiento sur  ')
+    await field.element.form.dispatchEvent(new Event('submit', { cancelable: true }))
+    await flushPromises()
+    expect(page.get('h2').text()).toBe('Mantenimiento sur')
+    expect(page.get('aside').text()).toContain('Mantenimiento sur')
+    page.unmount()
+  })
+
+  it('muestra el esqueleto durante una consulta lenta', async () => {
+    const page = mountPage()
+    await flushPromises()
+    let finish
+    fetch.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
+    const field = page.get('#chat-message-input')
+    await field.setValue('Estado')
+    await field.trigger('keydown.enter')
+    await flushPromises()
+    expect(page.get('[data-testid="chat-loading"]').text()).toContain('Preparando respuesta')
+    finish({ ok: false, status: 429 })
+    await flushPromises()
+    expect(page.find('[data-testid="chat-loading"]').exists()).toBe(false)
+    expect(field.element.value).toBe('Estado')
+    page.unmount()
+  })
 
   it('guarda y recupera un pendiente sin llamar al proveedor', async () => {
     const page = mountPage()

@@ -50,7 +50,7 @@
       </div>
     </div>
 
-    <div ref="messagesContainer" class="flex-1 overflow-y-auto p-4 space-y-3" role="log" aria-live="polite" aria-relevant="additions text">
+    <div ref="messagesContainer" class="min-h-0 flex-1 overflow-y-auto bg-surface-subtle p-4 space-y-5 sm:p-5" role="log" aria-live="polite" aria-relevant="additions text">
       <div
         v-if="!embedded && messages.length <= 1 && pendingToolCalls.length === 0"
         class="flex flex-col items-center gap-1 py-2 text-center"
@@ -65,9 +65,9 @@
       >
         Mostrando los últimos {{ CHAT_VISIBLE_HISTORY_LIMIT }} mensajes
       </div>
-      <slot v-if="embedded && messages.length === 0" name="welcome" />
+      <slot v-if="embedded && !loading && messages.length === 0" name="welcome" />
       <ChatMessage
-        v-for="msg in messages"
+        v-for="msg in messages.filter(m => !m.streaming || m.content)"
         :key="msg.tempId"
         :message="msg"
         :streaming="msg.streaming"
@@ -111,24 +111,11 @@
         </p>
       </div>
 
-      <div
-        v-if="briefing?.suggestions?.length && !loading"
-        class="sticky bottom-0 z-10 -mx-1 flex flex-wrap gap-2 rounded-2xl bg-surface-subtle/95 p-2 backdrop-blur"
-        data-testid="chat-quick-actions"
-      >
-        <button
-          v-for="suggestion in briefing.suggestions"
-          :key="`quick-${suggestion}`"
-          type="button"
-          class="ui-interactive rounded-full border border-border px-2.5 py-1 text-xs text-ink hover:bg-surface-raised"
-          @click="sendSuggestion(suggestion)"
-        >
-          {{ suggestion }}
-        </button>
-      </div>
-
-      <div v-if="loading && streamingText === ''" role="status" aria-live="polite" class="py-2 text-center text-sm text-ink-subtle">
-        Pensando...
+      <div v-if="loading && !streamingText" class="answer-skeleton" role="status" data-testid="chat-loading">
+        <span class="text-xs font-medium text-ink-muted">{{ messages.some(m => m.streaming) ? 'Preparando respuesta…' : 'Cargando…' }}</span>
+        <div aria-hidden="true" class="mt-3 space-y-2 motion-safe:animate-pulse">
+          <div v-for="w in ['96%', '84%', '61%']" :key="w" :style="{ width: w }" class="h-2.5 rounded-full bg-border" />
+        </div>
       </div>
     </div>
 
@@ -137,18 +124,34 @@
       <button type="button" class="ui-interactive ml-2 min-h-8 rounded px-1 underline" @click="lastError = ''">Descartar</button>
     </div>
 
-    <div class="border-t border-border p-3">
+    <div class="shrink-0 border-t border-border bg-surface-raised p-3 sm:p-4">
+      <div
+        v-if="briefing?.suggestions?.length"
+        class="flex gap-2 overflow-x-auto pb-3"
+        data-testid="chat-quick-actions"
+      >
+        <button
+          v-for="suggestion in briefing.suggestions"
+          :key="`quick-${suggestion}`"
+          type="button"
+           :disabled="loading" class="ui-interactive shrink-0 rounded-full border border-border px-3 py-2 text-xs disabled:opacity-60 text-ink hover:bg-surface-raised"
+          @click="sendSuggestion(suggestion)"
+        >
+          {{ suggestion }}
+        </button>
+      </div>
       <slot name="tools" :text="input" :busy="loading" :conversation="conversationId" />
       <form @submit.prevent="sendMessage" class="flex items-center gap-2">
         <ChatVoiceButton @transcript="onVoiceTranscript" />
         <label for="chat-message-input" class="sr-only">Mensaje para el asistente</label>
-        <input
+        <textarea
           ref="composer"
+          rows="1"
+          @keydown.enter.exact="submitOnEnter"
           id="chat-message-input"
           v-model="input"
-          type="text"
           placeholder="Escribí tu mensaje..."
-          class="min-w-0 flex-1 rounded-pill border border-transparent bg-surface-muted px-3 py-2 text-sm text-ink focus:outline-none focus:ring-2 focus:ring-border-focus"
+          class="chat-compose min-w-0 flex-1 rounded-3xl border border-border bg-surface-subtle px-4 py-3 text-sm text-ink focus:outline-none focus:ring-2 focus:ring-border-focus"
           :disabled="loading"
         />
         <button
@@ -157,7 +160,7 @@
           
           aria-label="Enviar mensaje"
           title="Enviar"
-         :class="[primaryButton, 'min-w-10']">
+         class="flex size-11 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground disabled:opacity-50">
           <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 19l9 2-9-18-9 18 9-2zm0 0v-8" />
           </svg>
@@ -169,7 +172,11 @@
 
 <script setup>
 import { readChatStream } from './chatSse.js'
-import { primaryButton } from '../../../ui/buttons.js'
+function submitOnEnter(event) {
+  if (event.isComposing || event.shiftKey) return
+  event.preventDefault()
+  sendMessage()
+}
 import { ref, nextTick, onMounted, onBeforeUnmount } from 'vue'
 import ChatMessage from './ChatMessage.vue'
 import ChatToolConfirm from './ChatToolConfirm.vue'
@@ -350,7 +357,7 @@ const restoreConversation = async (id = props.initialId) => {
     }
 
     conversationId.value = convId
-    emit('active', convId)
+    emit('active', convId, data.title)
     try { window.localStorage.setItem(CHAT_STORAGE_KEY, String(convId)) } catch {}
     const recentMessages = props.embedded ? data.messages : data.messages.slice(-CHAT_VISIBLE_HISTORY_LIMIT)
     historyTruncated.value = !props.embedded && data.messages.length > CHAT_VISIBLE_HISTORY_LIMIT
@@ -593,3 +600,8 @@ onBeforeUnmount(() => {
   window.removeEventListener('beforeunload', abortActive)
 })
 </script>
+
+<style scoped>
+.answer-skeleton { width: min(85%, 27rem); padding: 1rem 1.25rem; background: rgb(var(--surface-raised)); border: 1px solid rgb(var(--border)); border-radius: .35rem 1.25rem 1.25rem; }
+.chat-compose { field-sizing: content; max-height: 8rem; resize: none; }
+</style>

@@ -135,6 +135,24 @@ final class ChatbotSecurityHttpTest extends CIUnitTestCase
         ));
     }
 
+    public function testOnlyOwnerCanRenameWithoutReplacingMessages(): void
+    {
+        $this->enableWorkspace();
+        $route = 'conversaciones/nombre';
+        $fields = ['conversationId' => '3', 'title' => '  Flota norte  '];
+        $this->submit($route, $fields)->assertStatus(200);
+        $this->submit($route, $fields)->assertStatus(200);
+        foreach (['   ', str_repeat('a', 101), "a\nb", ['x']] as $value) {
+            $this->submit($route, ['title' => $value] + $fields)->assertStatus(422);
+        }
+        $table = $this->database->table('conversaciones');
+        $table->where('id', 3)->update(['usuario_id' => 13]);
+        $this->submit($route, ['title' => 'Otro'] + $fields)->assertStatus(422);
+        $table->where('id', 3)->update(['usuario_id' => 12, 'empresa_id' => 8]);
+        $this->submit($route, ['title' => 'Ajeno'] + $fields)->assertStatus(422);
+        self::assertSame('Flota norte', $table->where('id', 3)->get()->getRow()->titulo);
+    }
+
     public function testDraftLifecycleAndOptimisticLock(): void
     {
         $this->enableWorkspace();

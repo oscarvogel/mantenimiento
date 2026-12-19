@@ -4,14 +4,14 @@ declare(strict_types=1);
 
 namespace App\Application\Chatbot;
 
-use App\Application\Chatbot\Port\ConversationRepository;
+use App\Application\Chatbot\Port\WorkspaceConversations;
 use App\Application\Chatbot\Port\DraftStore;
 use App\Application\Identity\ActorContext;
 use DomainException;
 
 final readonly class ChatWorkspace
 {
-    public function __construct(private ConversationRepository $conversations, private DraftStore $drafts) {}
+    public function __construct(private WorkspaceConversations $conversations, private DraftStore $drafts) {}
 
     private function company(ActorContext $actor): int
     {
@@ -34,6 +34,24 @@ final readonly class ChatWorkspace
             'more' => count($recent) > 30,
             'drafts' => $this->drafts->active($company, $user),
         ];
+    }
+
+    public function rename(ActorContext $actor, array $fields): string
+    {
+        $company = $this->company($actor);
+        $id = filter_var($fields['conversationId'] ?? null, FILTER_VALIDATE_INT);
+        $title = $fields['title'] ?? null;
+        if (array_diff(array_keys($fields), ['conversationId', 'title']) || ! $id || $id < 1
+            || ! is_string($title) || ! preg_match('/\A[^\p{Cc}\p{Cf}]{1,100}\z/u', $title)
+            || ! preg_match('/\S/u', $title)) {
+            throw new DomainException('Escribí un nombre de 1 a 100 caracteres en una sola línea.');
+        }
+
+        $title = trim($title);
+        if (! $this->conversations->renameOwned($id, $actor->userId(), $company, $title)) {
+            throw new DomainException('No se pudo cambiar el nombre de esta conversación.');
+        }
+        return $title;
     }
 
     public function save(ActorContext $actor, array $fields): void
