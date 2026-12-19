@@ -20,6 +20,14 @@ final class DriverNotificationTypes
     public const PREVENTIVE_OVERDUE = 'preventivo.vencido';
     public const READING_RECEIPT = 'equipo.lectura_registrada';
 
+    /**
+     * Aviso a usuarios responsables de mantenimiento cuando un chofer sube
+     * una propuesta de regularización. Es orientado a usuario: NO forma
+     * parte de TYPES, así targetsDriver() es falso y no se le aplica la
+     * elegibilidad de chofer.
+     */
+    public const EXPIRATION_PROPOSAL_PENDING = 'usuario.vencimiento_propuesta_pendiente';
+
     /** @var list<string> */
     private const TYPES = [
         self::WEEKLY_READING_REMINDER,

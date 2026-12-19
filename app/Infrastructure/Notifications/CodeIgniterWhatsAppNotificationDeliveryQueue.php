@@ -8,7 +8,10 @@ use App\Application\Audit\AuditAction;
 use App\Application\Audit\AuditEntry;
 use App\Application\Audit\AuditScope;
 use App\Application\Audit\Port\AuditTrail;
+use App\Application\Expirations\Port\DriverExpirationDigestReader;
+use App\Application\Expirations\Port\ExpirationPublicLinkRepository;
 use App\Application\Notifications\Port\DriverNotificationEligibilityReader;
+use App\Application\Notifications\Port\ExpirationProposalNoticeQueue;
 use App\Application\Notifications\Port\GlobalNotificationSettingsStore;
 use App\Application\Notifications\Port\NotificationClock;
 use App\Application\Notifications\Port\WhatsAppNotificationDeliveryQueue;
@@ -20,16 +23,22 @@ use App\Domain\Notifications\DriverNotificationEligibility;
 use App\Domain\Notifications\DriverNotificationTypes;
 use App\Domain\Notifications\NotifiableEvent;
 use App\Infrastructure\Audit\CodeIgniterAuditTrail;
+use App\Infrastructure\Expirations\CodeIgniterDriverExpirationDigestReader;
+use App\Infrastructure\Expirations\CodeIgniterExpirationPublicLinkRepository;
 use CodeIgniter\Database\BaseConnection;
 use Config\Database;
 use App\Infrastructure\PublicEquipmentAccess\CodeIgniterPublicEquipmentTokenRepository;
 use Throwable;
 
-final class CodeIgniterWhatsAppNotificationDeliveryQueue implements WhatsAppNotificationDeliveryQueue
+final class CodeIgniterWhatsAppNotificationDeliveryQueue implements WhatsAppNotificationDeliveryQueue, ExpirationProposalNoticeQueue
 {
     private readonly DriverNotificationEligibilityReader $eligibility;
 
     private readonly AuditTrail $audit;
+
+    private readonly DriverExpirationDigestReader $expirationDigestReader;
+
+    private readonly ExpirationPublicLinkRepository $expirationPublicLinks;
 
     /** @var array<string,int> */
     private array $lastCancellationSummary = ['total' => 0];
@@ -43,10 +52,16 @@ final class CodeIgniterWhatsAppNotificationDeliveryQueue implements WhatsAppNoti
         private ?BaseConnection $db = null,
         ?DriverNotificationEligibilityReader $eligibility = null,
         ?AuditTrail $audit = null,
+        ?DriverExpirationDigestReader $expirationDigestReader = null,
+        ?ExpirationPublicLinkRepository $expirationPublicLinks = null,
     ) {
         $this->db ??= Database::connect();
         $this->eligibility = $eligibility ?? new CodeIgniterDriverNotificationEligibilityReader($this->db);
         $this->audit = $audit ?? new CodeIgniterAuditTrail($this->db);
+        $this->expirationDigestReader = $expirationDigestReader
+            ?? new CodeIgniterDriverExpirationDigestReader($this->db, $this->eligibility);
+        $this->expirationPublicLinks = $expirationPublicLinks
+            ?? new CodeIgniterExpirationPublicLinkRepository($this->db);
     }
 
     public function scheduleUserDailyDigests(): int
@@ -369,99 +384,22 @@ final class CodeIgniterWhatsAppNotificationDeliveryQueue implements WhatsAppNoti
             return;
         }
 
-        $assignedEquipment = $this->db->table('employee_equipment_assignments')
-            ->select('equipo_id')
-            ->where('empresa_id', $companyId)
-            ->where('empleado_id', $employeeId)
-            ->where('rol', 'CHOFER')
-            ->where('fecha_desde <=', $today)
-            ->groupStart()
-                ->where('fecha_hasta', null)
-                ->orWhere('fecha_hasta >=', $today)
-            ->groupEnd()
-            ->get()->getResultArray();
-        $equipmentIds = [];
-        foreach ($assignedEquipment as $assigned) {
-            $candidateId = (int) ($assigned['equipo_id'] ?? 0);
-            if ($candidateId <= 0 || in_array($candidateId, $equipmentIds, true)) {
-                continue;
-            }
-            if ($this->eligibility->evaluate($companyId, $candidateId, $employeeId, $today)->isBlocked()) {
-                continue;
-            }
-            $equipmentIds[] = $candidateId;
-        }
-        if ($equipmentIds === []) {
-            return;
-        }
-
-        $builder = $this->db->table('vencimientos v')
-            ->select('v.id, v.equipo_id, v.fecha_vencimiento, t.nombre tipo_nombre, t.dias_aviso_previo, e.codigo equipo_codigo, e.patente')
-            ->join('tipos_vencimiento t', 't.id = v.tipo_vencimiento_id AND t.empresa_id = v.empresa_id', 'inner')
-            ->join('equipos e', 'e.id = v.equipo_id AND e.empresa_id = v.empresa_id', 'inner')
-            ->where('v.empresa_id', $companyId)
-            ->whereIn('v.equipo_id', $equipmentIds)
-            ->where('v.sujeto_tipo', 'EQUIPO')
-            ->where('v.activo', 1)
-            ->where('v.deleted_at', null)
-            ->where('t.deleted_at', null);
-
-        if ($this->db->tableExists('vencimiento_regularizaciones')) {
-            $builder->where(
-                'NOT EXISTS (SELECT 1 FROM vencimiento_regularizaciones vr'
-                . ' WHERE vr.empresa_id = v.empresa_id AND vr.vencimiento_id = v.id'
-                . " AND vr.estado = 'PENDIENTE')",
-                null,
-                false,
-            );
-        }
-
+        // Selección única compartida con la página pública del enlace: ver
+        // DriverExpirationDigestReader. Acá solo se arma el mensaje.
+        $readerItems = $this->expirationDigestReader->itemsForDriver($companyId, $employeeId, $todayDate);
         $items = [];
-        foreach ($builder->get()->getResultArray() as $row) {
-            try {
-                $expires = new \DateTimeImmutable((string) $row['fecha_vencimiento']);
-            } catch (\Throwable) {
-                continue;
-            }
-            $expires = new \DateTimeImmutable($expires->format('Y-m-d'));
-            $days = (int) $todayDate->diff($expires)->format('%r%a');
-            $warningDays = max(0, (int) ($row['dias_aviso_previo'] ?? 30));
-            $milestones = array_values(array_unique([$warningDays, 15, 7, 0]));
-            if ($days >= 0 && ! in_array($days, $milestones, true)) {
-                continue;
-            }
-
-            $equipmentLabel = trim((string) ($row['equipo_codigo'] ?? ''));
-            $plate = trim((string) ($row['patente'] ?? ''));
-            if ($plate !== '' && mb_strtoupper($plate) !== mb_strtoupper($equipmentLabel)) {
-                $equipmentLabel .= ($equipmentLabel === '' ? '' : ' · ') . $plate;
-            }
-            if ($equipmentLabel === '') {
-                $equipmentLabel = 'Equipo #' . (int) $row['equipo_id'];
-            }
-
+        foreach ($readerItems as $readerItem) {
             $items[] = [
-                'equipment_id' => (int) $row['equipo_id'],
-                'equipment' => $equipmentLabel,
-                'type' => trim((string) $row['tipo_nombre']),
-                'expires' => $expires,
-                'days' => $days,
+                'equipment_id' => (int) $readerItem['equipment_id'],
+                'equipment' => (string) $readerItem['equipment'],
+                'type' => (string) $readerItem['type'],
+                'expires' => $readerItem['expires_at'],
+                'days' => (int) $readerItem['days'],
             ];
         }
         if ($items === []) {
             return;
         }
-
-        usort($items, static function (array $a, array $b): int {
-            $aOverdue = $a['days'] < 0;
-            $bOverdue = $b['days'] < 0;
-            if ($aOverdue !== $bOverdue) {
-                return $aOverdue ? -1 : 1;
-            }
-            return $aOverdue
-                ? $a['days'] <=> $b['days']
-                : $a['days'] <=> $b['days'];
-        });
 
         $settings = $this->settings->get();
         $pilotEnabled = (bool) ($settings['whatsapp_pilot_enabled'] ?? true);
@@ -477,12 +415,38 @@ final class CodeIgniterWhatsAppNotificationDeliveryQueue implements WhatsAppNoti
         if ($companyName === '') {
             $companyName = trim((string) ($company['razon_social'] ?? ''));
         }
+        // Enlace público efímero (72 h) para subir la foto del comprobante.
+        // Vale para el chofer real aunque el mensaje vaya al teléfono piloto.
+        // Si la tabla todavía no existe en este entorno, el digest sale como
+        // antes, sin el renglón del enlace.
+        $publicUrl = null;
+        try {
+            if ($this->expirationPublicLinks->available()) {
+                $issuedAt = \DateTimeImmutable::createFromInterface($this->clock->now());
+                $plainToken = $this->expirationPublicLinks->issueOrReuse(
+                    $companyId,
+                    $employeeId,
+                    $key,
+                    $issuedAt->modify('+72 hours'),
+                    $issuedAt->format('Y-m-d H:i:s'),
+                );
+                $publicUrl = base_url('mantenimiento/publico/vencimientos/' . rawurlencode($plainToken));
+            }
+        } catch (\Throwable $exception) {
+            log_message('warning', 'No se pudo emitir el enlace público de vencimientos para el chofer {employee}: {message}', [
+                'employee' => $employeeId,
+                'message' => $exception->getMessage(),
+            ]);
+            $publicUrl = null;
+        }
+
         $message = $this->expirationDigestMessage(
             $items,
             $driver,
             $pilotEnabled,
             $realPhone !== null,
             $companyName,
+            $publicUrl,
         );
         $now = $this->clock->now()->format('Y-m-d H:i:s');
 
@@ -673,7 +637,7 @@ final class CodeIgniterWhatsAppNotificationDeliveryQueue implements WhatsAppNoti
     }
 
     /** @param list<array{equipment_id:int,equipment:string,type:string,expires:\DateTimeImmutable,days:int}> $items */
-    private function expirationDigestMessage(array $items, array $driver, bool $pilotEnabled, bool $realPhoneValid, string $companyName): string
+    private function expirationDigestMessage(array $items, array $driver, bool $pilotEnabled, bool $realPhoneValid, string $companyName, ?string $publicUrl = null): string
     {
         $name = trim((string) ($driver['nombre'] ?? '') . ' ' . (string) ($driver['apellido'] ?? ''));
         $firstName = trim((string) ($driver['nombre'] ?? ''));
@@ -706,6 +670,9 @@ final class CodeIgniterWhatsAppNotificationDeliveryQueue implements WhatsAppNoti
             . $greeting . "\n"
             . "Tenés vencimientos para revisar:\n\n"
             . $body
+            . ($publicUrl !== null && trim($publicUrl) !== ''
+                ? "Subí la foto del comprobante desde este enlace (válido por 72 horas):\n" . $publicUrl . "\n\n"
+                : '')
             . "Por favor, coordiná la regularización con el responsable de mantenimiento.\n\n"
             . "_Sistema de mantenimiento desarrollado por Vogel Consultoría._";
     }
@@ -1121,6 +1088,62 @@ final class CodeIgniterWhatsAppNotificationDeliveryQueue implements WhatsAppNoti
             'empleado_id' => null,
             'usuario_id' => null,
             'tipo_evento' => ScheduleManagementReadingReport::EVENT_TYPE,
+            'clave_entrega' => $deliveryKey,
+            'external_ref' => 'mantenimiento:' . $deliveryKey,
+            'telefono' => $phone,
+            'instance_id' => trim($instanceId) !== '' ? trim($instanceId) : 'default',
+            'mensaje' => $message,
+            'estado' => 'PENDIENTE',
+            'ultimo_error' => null,
+            'proximo_intento' => trim($scheduledAt) !== '' ? trim($scheduledAt) : $timestamp,
+            'created_at' => $timestamp,
+            'updated_at' => $timestamp,
+        ]);
+
+        if ($this->db->affectedRows() <= 0) {
+            return 0;
+        }
+
+        return (int) $this->db->insertID();
+    }
+
+    /**
+     * Aviso al responsable de una propuesta de vencimiento recién creada.
+     * Una fila por usuario responsable: `usuario_id` seteado y
+     * `empleado_id` null (es una entrega a usuario, no al chofer). La clave
+     * de entrega determinística hace idempotente el aviso ante reintentos.
+     */
+    public function enqueueExpirationProposalNoticeForUser(
+        int $companyId,
+        ?int $equipmentId,
+        int $userId,
+        string $eventType,
+        string $deliveryKey,
+        string $phone,
+        string $instanceId,
+        string $message,
+        string $scheduledAt,
+    ): int {
+        $deliveryKey = trim($deliveryKey);
+        $phone = trim($phone);
+        $message = trim($message);
+        if ($companyId <= 0 || $userId <= 0 || $deliveryKey === '' || $eventType === '' || $phone === '' || $message === '') {
+            return 0;
+        }
+
+        if ($this->db->table('notificacion_whatsapp_entregas')
+            ->where('clave_entrega', $deliveryKey)
+            ->countAllResults() > 0) {
+            return 0;
+        }
+
+        $timestamp = $this->clock->now()->format('Y-m-d H:i:s');
+        $this->db->table('notificacion_whatsapp_entregas')->ignore(true)->insert([
+            'empresa_id' => $companyId,
+            'equipo_id' => $equipmentId,
+            'empleado_id' => null,
+            'usuario_id' => $userId,
+            'tipo_evento' => $eventType,
             'clave_entrega' => $deliveryKey,
             'external_ref' => 'mantenimiento:' . $deliveryKey,
             'telefono' => $phone,
