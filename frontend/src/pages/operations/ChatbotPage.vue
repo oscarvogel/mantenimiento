@@ -22,7 +22,9 @@ const query = ref('')
 const result = ref(null)
 const type = ref(props.data.types[0])
 const labels = { equipo: 'Equipo', chofer: 'Chofer', cliente: 'Cliente', viaje: 'Viaje', ot: 'Orden de trabajo', lectura: 'Lectura', plan: 'Plan', neumatico: 'Neumático', comprobante: 'Comprobante' }
-const sections = ['Conversaciones', 'Borradores', 'Pendientes', 'Consumo y proveedor']
+const sections = props.data.canViewUsage
+  ? ['Conversaciones', 'Borradores', 'Pendientes', 'Consumo y proveedor']
+  : ['Conversaciones', 'Borradores', 'Pendientes']
 const visible = computed(() => drafts.value.filter(d => d.estado === (section.value === 'Pendientes' ? 'pendiente' : 'borrador')))
 const title = computed(() => conversations.value.find(c => c.id === active.value)?.title || 'Nueva conversación')
 

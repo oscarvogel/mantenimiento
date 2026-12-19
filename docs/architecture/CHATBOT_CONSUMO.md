@@ -2,6 +2,8 @@
 
 Aplicar la migración `2026-12-18-120300_CreateChatbotUsage` antes de actualizar el chatbot. La tabla conserva el historial aunque cambien las tarifas. La reversión rechaza eliminar registros existentes.
 
+La consulta de consumo y costos (`ChatUsage::overview`, solapa «Consumo y proveedor») solo está disponible para administradores de empresa (permiso `roles.editar`); el resto de los usuarios con `chatbot.usar` no ve la solapa ni puede consultar el endpoint. El registro de consumo se genera igual para todos los turnos.
+
 Cada turno admitido por `ProcessMessageHandler` queda registrado en `chatbot_consumo` antes de invocar al proveedor. La fila pasa de `pending` a `ok` o `error`. Una interrupción abrupta puede dejar el turno pendiente de revisión. La vista muestra las últimas 100 consultas del usuario de la empresa activa, con fechas UTC. La tabla excluye mensajes, respuestas, claves y URL.
 
 - `calls` cuenta las llamadas al proveedor, incluidas las rondas de herramientas. `prompt_bytes` suma el tamaño JSON de mensajes y definiciones ofrecidas en cada ronda. `duration_ms` mide el tiempo del turno completo.

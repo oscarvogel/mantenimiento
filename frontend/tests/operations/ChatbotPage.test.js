@@ -6,8 +6,8 @@ import { readChatStream } from '../../src/pages/operations/components/chatSse.js
 const button = (page, text) => page.findAll('button').find(b => b.text() === text)
 const json = data => ({ ok: true, json: async () => data })
 const base = '/mantenimiento/chatbot'
-const mountPage = () => mount(ChatbotPage, {
-  props: { data: { home: '/inicio', base, types: ['equipo'] } },
+const mountPage = (data = {}) => mount(ChatbotPage, {
+  props: { data: { home: '/inicio', base, types: ['equipo'], canViewUsage: true, ...data } },
   global: { stubs: { ChatVoiceButton: true, ChatRobot: true } },
 })
 
@@ -63,6 +63,14 @@ describe('Centro de Operaciones', () => {
     expect(page.text()).toContain('Sin calcular')
     expect(page.text()).toContain('358')
     expect(page.find('input[type=password]').exists()).toBe(false)
+    page.unmount()
+  })
+
+  it('oculta Consumo y proveedor cuando el usuario no es administrador', async () => {
+    const page = mountPage({ canViewUsage: false })
+    await flushPromises()
+    expect(page.findAll('button').some(b => b.text() === 'Consumo y proveedor')).toBe(false)
+    expect(fetch.mock.calls.some(([url]) => String(url).includes('/consumo'))).toBe(false)
     page.unmount()
   })
 

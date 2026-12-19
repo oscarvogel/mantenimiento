@@ -164,7 +164,8 @@ final class ChatbotSecurityHttpTest extends CIUnitTestCase
         $this->submit('borradores', ['conversationId' => 3, 'content' => 'Hola', 'state' => 'pendiente'])->assertStatus(422);
         self::assertSame([], json_decode($this->get(self::BASE . 'espacio')->getJSON(), true)['conversations']);
         $response = $this->get(self::BASE . 'consumo');
-        $response->assertStatus(200);
+        $response->assertStatus(403);
+        self::assertStringContainsString('Solo un administrador', $response->getJSON());
         self::assertArrayNotHasKey('apiKey', json_decode($response->getJSON(), true));
         $this->submit('resolver', ['type' => 'equipo', 'query' => '#123'])->assertStatus(422);
         $this->submit('mensajes', ['conversationId' => 3, 'content' => 'Hola', 'screen' => 'https://example.com'])->assertStatus(422);
