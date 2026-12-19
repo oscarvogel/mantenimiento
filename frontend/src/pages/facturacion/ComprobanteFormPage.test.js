@@ -139,6 +139,169 @@ describe('página de emisión de comprobantes', () => {
     expect(wrapper.get('[data-testid="neto-total"]').text()).toBe('ARS 1.800,00')
   })
 
+  it('prellena en dólares con la cotización del tramo y totales en USD', () => {
+    const wrapper = mount(ComprobanteFormPage, { props: { data: data({
+      old: { referencia_externa: 'fact-formulario-1' },
+      prefill: {
+        viaje_id: 1,
+        viaje_numero: 9,
+        tramos: [14, 15],
+        cliente_id: 10,
+        cliente_nombre: 'Acme S.A.',
+        cliente_documento: '30-71234567-8',
+        tipo_comprobante: 11,
+        punto_venta: 1,
+        concepto: 2,
+        fecha: '2026-12-12',
+        moneda: 'DOL',
+        cotizacion: '1000.0000',
+        renglones: [
+          { descripcion: 'Flete viaje #9 tramo 4', cantidad: '1.0000', precio_unitario: '5000.0000', alicuota_iva_id: 1 },
+          { descripcion: 'Flete viaje #9 tramo 5', cantidad: '1.0000', precio_unitario: '2500.5000', alicuota_iva_id: 1 },
+        ],
+      },
+    }) } })
+
+    expect(wrapper.get('[data-testid="factura-viaje-prefill"]').text()).toContain('dólares')
+    expect(wrapper.get('select[name="moneda"]').element.value).toBe('DOL')
+    expect(wrapper.get('input[name="cotizacion"]').element.value).toBe('1000.0000')
+    expect(wrapper.get('[data-testid="neto-total"]').text()).toBe('USD 7.500,50')
+    expect(wrapper.get('[data-testid="total-comprobante"]').text()).toBe('USD 7.500,50')
+  })
+
+  it('convierte de dólares a pesos al cambiar la moneda y restaura al volver a dólares', async () => {
+    const wrapper = mount(ComprobanteFormPage, { props: { data: data({
+      old: { referencia_externa: 'fact-formulario-1' },
+      prefill: {
+        viaje_id: 1,
+        viaje_numero: 9,
+        tramos: [14, 15],
+        cliente_id: 10,
+        cliente_nombre: 'Acme S.A.',
+        cliente_documento: '30-71234567-8',
+        tipo_comprobante: 11,
+        punto_venta: 1,
+        concepto: 2,
+        fecha: '2026-12-12',
+        moneda: 'DOL',
+        cotizacion: '1000.0000',
+        renglones: [
+          { descripcion: 'Flete viaje #9 tramo 4', cantidad: '1.0000', precio_unitario: '5000.0000', alicuota_iva_id: 1 },
+          { descripcion: 'Flete viaje #9 tramo 5', cantidad: '1.0000', precio_unitario: '2500.5000', alicuota_iva_id: 1 },
+        ],
+      },
+    }) } })
+
+    await wrapper.get('select[name="moneda"]').setValue('PES')
+
+    expect(wrapper.get('input[name="renglones[0][precio_unitario]"]').element.value).toBe('5000000.0000')
+    expect(wrapper.get('input[name="renglones[1][precio_unitario]"]').element.value).toBe('2500500.0000')
+    expect(wrapper.get('[data-testid="neto-total"]').text()).toBe('ARS 7.500.500,00')
+    expect(wrapper.get('[data-testid="total-comprobante"]').text()).toBe('ARS 7.500.500,00')
+
+    await wrapper.get('select[name="moneda"]').setValue('DOL')
+
+    expect(wrapper.get('input[name="renglones[0][precio_unitario]"]').element.value).toBe('5000.0000')
+    expect(wrapper.get('input[name="renglones[1][precio_unitario]"]').element.value).toBe('2500.5000')
+    expect(wrapper.get('[data-testid="neto-total"]').text()).toBe('USD 7.500,50')
+  })
+
+  it('usa la cotización del prefill si la del formulario no es válida al pasar a pesos', async () => {
+    const wrapper = mount(ComprobanteFormPage, { props: { data: data({
+      old: { referencia_externa: 'fact-formulario-1' },
+      prefill: {
+        viaje_id: 1,
+        viaje_numero: 9,
+        tramos: [14],
+        cliente_id: 10,
+        cliente_nombre: 'Acme S.A.',
+        cliente_documento: '30-71234567-8',
+        tipo_comprobante: 11,
+        punto_venta: 1,
+        concepto: 2,
+        fecha: '2026-12-12',
+        moneda: 'DOL',
+        cotizacion: '1000.0000',
+        renglones: [
+          { descripcion: 'Flete viaje #9 tramo 4', cantidad: '1.0000', precio_unitario: '5000.0000', alicuota_iva_id: 1 },
+        ],
+      },
+    }) } })
+
+    await wrapper.get('input[name="cotizacion"]').setValue('0')
+    await wrapper.get('select[name="moneda"]').setValue('PES')
+
+    expect(wrapper.get('input[name="renglones[0][precio_unitario]"]').element.value).toBe('5000000.0000')
+  })
+
+  it('regresión: un prellenado en pesos no convierte precios al cambiar de moneda', async () => {
+    const wrapper = mount(ComprobanteFormPage, { props: { data: data({
+      old: { referencia_externa: 'fact-formulario-1' },
+      prefill: {
+        viaje_id: 1,
+        viaje_numero: 9,
+        tramos: [11, 12],
+        cliente_id: 10,
+        cliente_nombre: 'Acme S.A.',
+        cliente_documento: '30-71234567-8',
+        tipo_comprobante: 11,
+        punto_venta: 1,
+        concepto: 2,
+        fecha: '2026-12-12',
+        moneda: 'PES',
+        cotizacion: '1.0000',
+        renglones: [
+          { descripcion: 'Flete viaje #9 tramo 1', cantidad: '1.0000', precio_unitario: '1000.0000', alicuota_iva_id: 1 },
+          { descripcion: 'Flete viaje #9 tramo 2', cantidad: '1.0000', precio_unitario: '500.0000', alicuota_iva_id: 1 },
+        ],
+      },
+    }) } })
+
+    expect(wrapper.get('[data-testid="factura-viaje-prefill"]').text()).toContain('pesos')
+
+    await wrapper.get('select[name="moneda"]').setValue('DOL')
+
+    expect(wrapper.get('input[name="renglones[0][precio_unitario]"]').element.value).toBe('1000.0000')
+    expect(wrapper.get('input[name="renglones[1][precio_unitario]"]').element.value).toBe('500.0000')
+    expect(wrapper.get('[data-testid="neto-total"]').text()).toBe('USD 1.500,00')
+  })
+
+  it('regresión: el camino old tras un error no convierte precios al cambiar de moneda', async () => {
+    const wrapper = mount(ComprobanteFormPage, { props: { data: data({
+      old: {
+        referencia_externa: 'fact-formulario-1',
+        viaje: '1',
+        tramos: ['14'],
+        moneda: 'DOL',
+        cotizacion: '1000.0000',
+        renglones: [
+          { descripcion: 'Flete viaje #9 tramo 4', cantidad: '1', precio_unitario: '5000', alicuota_iva_id: '1' },
+        ],
+      },
+      prefill: {
+        viaje_id: 1,
+        viaje_numero: 9,
+        tramos: [14],
+        cliente_id: 10,
+        cliente_nombre: 'Acme S.A.',
+        cliente_documento: '30-71234567-8',
+        tipo_comprobante: 11,
+        punto_venta: 1,
+        concepto: 2,
+        fecha: '2026-12-12',
+        moneda: 'DOL',
+        cotizacion: '1000.0000',
+        renglones: [
+          { descripcion: 'Flete viaje #9 tramo 4', cantidad: '1.0000', precio_unitario: '5000.0000', alicuota_iva_id: 1 },
+        ],
+      },
+    }) } })
+
+    await wrapper.get('select[name="moneda"]').setValue('PES')
+
+    expect(wrapper.get('input[name="renglones[0][precio_unitario]"]').element.value).toBe('5000')
+  })
+
   it('conserva los ids de viaje y tramos cuando vuelve con un error de validación', () => {
     const wrapper = mount(ComprobanteFormPage, { props: { data: data({
       old: {

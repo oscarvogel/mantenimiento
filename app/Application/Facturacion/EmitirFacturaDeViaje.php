@@ -9,6 +9,7 @@ use App\Application\Facturacion\Port\FacturacionUnitOfWork;
 use App\Application\Facturacion\Port\TramoFacturableReader;
 use App\Application\Identity\ActorContext;
 use App\Domain\Facturacion\Comprobante;
+use App\Domain\Facturacion\Decimal;
 use DomainException;
 
 /**
@@ -28,6 +29,11 @@ use DomainException;
  *   hasta consultar el estado.
  * - `RECHAZADO` o `ERROR`: no vincula. El tramo sigue disponible para
  *   reintentar con otra referencia.
+ *
+ * La moneda del comprobante se revalida después de preparar el comando: en
+ * `DOL` o `EUR` todos los tramos elegidos tienen que estar cargados en esa
+ * moneda y tener flete positivo en ella; en `PES` se acepta cualquier tramo y
+ * se factura por su equivalente en pesos.
  *
  * La emisión y el vínculo no comparten la misma transacción a propósito: si el
  * vínculo fallara después de que ARCA autorizó, un rollback borraría el
@@ -76,15 +82,53 @@ final class EmitirFacturaDeViaje
         $elegidos = $this->validar($todos, $ids, $referencia);
 
         $command = $this->preparar->execute($actor, $input);
+        $this->validarMoneda($command->moneda, $elegidos);
+
         $resultado = $this->emitir->execute($actor, $command);
 
         if (in_array($resultado->estado, [Comprobante::AUTORIZADO, Comprobante::PENDIENTE], true)) {
-            $this->unitOfWork->transactional(function () use ($companyId, $resultado, $elegidos): void {
-                $this->vinculos->vincular($companyId, $resultado->comprobanteId, $elegidos);
+            $this->unitOfWork->transactional(function () use ($companyId, $resultado, $elegidos, $command): void {
+                $this->vinculos->vincular($companyId, $resultado->comprobanteId, $elegidos, $command->moneda);
             });
         }
 
         return $resultado;
+    }
+
+    /**
+     * El formulario es editable: aunque la pantalla haya prellenado una
+     * moneda, el servidor exige que todos los tramos estén cargados en la
+     * moneda extranjera del comprobante y tengan flete positivo en ella.
+     *
+     * @param list<TramoFacturable> $elegidos
+     */
+    private function validarMoneda(string $moneda, array $elegidos): void
+    {
+        if ($moneda !== 'DOL' && $moneda !== 'EUR') {
+            return;
+        }
+
+        $nombre = $moneda === 'DOL' ? 'dólares' : 'euros';
+
+        foreach ($elegidos as $tramo) {
+            if ($tramo->monedaArca() !== $moneda) {
+                throw new DomainException(
+                    'Para facturar en ' . $nombre . ', todos los tramos elegidos tienen que estar cargados en ' . $nombre . '.'
+                );
+            }
+        }
+
+        foreach ($elegidos as $tramo) {
+            try {
+                $monto = Decimal::parse($tramo->montoFacturable($moneda), 4, 'flete de facturación del tramo');
+            } catch (DomainException) {
+                $monto = 0;
+            }
+
+            if ($monto <= 0) {
+                throw new DomainException('El tramo ' . $tramo->orden . ' no tiene flete de facturación en ' . $nombre . '.');
+            }
+        }
     }
 
     /**

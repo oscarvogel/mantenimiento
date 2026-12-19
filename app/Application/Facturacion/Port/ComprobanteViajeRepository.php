@@ -21,9 +21,14 @@ interface ComprobanteViajeRepository
      * comprobante (un reintento con la misma referencia no duplica filas) y
      * falla si un tramo ya pertenece a otro comprobante.
      *
+     * `importe_facturado` guarda el neto (escala 2) del flete del tramo en la
+     * moneda del comprobante: en `PES` el equivalente en pesos
+     * (`flete_facturacion_ars`), en `DOL`/`EUR` el flete del tramo en su
+     * propia moneda. Nunca el importe editado en pantalla.
+     *
      * @param list<TramoFacturable> $tramos
      */
-    public function vincular(int $companyId, int $comprobanteId, array $tramos): void;
+    public function vincular(int $companyId, int $comprobanteId, array $tramos, string $monedaComprobante): void;
 
     /** Libera los vínculos de un comprobante que quedó rechazado o con error. Devuelve las filas borradas. */
     public function liberarPorComprobante(int $companyId, int $comprobanteId): int;

@@ -12,7 +12,7 @@ import PageHeading from '../operations/components/PageHeading.vue'
 import PanelCard from '../operations/components/PanelCard.vue'
 import AutocompleteSelect from '../operations/components/AutocompleteSelect.vue'
 import { fieldClass, primaryButton, secondaryButton } from '../operations/helpers.js'
-import { calculateTotals, formatCents, lineImporteCents, parseScaled } from './netos.js'
+import { calculateTotals, formatCents, lineImporteCents, multiplyPriceByRate, parseScaled } from './netos.js'
 
 const props = defineProps({ data: { type: Object, required: true } })
 
@@ -90,6 +90,7 @@ const fechasEditadas = reactive({
 })
 
 const facturaServicio = computed(() => form.concepto === 2 || form.concepto === 3)
+const currencyName = computed(() => ({ PES: 'pesos', DOL: 'dólares', EUR: 'euros' }[form.moneda] ?? 'pesos'))
 
 const onFechaComprobante = () => {
   if (!fechasEditadas.desde) form.fechaServicioDesde = firstDayOfMonth(form.fecha)
@@ -127,6 +128,48 @@ const lines = ref(oldLines
         alicuotaIvaId: line.alicuota_iva_id ?? recommendedAlicuotaId(form.tipoComprobante),
       }))
     : [emptyLine()])
+
+const originalPrefillPrices = prefillLines
+  ? prefillLines.map((line) => line.precio_unitario ?? '')
+  : []
+
+const validRate = (value) => {
+  const parsed = parseScaled(value, 4)
+
+  return parsed !== null && parsed > 0n
+}
+
+// Cambio de moneda en un formulario prellenado desde viaje. Si el prefill vino
+// en dólares o euros y se pasa a pesos, los precios se convierten con la
+// cotización vigente (BigInt, half-up a 4 decimales). Si vuelve a la moneda
+// prellenada, se restauran los precios originales. El camino de `old` tras un
+// error de validación no se toca.
+const onMonedaChange = (event) => {
+  if (!prefilled || !prefillLines || oldLines) return
+
+  const prefillCurrency = prefill?.moneda ?? ''
+  if (prefillCurrency !== 'DOL' && prefillCurrency !== 'EUR') return
+
+  const next = String(event.target.value ?? '')
+
+  if (next === 'PES') {
+    const rate = validRate(form.cotizacion) ? form.cotizacion : (prefill?.cotizacion ?? '')
+    lines.value.forEach((line) => {
+      const converted = multiplyPriceByRate(line.precioUnitario, rate)
+      if (converted !== null) line.precioUnitario = converted
+    })
+
+    return
+  }
+
+  if (next === prefillCurrency) {
+    lines.value.forEach((line, index) => {
+      if (index < originalPrefillPrices.length) {
+        line.precioUnitario = originalPrefillPrices[index]
+      }
+    })
+  }
+}
 
 const initialOptions = computed(() => {
   if (!form.clienteId) return []
@@ -232,7 +275,7 @@ const canSubmit = computed(() => Boolean(form.clienteId)
 
     <p v-if="facturandoViaje && prefill" class="mb-4 rounded-xl border border-info/30 bg-info-subtle px-4 py-3 text-sm text-info-strong" data-testid="factura-viaje-prefill">
       Estás facturando {{ tramoIds.length }} {{ tramoIds.length === 1 ? 'tramo' : 'tramos' }} del viaje
-      <strong>#{{ prefill?.viaje_numero ?? '' }}</strong>. Los importes son netos en pesos; revisá el tipo de comprobante y el IVA antes de autorizar.
+      <strong>#{{ prefill?.viaje_numero ?? '' }}</strong>. Los importes son netos en {{ currencyName }}; revisá el tipo de comprobante y el IVA antes de autorizar.
       <a :href="`${links.trips ?? '/viajes/operativos/'}${viajeId}`" class="font-semibold underline">Volver al viaje</a>
     </p>
 
@@ -339,7 +382,7 @@ const canSubmit = computed(() => Boolean(form.clienteId)
 
           <label class="block">
             <span class="mb-1 block text-xs font-semibold text-ink-muted">Moneda</span>
-            <select v-model="form.moneda" name="moneda" :class="fieldClass" required>
+            <select v-model="form.moneda" name="moneda" :class="fieldClass" required @change="onMonedaChange">
               <option v-for="moneda in monedas" :key="moneda.value" :value="moneda.value">{{ moneda.label }}</option>
             </select>
           </label>

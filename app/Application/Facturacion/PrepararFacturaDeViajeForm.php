@@ -14,10 +14,14 @@ use DomainException;
  * Arma el prellenado del formulario de emisión a partir de tramos de un viaje.
  *
  * La acción del viaje abre el formulario de H3a con todo cargado: cliente,
- * tipo, renglones (uno por tramo), importes netos en pesos, moneda y
- * cotización. El operador puede modificar todo; la validación de los tramos
- * se repite en `EmitirFacturaDeViaje`, porque el formulario es editable y el
- * navegador no es una fuente de verdad.
+ * tipo, renglones (uno por tramo), moneda y cotización del comprobante. Si
+ * todos los tramos elegidos están cargados en USD o EUR, comparten la misma
+ * cotización (normalizada half-up a 4 decimales) y tienen flete en esa moneda,
+ * el comprobante se prellena en dólares (`DOL`) o euros (`EUR`) con esos
+ * importes. En cualquier otro caso se factura en pesos (`PES`, cotización
+ * `1.0000`) con el equivalente en pesos de cada tramo. El operador puede
+ * modificar todo; la validación se repite en `EmitirFacturaDeViaje`, porque el
+ * formulario es editable y el navegador no es una fuente de verdad.
  *
  * Reglas:
  * - Todos los tramos deben ser de la empresa y del viaje del actor.
@@ -71,12 +75,14 @@ final class PrepararFacturaDeViajeForm
         $fecha = date('Y-m-d');
         [$servicioDesde, $servicioHasta] = $this->periodoDeServicio($elegidos, $fecha);
 
+        [$moneda, $cotizacion] = $this->monedaYCotizacion($elegidos);
+
         $renglones = [];
         foreach ($elegidos as $tramo) {
             $renglones[] = [
                 'descripcion' => $tramo->descripcion($tramo->viajeNumero, $tramo->orden),
                 'cantidad' => '1.0000',
-                'precio_unitario' => $tramo->fleteFacturacionArs,
+                'precio_unitario' => $tramo->montoFacturable($moneda),
                 'alicuota_iva_id' => $alicuotaId,
                 'tramo_id' => $tramo->tramoId,
             ];
@@ -96,10 +102,10 @@ final class PrepararFacturaDeViajeForm
             'fecha_servicio_desde' => $servicioDesde,
             'fecha_servicio_hasta' => $servicioHasta,
             'fecha_vencimiento_pago' => $fecha,
-            'moneda' => 'PES',
-            'cotizacion' => '1.0000',
+            'moneda' => $moneda,
+            'cotizacion' => $cotizacion,
             'renglones' => $renglones,
-            'total_neto' => $this->sumarNeto($elegidos),
+            'total_neto' => $this->sumarNeto($elegidos, $moneda),
         ];
     }
 
@@ -161,12 +167,67 @@ final class PrepararFacturaDeViajeForm
         return $alicuotas === [] ? 0 : (int) $alicuotas[0]['id'];
     }
 
+    /**
+     * Moneda y cotización del comprobante a partir de los tramos elegidos.
+     *
+     * Solo se factura en dólares o euros si todos los tramos comparten la misma
+     * moneda soportada (`USD` → `DOL`, `EUR` → `EUR`), tienen flete en esa
+     * moneda y la misma cotización (normalizada half-up a 4 decimales). En
+     * cualquier otro caso, el comprobante va en pesos con su equivalente.
+     *
+     * @param list<TramoFacturable> $tramos
+     * @return array{0:string,1:string}
+     */
+    private function monedaYCotizacion(array $tramos): array
+    {
+        $moneda = null;
+        $monedaArca = null;
+        $cotizacionNormalizada = null;
+
+        foreach ($tramos as $tramo) {
+            if ($moneda === null) {
+                $moneda = $tramo->moneda;
+                $monedaArca = $tramo->monedaArca();
+            } elseif ($moneda !== $tramo->moneda) {
+                return ['PES', '1.0000'];
+            }
+
+            if (! in_array($monedaArca, ['DOL', 'EUR'], true)) {
+                return ['PES', '1.0000'];
+            }
+
+            try {
+                $flete = Decimal::parse($tramo->fleteFacturacion, 4, 'flete de facturación del tramo');
+                $cotizacion = Decimal::parse($tramo->cotizacion, 6, 'cotización');
+                $normalizada = Decimal::rescale($cotizacion, 6, 4);
+            } catch (DomainException) {
+                return ['PES', '1.0000'];
+            }
+
+            if ($flete <= 0 || $normalizada <= 0) {
+                return ['PES', '1.0000'];
+            }
+
+            if ($cotizacionNormalizada === null) {
+                $cotizacionNormalizada = $normalizada;
+            } elseif ($cotizacionNormalizada !== $normalizada) {
+                return ['PES', '1.0000'];
+            }
+        }
+
+        if ($monedaArca === null || $cotizacionNormalizada === null) {
+            return ['PES', '1.0000'];
+        }
+
+        return [$monedaArca, Decimal::format($cotizacionNormalizada, 4)];
+    }
+
     /** @param list<TramoFacturable> $tramos */
-    private function sumarNeto(array $tramos): string
+    private function sumarNeto(array $tramos, string $monedaComprobante): string
     {
         $total = 0;
         foreach ($tramos as $tramo) {
-            $total += Decimal::parse($tramo->importeNeto(), 2, 'neto del tramo');
+            $total += Decimal::parse($tramo->importeNeto($monedaComprobante), 2, 'neto del tramo');
         }
 
         return Decimal::format($total, 2);

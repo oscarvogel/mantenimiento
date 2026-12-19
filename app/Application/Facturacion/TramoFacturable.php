@@ -12,9 +12,12 @@ use DomainException;
  * puede facturar y para prellenar el comprobante.
  *
  * Es un DTO de lectura: lo arma el adaptador de Viajes y Facturación no
- * consulta sus tablas. `fleteFacturacionArs` es el neto en pesos del tramo,
- * como string decimal de cuatro posiciones; el importe del vínculo se deriva
- * de acá, nunca del precio que el operador edite en la pantalla.
+ * consulta sus tablas. Los importes viajan como string decimal: `moneda` es el
+ * código de Viajes (`ARS`, `USD`, `EUR`, etc.), `cotizacion` tiene escala 6 y
+ * `fleteFacturacion` y `fleteFacturacionArs` tienen escala 4. El importe del
+ * vínculo y el neto del comprobante se derivan del monto facturable en la
+ * moneda del comprobante (`importeNeto`), nunca del precio que el operador
+ * edite en la pantalla.
  *
  * `motivoBloqueo` explica en lenguaje humano por qué un tramo no se puede
  * facturar; `null` cuando sí se puede.
@@ -36,6 +39,9 @@ final readonly class TramoFacturable
         public ?int $documentoTipo,
         public ?int $condicionIvaId,
         public string $fleteFacturacionArs,
+        public string $moneda,
+        public string $cotizacion,
+        public string $fleteFacturacion,
         public bool $puedeFacturar,
         public ?string $motivoBloqueo,
         public ?int $comprobanteId = null,
@@ -44,14 +50,52 @@ final readonly class TramoFacturable
     ) {
     }
 
+    /** Código de moneda de ARCA para la moneda del tramo; null si no está soportada. */
+    public function monedaArca(): ?string
+    {
+        return match ($this->moneda) {
+            'ARS' => 'PES',
+            'USD' => 'DOL',
+            'EUR' => 'EUR',
+            default => null,
+        };
+    }
+
+    /**
+     * Monto facturable del tramo a escala 4 en la moneda del comprobante.
+     *
+     * En pesos es el equivalente ya guardado (`fleteFacturacionArs`). En
+     * dólares o euros es el flete del tramo en su propia moneda. Cualquier otro
+     * par es un error de programación: la aplicación valida la coherencia de la
+     * moneda antes de llegar acá.
+     */
+    public function montoFacturable(string $monedaComprobante): string
+    {
+        if ($monedaComprobante === 'PES') {
+            return $this->fleteFacturacionArs;
+        }
+
+        $monedaTramo = $this->monedaArca();
+        if ($monedaTramo !== null && $monedaComprobante === $monedaTramo) {
+            return $this->fleteFacturacion;
+        }
+
+        throw new DomainException(
+            'El tramo ' . $this->orden . ' no tiene flete de facturación en la moneda del comprobante.'
+        );
+    }
+
     /**
      * Neto del tramo a escala 2, que es la columna `importe_facturado`.
-     * El flete real está a escala 4: se redondea una sola vez, half-up.
+     * Se calcula desde el monto facturable en la moneda del comprobante a
+     * escala 4 y se redondea una sola vez, half-up.
      */
-    public function importeNeto(): string
+    public function importeNeto(string $monedaComprobante): string
     {
+        $monto = $this->montoFacturable($monedaComprobante);
+
         try {
-            $escalado = Decimal::parse($this->fleteFacturacionArs, 4, 'flete de facturación del tramo');
+            $escalado = Decimal::parse($monto, 4, 'flete de facturación del tramo');
         } catch (DomainException) {
             return '0.00';
         }

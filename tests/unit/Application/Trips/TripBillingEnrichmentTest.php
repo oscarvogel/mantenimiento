@@ -101,6 +101,9 @@ final class TripBillingEnrichmentTest extends TestCase
             documentoTipo: 80,
             condicionIvaId: 1,
             fleteFacturacionArs: '1000.0000',
+            moneda: 'ARS',
+            cotizacion: '1.000000',
+            fleteFacturacion: '1000.0000',
             puedeFacturar: $facturable,
             motivoBloqueo: $motivo,
         );

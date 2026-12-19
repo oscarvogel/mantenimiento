@@ -599,6 +599,77 @@ final class FacturacionComprobantesHttpTest extends CIUnitTestCase
         self::assertSame('1500.00', $prefill['total_neto']);
     }
 
+    public function testPrefillFromUsdLegsOpensTheFormInDollars(): void
+    {
+        $this->actingAs(12)->get('mantenimiento/facturacion/emitir?viaje=1&tramos[]=14&tramos[]=15')
+            ->assertStatus(200);
+
+        $prefill = $this->payload()['data']['prefill'];
+        self::assertSame('DOL', $prefill['moneda']);
+        self::assertSame('1000.0000', $prefill['cotizacion']);
+        self::assertSame('5000.0000', $prefill['renglones'][0]['precio_unitario']);
+        self::assertSame('2500.5000', $prefill['renglones'][1]['precio_unitario']);
+        self::assertSame('7500.50', $prefill['total_neto']);
+    }
+
+    public function testOperatorEmitsInDollarsFromUsdLegs(): void
+    {
+        $payload = $this->formPayload([
+            'referencia_externa' => 'fact-viaje-dol',
+            'viaje' => '1',
+            'tramos' => ['14', '15'],
+            'moneda' => 'DOL',
+            'cotizacion' => '1000.0000',
+            'renglones' => [
+                ['descripcion' => 'Flete viaje #9 tramo 4: Posadas → Rosario', 'cantidad' => '1', 'precio_unitario' => '5000', 'alicuota_iva_id' => '1'],
+                ['descripcion' => 'Flete viaje #9 tramo 5: Rosario → Córdoba', 'cantidad' => '1', 'precio_unitario' => '2500.5', 'alicuota_iva_id' => '1'],
+            ],
+        ]);
+
+        $response = $this->actingAs(12)->post('mantenimiento/facturacion', $this->form($payload));
+
+        $row = $this->database->table('comprobantes_venta')
+            ->where('external_reference', 'fact-viaje-dol')
+            ->get()->getRowArray();
+        self::assertNotNull($row);
+        $response->assertRedirectTo(base_url('mantenimiento/facturacion/' . $row['id']));
+        self::assertSame('DOL', $row['moneda']);
+        self::assertSame('1000.0000', number_format((float) $row['cotizacion'], 4, '.', ''));
+        self::assertSame('DOL', $this->gateway->authorized[0]->moneda);
+        self::assertSame('7500.50', $this->gateway->authorized[0]->impNeto);
+
+        $links = $this->database->table('comprobantes_venta_viajes')
+            ->where('comprobante_id', $row['id'])
+            ->orderBy('tramo_id', 'ASC')
+            ->get()->getResultArray();
+        self::assertCount(2, $links);
+        self::assertSame(14, (int) $links[0]['tramo_id']);
+        self::assertSame('5000.00', number_format((float) $links[0]['importe_facturado'], 2, '.', ''));
+        self::assertSame(15, (int) $links[1]['tramo_id']);
+        self::assertSame('2500.50', number_format((float) $links[1]['importe_facturado'], 2, '.', ''));
+    }
+
+    public function testEmittingInDollarsFromArsLegsIsRejectedWithoutCreatingAComprobante(): void
+    {
+        $payload = $this->formPayload([
+            'referencia_externa' => 'fact-viaje-dol-ars',
+            'viaje' => '1',
+            'tramos' => ['11'],
+            'moneda' => 'DOL',
+            'cotizacion' => '1000.0000',
+            'renglones' => [
+                ['descripcion' => 'Flete viaje #9 tramo 1: Oberá → Posadas', 'cantidad' => '1', 'precio_unitario' => '5000', 'alicuota_iva_id' => '1'],
+            ],
+        ]);
+
+        $response = $this->actingAs(12)->post('mantenimiento/facturacion', $this->form($payload));
+
+        $response->assertRedirectTo(base_url('mantenimiento/facturacion/emitir'));
+        self::assertStringContainsString('Para facturar en dólares', (string) session()->getFlashdata('error'));
+        self::assertSame(0, $this->database->table('comprobantes_venta')->countAllResults());
+        self::assertSame(0, $this->database->table('comprobantes_venta_viajes')->countAllResults());
+    }
+
     public function testPrefillRejectsLegsOfDifferentClients(): void
     {
         $response = $this->actingAs(12)->get('mantenimiento/facturacion/emitir?viaje=1&tramos[]=11&tramos[]=13');
@@ -1036,6 +1107,8 @@ final class FacturacionComprobantesHttpTest extends CIUnitTestCase
             . 'id INTEGER PRIMARY KEY, viaje_id INTEGER NOT NULL, empresa_id INTEGER NOT NULL, '
             . 'sucursal_id INTEGER NOT NULL, orden INTEGER NOT NULL, cliente_id INTEGER NULL, '
             . 'origen VARCHAR(200) NOT NULL, destino VARCHAR(200) NOT NULL, fecha_fin DATE NULL, '
+            . "moneda CHAR(3) NOT NULL DEFAULT 'ARS', cotizacion DECIMAL(18,6) NOT NULL DEFAULT 1, "
+            . 'flete_facturacion DECIMAL(18,4) NOT NULL DEFAULT 0, '
             . 'flete_facturacion_ars DECIMAL(18,4) NOT NULL DEFAULT 0, anulado_at DATETIME NULL)'
         );
         $this->database->query(
@@ -1055,6 +1128,10 @@ final class FacturacionComprobantesHttpTest extends CIUnitTestCase
             ['id' => 12, 'viaje_id' => 1, 'empresa_id' => 7, 'sucursal_id' => 1, 'orden' => 2, 'cliente_id' => 10, 'origen' => 'Posadas', 'destino' => 'Encarnación', 'fecha_fin' => '2026-12-10', 'flete_facturacion_ars' => '500.0000', 'anulado_at' => null],
             ['id' => 13, 'viaje_id' => 1, 'empresa_id' => 7, 'sucursal_id' => 1, 'orden' => 3, 'cliente_id' => 17, 'origen' => 'Encarnación', 'destino' => 'Asunción', 'fecha_fin' => '2026-12-10', 'flete_facturacion_ars' => '700.0000', 'anulado_at' => null],
             ['id' => 21, 'viaje_id' => 2, 'empresa_id' => 8, 'sucursal_id' => 9, 'orden' => 1, 'cliente_id' => 12, 'origen' => 'Posadas', 'destino' => 'Corrientes', 'fecha_fin' => '2026-12-10', 'flete_facturacion_ars' => '900.0000', 'anulado_at' => null],
+        ]);
+        $this->database->table('viaje_operativo_tramos')->insertBatch([
+            ['id' => 14, 'viaje_id' => 1, 'empresa_id' => 7, 'sucursal_id' => 1, 'orden' => 4, 'cliente_id' => 10, 'origen' => 'Posadas', 'destino' => 'Rosario', 'fecha_fin' => '2026-12-10', 'moneda' => 'USD', 'cotizacion' => '1000.000000', 'flete_facturacion' => '5000.0000', 'flete_facturacion_ars' => '5000000.0000', 'anulado_at' => null],
+            ['id' => 15, 'viaje_id' => 1, 'empresa_id' => 7, 'sucursal_id' => 1, 'orden' => 5, 'cliente_id' => 10, 'origen' => 'Rosario', 'destino' => 'Córdoba', 'fecha_fin' => '2026-12-10', 'moneda' => 'USD', 'cotizacion' => '1000.000000', 'flete_facturacion' => '2500.5000', 'flete_facturacion_ars' => '2500500.0000', 'anulado_at' => null],
         ]);
     }
 

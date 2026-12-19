@@ -45,6 +45,112 @@ final class EmitirFacturaDeViajeTest extends TestCase
         self::assertSame(1, $repositorio->count());
     }
 
+    public function testFacturaEnDolaresConTramosUsdSeEmiteYVinculaEnDolares(): void
+    {
+        [$caso, , $vinculos, $arca, $lector] = $this->armar();
+        $lector->registrar($this->tramo(
+            11,
+            flete: '5000000.0000',
+            moneda: 'USD',
+            cotizacion: '1000.000000',
+            fleteFacturacion: '5000.0000',
+        ));
+        $arca->encolarAutorizacion($this->autorizado('ref-1'));
+
+        $resultado = $caso->execute($this->actor(), $this->inputDolares(), 1, [11]);
+
+        self::assertSame(Comprobante::AUTORIZADO, $resultado->estado);
+        self::assertSame('DOL', $arca->authorizeCalls[0]->moneda);
+        self::assertSame('1000.0000', $arca->authorizeCalls[0]->cotizacion);
+        self::assertSame('5000.00', $arca->authorizeCalls[0]->impNeto);
+        self::assertSame('5000.00', $vinculos->links()['7:11']['importe_facturado']);
+    }
+
+    public function testFacturaEnDolaresConUnTramoArsSeRechazaSinLlamarAlPortal(): void
+    {
+        [$caso, , $vinculos, $arca, $lector] = $this->armar();
+        $lector->registrar($this->tramo(11));
+
+        try {
+            $caso->execute($this->actor(), $this->inputDolares(), 1, [11]);
+            self::fail('No se factura en dólares un tramo cargado en pesos.');
+        } catch (DomainException $exception) {
+            self::assertSame(
+                'Para facturar en dólares, todos los tramos elegidos tienen que estar cargados en dólares.',
+                $exception->getMessage(),
+            );
+            self::assertCount(0, $arca->authorizeCalls);
+            self::assertSame([], $vinculos->links());
+        }
+    }
+
+    public function testFacturaEnEurosConUnTramoUsdSeRechazaSinLlamarAlPortal(): void
+    {
+        [$caso, , $vinculos, $arca, $lector] = $this->armar();
+        $lector->registrar($this->tramo(
+            11,
+            flete: '5000000.0000',
+            moneda: 'USD',
+            cotizacion: '1000.000000',
+            fleteFacturacion: '5000.0000',
+        ));
+
+        try {
+            $caso->execute($this->actor(), $this->inputEuros(), 1, [11]);
+            self::fail('No se factura en euros un tramo cargado en otra moneda.');
+        } catch (DomainException $exception) {
+            self::assertSame(
+                'Para facturar en euros, todos los tramos elegidos tienen que estar cargados en euros.',
+                $exception->getMessage(),
+            );
+            self::assertCount(0, $arca->authorizeCalls);
+            self::assertSame([], $vinculos->links());
+        }
+    }
+
+    public function testFacturaEnDolaresRechazaUnTramoSinFleteEnDolares(): void
+    {
+        [$caso, , $vinculos, $arca, $lector] = $this->armar();
+        $lector->registrar($this->tramo(
+            11,
+            flete: '5000000.0000',
+            moneda: 'USD',
+            cotizacion: '1000.000000',
+            fleteFacturacion: '0.0000',
+        ));
+
+        try {
+            $caso->execute($this->actor(), $this->inputDolares(), 1, [11]);
+            self::fail('Un tramo sin flete en dólares no se factura en dólares.');
+        } catch (DomainException $exception) {
+            self::assertSame(
+                'El tramo 1 no tiene flete de facturación en dólares.',
+                $exception->getMessage(),
+            );
+            self::assertCount(0, $arca->authorizeCalls);
+            self::assertSame([], $vinculos->links());
+        }
+    }
+
+    public function testFacturaEnPesConTramoUsdVinculaElEquivalenteEnPesos(): void
+    {
+        [$caso, , $vinculos, $arca, $lector] = $this->armar();
+        $lector->registrar($this->tramo(
+            11,
+            flete: '5000000.0000',
+            moneda: 'USD',
+            cotizacion: '1000.000000',
+            fleteFacturacion: '5000.0000',
+        ));
+        $arca->encolarAutorizacion($this->autorizado('ref-1'));
+
+        $resultado = $caso->execute($this->actor(), $this->input(), 1, [11]);
+
+        self::assertSame(Comprobante::AUTORIZADO, $resultado->estado);
+        self::assertSame('PES', $arca->authorizeCalls[0]->moneda);
+        self::assertSame('5000000.00', $vinculos->links()['7:11']['importe_facturado']);
+    }
+
     public function testDosTramosDelMismoClienteVanEnUnaSolaFactura(): void
     {
         [$caso, , $vinculos, $arca, $lector] = $this->armar();
@@ -300,12 +406,47 @@ final class EmitirFacturaDeViajeTest extends TestCase
         );
     }
 
+    private function inputDolares(string $referencia = 'ref-1'): ComprobanteEmisionInput
+    {
+        return new ComprobanteEmisionInput(
+            clienteId: 5,
+            tipoComprobante: 11,
+            puntoVenta: 1,
+            fecha: new DateTimeImmutable('2026-12-12'),
+            referenciaExterna: $referencia,
+            renglones: [
+                new ComprobanteLineaInput('Flete viaje #9 tramo 1: Rosario → Córdoba', '1.0000', '5000.0000', 1),
+            ],
+            moneda: 'DOL',
+            cotizacion: '1000.0000',
+        );
+    }
+
+    private function inputEuros(string $referencia = 'ref-1'): ComprobanteEmisionInput
+    {
+        return new ComprobanteEmisionInput(
+            clienteId: 5,
+            tipoComprobante: 11,
+            puntoVenta: 1,
+            fecha: new DateTimeImmutable('2026-12-12'),
+            referenciaExterna: $referencia,
+            renglones: [
+                new ComprobanteLineaInput('Flete viaje #9 tramo 1: Rosario → Córdoba', '1.0000', '1000.0000', 1),
+            ],
+            moneda: 'EUR',
+            cotizacion: '1200.0000',
+        );
+    }
+
     private function tramo(
         int $id,
         int $orden = 1,
         int $clienteId = 5,
         int $viajeId = 1,
         string $flete = '1000.0000',
+        string $moneda = 'ARS',
+        string $cotizacion = '1.000000',
+        ?string $fleteFacturacion = null,
         bool $cerrado = true,
         bool $puedeFacturar = true,
         ?string $motivo = null,
@@ -328,6 +469,9 @@ final class EmitirFacturaDeViajeTest extends TestCase
             documentoTipo: 80,
             condicionIvaId: 5,
             fleteFacturacionArs: $flete,
+            moneda: $moneda,
+            cotizacion: $cotizacion,
+            fleteFacturacion: $fleteFacturacion ?? $flete,
             puedeFacturar: $puedeFacturar,
             motivoBloqueo: $motivo,
             comprobanteId: $comprobanteId,
