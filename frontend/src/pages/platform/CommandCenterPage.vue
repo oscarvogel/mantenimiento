@@ -133,7 +133,7 @@ onBeforeUnmount(() => cardMotionPreference?.revert())
         </div>
         <a
           :href="aiModule.href"
-          class="ui-interactive inline-flex shrink-0 items-center gap-2 self-start rounded-pill bg-white px-4 py-2.5 text-sm font-semibold text-secondary-900 hover:bg-white/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 lg:self-center"
+          class="ui-interactive inline-flex shrink-0 items-center gap-2 self-start rounded-pill bg-[#ffffff] px-4 py-2.5 text-sm font-semibold text-secondary-900 hover:bg-[#ffffff]/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 lg:self-center"
         >
           Abrir el Centro de Operaciones IA
           <ArrowRightIcon class="size-4" aria-hidden="true" />
