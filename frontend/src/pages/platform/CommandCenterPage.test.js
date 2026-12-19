@@ -211,4 +211,47 @@ describe('CommandCenterPage', () => {
     expect(wrapper.get('[data-test="portal-grid"]').classes()).toContain('grid-cols-1')
     expect(wrapper.get('[data-module-card]').element.parentElement.classList.contains('grid-cols-1')).toBe(true)
   })
+
+  it('con el Centro IA disponible muestra la tarjeta destacada y no lo repite en la grilla', () => {
+    const wrapper = mount(CommandCenterPage, {
+      props: {
+        data: {
+          ...managementData,
+          modules: [
+            { key: 'ai', label: 'Inteligencia Artificial', description: 'Asistencia inteligente conectada a tus procesos.', href: '/mantenimiento/chatbot', status: 'Operativo', state: 'available', icon: 'ai' },
+            { key: 'maintenance', label: 'Mantenimiento', href: '/dashboard', status: 'Operativo', state: 'available', icon: 'wrench' },
+          ],
+        },
+      },
+    })
+
+    const card = wrapper.get('[data-testid="ai-center-card"]')
+    expect(card.text()).toContain('Nuevo')
+    expect(card.text()).toContain('En etapa de prueba')
+    expect(card.text()).toContain('Centro de Operaciones IA')
+    expect(card.text()).toContain('todavía no registra cambios por vos')
+    const cta = card.get('a')
+    expect(cta.attributes('href')).toBe('/mantenimiento/chatbot')
+    expect(cta.text()).toContain('Abrir el Centro de Operaciones IA')
+
+    // Sin duplicado en la grilla común y conteos coherentes con lo que se ve.
+    expect(wrapper.findAll('[data-module-card]').map((item) => item.text())).not.toContain('Inteligencia Artificial')
+    expect(wrapper.text()).toContain('1 disponible de 1')
+  })
+
+  it('sin el Centro IA disponible no muestra la tarjeta destacada', () => {
+    const wrapper = mount(CommandCenterPage, {
+      props: {
+        data: {
+          ...managementData,
+          modules: [
+            { key: 'ai', label: 'Inteligencia Artificial', description: 'Asistencia inteligente conectada a tus procesos.', href: null, status: 'Próximamente', state: 'not_implemented', icon: 'ai' },
+            { key: 'maintenance', label: 'Mantenimiento', href: '/dashboard', status: 'Operativo', state: 'available', icon: 'wrench' },
+          ],
+        },
+      },
+    })
+
+    expect(wrapper.find('[data-testid="ai-center-card"]').exists()).toBe(false)
+  })
 })

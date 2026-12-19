@@ -12,6 +12,7 @@ import {
   ClipboardDocumentCheckIcon,
   ExclamationTriangleIcon,
   ShieldCheckIcon,
+  SparklesIcon,
 } from '@heroicons/vue/24/outline'
 
 const props = defineProps({
@@ -34,7 +35,11 @@ const indicators = computed(() => list(props.data.indicators))
 const attention = computed(() => list(props.data.attention))
 const shortcuts = computed(() => list(props.data.shortcuts))
 const isManagement = computed(() => props.data.profile === 'management')
-const availableCount = computed(() => modules.value.filter((module) => module.state === 'available').length)
+// El Centro de Operaciones IA tiene su tarjeta destacada arriba de todo: cuando está
+// disponible no se repite como tarjeta común en la grilla de módulos.
+const aiModule = computed(() => modules.value.find((module) => module.key === 'ai' && module.state === 'available' && module.href) ?? null)
+const gridModules = computed(() => (aiModule.value ? modules.value.filter((module) => module.key !== 'ai') : modules.value))
+const availableCount = computed(() => gridModules.value.filter((module) => module.state === 'available').length)
 
 // Vencidos y próximos son las dos tarjetas grandes; el resto va en la fila compacta.
 const heroKeys = ['overdue', 'due-soon']
@@ -103,6 +108,38 @@ onBeforeUnmount(() => cardMotionPreference?.revert())
         Administración global
       </a>
     </div>
+
+    <section
+      v-if="aiModule"
+      aria-labelledby="ai-center-heading"
+      data-testid="ai-center-card"
+      class="relative overflow-hidden rounded-card bg-surface-inverse p-6 text-white shadow-card sm:p-7"
+    >
+      <span class="hero-dots pointer-events-none absolute -right-8 -top-2 h-56 w-64 opacity-[0.12]" aria-hidden="true"></span>
+      <div class="relative flex flex-col gap-5 lg:flex-row lg:items-center">
+        <span class="flex size-12 shrink-0 items-center justify-center rounded-full bg-white/10 text-white" aria-hidden="true">
+          <SparklesIcon class="size-6" />
+        </span>
+        <div class="min-w-0 flex-1">
+          <div class="flex flex-wrap items-center gap-2">
+            <span class="rounded-pill bg-accent-400 px-2.5 py-1 text-xs font-bold text-white">Nuevo</span>
+            <span class="rounded-pill bg-white/15 px-2.5 py-1 text-xs font-semibold text-white">En etapa de prueba</span>
+          </div>
+          <h2 id="ai-center-heading" class="mt-3 text-xl font-semibold sm:text-2xl">Centro de Operaciones IA</h2>
+          <p class="mt-1.5 max-w-2xl text-sm leading-relaxed text-white/75">
+            Consultá datos, pedí ayuda paso a paso y retomá tus conversaciones y borradores. En esta etapa el asistente
+            responde y guía, pero todavía no registra cambios por vos: las cargas se siguen haciendo desde cada módulo.
+          </p>
+        </div>
+        <a
+          :href="aiModule.href"
+          class="ui-interactive inline-flex shrink-0 items-center gap-2 self-start rounded-pill bg-white px-4 py-2.5 text-sm font-semibold text-secondary-900 hover:bg-white/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 lg:self-center"
+        >
+          Abrir el Centro de Operaciones IA
+          <ArrowRightIcon class="size-4" aria-hidden="true" />
+        </a>
+      </div>
+    </section>
 
     <div
       data-test="portal-grid"
@@ -220,13 +257,13 @@ onBeforeUnmount(() => cardMotionPreference?.revert())
     <section aria-labelledby="available-modules-heading">
       <div class="mb-3.5 flex flex-wrap items-baseline justify-between gap-3">
         <h2 id="available-modules-heading" class="text-lg font-semibold text-ink">Módulos</h2>
-        <p v-if="modules.length" class="text-sm text-ink-muted">
-          {{ availableCount }} {{ availableCount === 1 ? 'disponible' : 'disponibles' }} de {{ modules.length }}
+        <p v-if="gridModules.length" class="text-sm text-ink-muted">
+          {{ availableCount }} {{ availableCount === 1 ? 'disponible' : 'disponibles' }} de {{ gridModules.length }}
         </p>
       </div>
 
-      <div v-if="modules.length" class="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
-        <template v-for="module in modules" :key="module.key">
+      <div v-if="gridModules.length" class="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
+        <template v-for="module in gridModules" :key="module.key">
           <a
             v-if="module.state === 'available' && module.href"
             :href="module.href"
