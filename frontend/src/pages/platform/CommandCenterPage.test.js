@@ -233,6 +233,10 @@ describe('CommandCenterPage', () => {
     const cta = card.get('a')
     expect(cta.attributes('href')).toBe('/mantenimiento/chatbot')
     expect(cta.text()).toContain('Abrir el Centro de Operaciones IA')
+    // Blanco literal: bg-white lo remapéa el puente de tema oscuro a superficie oscura
+    // (styles.css) y el botón quedaba ilegible en tema oscuro.
+    expect(cta.classes()).toContain('bg-[#ffffff]')
+    expect(cta.classes()).not.toContain('bg-white')
 
     // Sin duplicado en la grilla común y conteos coherentes con lo que se ve.
     expect(wrapper.findAll('[data-module-card]').map((item) => item.text())).not.toContain('Inteligencia Artificial')
