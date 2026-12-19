@@ -28,6 +28,20 @@ final class StaticUsageGuideCatalog implements UsageGuideCatalog
         $this->providers = $providers ?? [
             new TripsUsageGuides(),
             new MeasurementUsageGuides(),
+            new EmployeesUsageGuides(),
+            new AssetsUsageGuides(),
+            new ReadingsUsageGuides(),
+            new PreventiveUsageGuides(),
+            new WorkOrdersUsageGuides(),
+            new ProvidersUsageGuides(),
+            new ImportsUsageGuides(),
+            new AdminUsageGuides(),
+            new TiresUsageGuides(),
+            new BillingUsageGuides(),
+            new AutomationsUsageGuides(),
+            new ManagementUsageGuides(),
+            new ReportsUsageGuides(),
+            new FuelUsageGuides(),
         ];
     }
 

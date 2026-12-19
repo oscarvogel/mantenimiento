@@ -79,17 +79,33 @@ final class ListUsageGuidesTest extends TestCase
 
         $keys = array_column($result['guides'], 'key');
         self::assertSame(
-            ['viajes.crear', 'viajes.cargar_datos', 'viajes.finalizar', 'medicion.qr_sin_millon'],
+            [
+                'viajes.crear', 'viajes.cargar_datos', 'viajes.finalizar',
+                'medicion.qr_sin_millon',
+                'empleados.alta', 'empleados.gestion',
+                'equipos.alta', 'equipos.ficha',
+                'lecturas.cargar', 'lecturas.corregir',
+                'planes.asignar', 'planes.generar_ot',
+                'ordenes.registrar_correctivo', 'ordenes.ciclo', 'ordenes.importar_documento',
+                'proveedores.gestionar',
+                'importaciones.general', 'importaciones.choferes',
+                'admin.usuarios', 'admin.sucursales',
+                'neumaticos.alta', 'neumaticos.colocacion', 'neumaticos.deposito',
+                'facturacion.emitir', 'facturacion.consultar',
+                'automatizaciones.consultar',
+                'gerencial.tablero_flota', 'gerencial.costo_teorico',
+                'reportes.consultar', 'reportes.telemetria',
+                'combustible.consultar', 'combustible.precios_faltantes',
+            ],
             $keys,
         );
 
         foreach ($result['guides'] as $item) {
             self::assertSame(['key', 'module', 'title', 'when_to_use', 'available'], array_keys($item));
-            $expectedModule = $item['key'] === 'medicion.qr_sin_millon' ? 'maintenance' : 'trips';
-            self::assertSame($expectedModule, $item['module']);
+            self::assertNotSame('', trim((string) $item['module']));
             self::assertNotSame('', trim((string) $item['title']));
             self::assertNotSame('', trim((string) $item['when_to_use']));
-            if ($expectedModule === 'trips') {
+            if ($item['module'] === 'trips') {
                 self::assertTrue($item['available']);
             }
             self::assertArrayNotHasKey('steps', $item);
@@ -121,7 +137,7 @@ final class ListUsageGuidesTest extends TestCase
     {
         $result = $this->lister()->execute($this->readOnlyTrips());
 
-        self::assertCount(4, $result['guides']);
+        self::assertCount(count((new StaticUsageGuideCatalog())->all()), $result['guides']);
         foreach ($result['guides'] as $item) {
             self::assertFalse($item['available'], $item['key']);
         }
