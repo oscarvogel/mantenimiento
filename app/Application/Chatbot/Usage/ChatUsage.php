@@ -6,6 +6,7 @@ namespace App\Application\Chatbot\Usage;
 
 use App\Application\Identity\ActorContext;
 use App\Domain\Chatbot\ChatError;
+use DomainException;
 
 final readonly class ChatUsage
 {
@@ -13,6 +14,9 @@ final readonly class ChatUsage
 
     public function overview(ActorContext $actor): array
     {
+        if (! $actor->hasPermission('roles.editar')) {
+            throw new DomainException('Solo un administrador puede consultar el consumo y los costos.');
+        }
         $company = $this->company($actor);
         $plan = $this->factory->forCompany($company);
         return [

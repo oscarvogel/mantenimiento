@@ -129,6 +129,7 @@ final class Chatbot extends BaseController
                 'home' => base_url('inicio'),
                 'base' => base_url('mantenimiento/chatbot'),
                 'automations' => $actor->hasPermission('automatizaciones.ver') ? base_url('automatizaciones') : null,
+                'canViewUsage' => $actor->hasPermission('roles.editar'),
                 'types' => \App\Application\Chatbot\ResolveEntity::availableTypes($actor),
             ],
         );
