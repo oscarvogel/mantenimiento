@@ -86,6 +86,14 @@ final class Chatbot extends BaseController
         return $this->workspaceRead(fn (ActorContext $actor) => service('chatUsage')->overview($actor));
     }
 
+    public function renameConversation(): ResponseInterface
+    {
+        return $this->postAction(function (ActorContext $actor, array $post) {
+            $this->requireWorkspace($actor);
+            return $this->jsonOk(['title' => service('chatWorkspace')->rename($actor, $post)]);
+        });
+    }
+
     public function saveDraft(): ResponseInterface
     {
         return $this->postAction(function (ActorContext $actor, array $post) {
@@ -273,7 +281,7 @@ final class Chatbot extends BaseController
                 'createdAt' => $m->createdAt->format('c'),
             ], $messages);
 
-            return $this->jsonOk(['messages' => $data]);
+            return $this->jsonOk(['messages' => $data, 'title' => $conversation->titulo]);
         } catch (DomainException $e) {
             return $this->jsonError($e, $e->getMessage() === CompanyAiAccess::DISABLED_MESSAGE ? 403 : 422);
         } catch (Throwable $e) {

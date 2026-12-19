@@ -4,11 +4,11 @@ declare(strict_types=1);
 
 namespace App\Infrastructure\Chatbot\Persistence;
 
-use App\Application\Chatbot\Port\ConversationRepository;
+use App\Application\Chatbot\Port\WorkspaceConversations;
 use App\Domain\Chatbot\Conversation;
 use CodeIgniter\Database\BaseConnection;
 
-final class CodeIgniterConversationRepository implements ConversationRepository
+final class CodeIgniterConversationRepository implements WorkspaceConversations
 {
     public function __construct(
         private readonly BaseConnection $database,
@@ -64,6 +64,14 @@ final class CodeIgniterConversationRepository implements ConversationRepository
             createdAt: new \DateTimeImmutable($row['created_at']),
             updatedAt: new \DateTimeImmutable($row['updated_at']),
         );
+    }
+
+    public function renameOwned(int $id, int $user, int $company, string $title): bool
+    {
+        return $this->database->table('conversaciones')
+            ->where(['id' => $id, 'usuario_id' => $user, 'empresa_id' => $company])
+            ->update(['titulo' => $title])
+            && ($this->database->affectedRows() === 1 || $this->findOwned($id, $user, $company)?->titulo === $title);
     }
 
     public function findByUser(int $usuarioId, int $empresaId, int $limit = 20, int $offset = 0): array
