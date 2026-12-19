@@ -221,6 +221,7 @@ Todas las herramientas son de solo lectura, declaradas en `app/Infrastructure/Ch
 | VEN-07 | Editar vencimiento | `POST /mantenimiento/vencimientos/{id}` | `Expirations::update` | `equipos.editar`/`empleados.editar` | E+S | id, campos | W | M | Sí | REQUIRES_REFACTOR | Extraer caso de uso | E: `ExpirationTest` dominio · F: caso de uso/paridad |
 | VEN-08 | Renovar vencimiento | `POST /mantenimiento/vencimientos/{id}/renovar` | `Expirations::renew` | `equipos.editar`/`empleados.editar` | E+S | id, nueva fecha/evidencia | W | M | Sí | REQUIRES_REFACTOR | Extraer caso de uso | E: `ExpirationTest` dominio · F: caso de uso/paridad |
 | VEN-09 | Retirar vencimiento | `POST /mantenimiento/vencimientos/{id}/retirar` | `Expirations::deactivate` | `equipos.editar`/`empleados.editar` | E+S | id, motivo | W | M | Sí+motivo | REQUIRES_REFACTOR | Extraer caso de uso y conservar historial | E: `ExpirationTest` dominio · F: caso de uso/paridad |
+| VEN-10 | Revisar regularización de vencimiento propuesta por foto (aprobar aplica / rechazar con motivo) | `POST /mantenimiento/vencimientos/regularizaciones/{id}/aprobar|rechazar` | `ReviewExpirationRegularization` (caso de uso) | `equipos.editar` | E+S | id, motivo (rechazo) | W | M | Sí+motivo | SECURITY_BLOCKED | Excepción agéntica documentada: no se expone al agente/chatbot hasta cerrar la Fase 1 (P0) del roadmap; el caso de uso ya es reutilizable para un futuro adaptador | E: `ReviewExpirationRegularizationTest` · F: paridad cuando se habilite |
 
 ### 4.5 Registro de activos (equipos)
 

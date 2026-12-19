@@ -117,4 +117,63 @@ describe('ExpirationsIndexPage', () => {
 
     expect(wrapper.findAll('button').some((button) => button.text().trim() === 'Editar')).toBe(false)
   })
+
+  it('muestra las regularizaciones pendientes con advertencias y acciones de revisión', () => {
+    const data = baseData()
+    data.regularizations = [{
+      id: 9,
+      equipment: 'CAM-01 · HWW968',
+      typeName: 'VTV / ITV',
+      currentExpiresAt: '2026-11-27',
+      proposedExpiresAt: '2027-12-02',
+      issuedAt: '2026-12-02',
+      documentNumber: 'RTO-1',
+      driverName: 'Juan Pérez',
+      proposedOn: '2026-11-27',
+      warnings: ['La patente leída en la foto (ZZZ999) no coincide con la del equipo (HWW968).'],
+      conditionalDeadline: '2027-01-02',
+      hasAttachment: true,
+      attachmentUrl: '/mantenimiento/vencimientos/regularizaciones/9/adjunto',
+      approveUrl: '/mantenimiento/vencimientos/regularizaciones/9/aprobar',
+      rejectUrl: '/mantenimiento/vencimientos/regularizaciones/9/rechazar',
+    }]
+
+    const wrapper = mount(ExpirationsIndexPage, { props: { data } })
+
+    expect(wrapper.text()).toContain('Regularizaciones pendientes')
+    expect(wrapper.text()).toContain('CAM-01 · HWW968')
+    expect(wrapper.text()).toContain('27/11/2026')
+    expect(wrapper.text()).toContain('02/12/2027')
+    expect(wrapper.text()).toContain('ZZZ999')
+    expect(wrapper.text()).toContain('02/01/2027')
+
+    const attachment = wrapper.findAll('a').find((link) => link.text().trim() === 'Ver foto del comprobante')
+    expect(attachment?.attributes('href')).toBe('/mantenimiento/vencimientos/regularizaciones/9/adjunto')
+
+    const forms = wrapper.findAll('form')
+    expect(forms.some((form) => form.attributes('action') === '/mantenimiento/vencimientos/regularizaciones/9/aprobar')).toBe(true)
+    const rejectForm = forms.find((form) => form.attributes('action') === '/mantenimiento/vencimientos/regularizaciones/9/rechazar')
+    expect(rejectForm).toBeTruthy()
+    const motivo = rejectForm.find('input[name="motivo"]')
+    expect(motivo.exists()).toBe(true)
+    expect(motivo.attributes()).toHaveProperty('required')
+  })
+
+  it('oculta la revisión de regularizaciones sin permiso de edición de equipos', () => {
+    const data = baseData()
+    data.canEditEquipment = false
+    data.regularizations = [{
+      id: 9,
+      equipment: 'CAM-01',
+      typeName: 'VTV / ITV',
+      currentExpiresAt: '2026-11-27',
+      proposedExpiresAt: '2027-12-02',
+      warnings: [],
+      hasAttachment: false,
+    }]
+
+    const wrapper = mount(ExpirationsIndexPage, { props: { data } })
+
+    expect(wrapper.text()).not.toContain('Regularizaciones pendientes')
+  })
 })

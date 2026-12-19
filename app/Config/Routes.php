@@ -18,6 +18,12 @@ $routes->get('mantenimiento/publico/equipo/(:segment)/lectura', 'PublicEquipment
 $routes->post('mantenimiento/publico/equipo/(:segment)/lectura', 'PublicEquipmentReadings::store/$1');
 $routes->post('mantenimiento/publico/equipo/(:segment)/lectura/analizar', 'PublicEquipmentReadings::analyze/$1');
 
+// Enlace efímero (72 h) del WhatsApp de vencimientos: el chofer sube la foto
+// del comprobante sin sesión; el token es la credencial y se revalida en servidor.
+$routes->get('mantenimiento/publico/vencimientos/(:segment)', 'PublicExpirationDocuments::show/$1');
+$routes->post('mantenimiento/publico/vencimientos/(:segment)', 'PublicExpirationDocuments::store/$1');
+$routes->post('mantenimiento/publico/vencimientos/(:segment)/analizar', 'PublicExpirationDocuments::analyze/$1');
+
 // Logout mutante y protegido por CSRF.
 $routes->post('logout', 'Login::logout', ['filter' => 'auth']);
 
@@ -376,6 +382,11 @@ $routes->get('telemetria', 'Telemetria::flota', ['filter' => 'permission:equipos
     $routes->post('vencimientos/(:num)', 'Expirations::update/$1');
     $routes->post('vencimientos/(:num)/renovar', 'Expirations::renew/$1');
     $routes->post('vencimientos/(:num)/retirar', 'Expirations::deactivate/$1');
+    // Revisión de regularizaciones propuestas por choferes (permiso equipos.editar
+    // validado además en el controlador, con alcance de empresa/sucursal).
+    $routes->post('vencimientos/regularizaciones/(:num)/aprobar', 'Expirations::approveRegularization/$1');
+    $routes->post('vencimientos/regularizaciones/(:num)/rechazar', 'Expirations::rejectRegularization/$1');
+    $routes->get('vencimientos/regularizaciones/(:num)/adjunto', 'Expirations::downloadRegularizationAttachment/$1');
 
     $routes->get('importaciones', 'ImportManagement::index', ['filter' => 'permission:importaciones.ver']);
     $routes->get('importaciones/biblioteca', 'ImportManagement::library', ['filter' => 'permission:importaciones.ver']);

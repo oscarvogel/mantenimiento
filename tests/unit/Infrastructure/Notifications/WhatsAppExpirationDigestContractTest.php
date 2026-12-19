@@ -18,7 +18,8 @@ final class WhatsAppExpirationDigestContractTest extends TestCase
 
     public function testDigestUsesAgreedMilestonesAndDailyOverdueRule(): void
     {
-        $source = file_get_contents(APPPATH . 'Infrastructure/Notifications/CodeIgniterWhatsAppNotificationDeliveryQueue.php');
+        // La selección vive en el lector compartido del digest.
+        $source = file_get_contents(APPPATH . 'Infrastructure/Expirations/CodeIgniterDriverExpirationDigestReader.php');
         self::assertIsString($source);
 
         self::assertStringContainsString('15, 7, 0', $source);
@@ -27,7 +28,7 @@ final class WhatsAppExpirationDigestContractTest extends TestCase
 
     public function testPendingRegularizationSuspendsExpirationReminder(): void
     {
-        $source = file_get_contents(APPPATH . 'Infrastructure/Notifications/CodeIgniterWhatsAppNotificationDeliveryQueue.php');
+        $source = file_get_contents(APPPATH . 'Infrastructure/Expirations/CodeIgniterDriverExpirationDigestReader.php');
         self::assertIsString($source);
 
         self::assertStringContainsString("tableExists('vencimiento_regularizaciones')", $source);

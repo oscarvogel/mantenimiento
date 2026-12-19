@@ -45,4 +45,6 @@ enum AuditAction: string
     case CLIENTE_RECIBO_PAGO_IMPUTADO = 'cliente_recibo.pago_imputado';
     case CLIENTE_RECIBO_BORRADOR_DESCARTADO = 'cliente_recibo.borrador_descartado';
     case CLIENTE_RECIBO_ADJUNTO_AGREGADO = 'cliente_recibo.adjunto_agregado';
+    case VENCIMIENTO_REGULARIZACION_APROBADA = 'vencimiento.regularizacion_aprobada';
+    case VENCIMIENTO_REGULARIZACION_RECHAZADA = 'vencimiento.regularizacion_rechazada';
 }

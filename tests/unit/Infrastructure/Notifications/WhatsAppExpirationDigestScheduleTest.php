@@ -63,6 +63,59 @@ final class WhatsAppExpirationDigestScheduleTest extends TestCase
         self::assertStringContainsString('CAM-01', $rows[0]['mensaje']);
     }
 
+    public function testDigestIncludesPublicLinkExpiringIn72Hours(): void
+    {
+        $this->queue()->scheduleDriverForEvent(new NotifiableEvent(
+            5,
+            null,
+            'equipo.vencimiento_proximo',
+            NotificationSeverity::WARNING,
+            'Vencimiento próximo: CAM-01',
+            'VTV vence en 15 días',
+            'equipo',
+            '10',
+            'vencimiento:10:vtv',
+            '/mantenimiento/equipos/10',
+            new DateTimeImmutable('2026-11-27 10:00:00'),
+        ));
+
+        $rows = $this->db->table('notificacion_whatsapp_entregas')->get()->getResultArray();
+        self::assertCount(1, $rows);
+        self::assertStringContainsString('mantenimiento/publico/vencimientos/', $rows[0]['mensaje']);
+        self::assertStringContainsString('72 horas', $rows[0]['mensaje']);
+
+        self::assertSame(1, preg_match('~mantenimiento/publico/vencimientos/([A-Za-z0-9_-]+)~', (string) $rows[0]['mensaje'], $matches));
+        $link = $this->db->table('vencimiento_enlaces_publicos')->get()->getRowArray();
+        self::assertNotNull($link);
+        self::assertSame(hash('sha256', $matches[1]), $link['token_hash']);
+        self::assertSame('resumen_vencimientos:empresa:5:chofer:55:fecha:20261127', $link['clave_entrega']);
+        self::assertSame('2026-11-30 10:00:00', $link['expira_at']);
+        self::assertSame(55, (int) $link['empleado_id']);
+    }
+
+    public function testDigestWithoutLinkTableStillQueuesWithoutLink(): void
+    {
+        $this->db->query('DROP TABLE vencimiento_enlaces_publicos');
+
+        $this->queue()->scheduleDriverForEvent(new NotifiableEvent(
+            5,
+            null,
+            'equipo.vencimiento_proximo',
+            NotificationSeverity::WARNING,
+            'Vencimiento próximo: CAM-01',
+            'VTV vence en 15 días',
+            'equipo',
+            '10',
+            'vencimiento:10:vtv',
+            '/mantenimiento/equipos/10',
+            new DateTimeImmutable('2026-11-27 10:00:00'),
+        ));
+
+        $rows = $this->db->table('notificacion_whatsapp_entregas')->get()->getResultArray();
+        self::assertCount(1, $rows);
+        self::assertStringNotContainsString('/publico/vencimientos/', $rows[0]['mensaje']);
+    }
+
     public function testItDoesNotQueueForAnIneligibleDriver(): void
     {
         $this->db->table('employee_equipment_assignments')->where('id', 1)->update([
@@ -112,8 +165,8 @@ final class WhatsAppExpirationDigestScheduleTest extends TestCase
                 empleado_id INTEGER, equipo_id INTEGER, rol TEXT, fecha_desde TEXT, fecha_hasta TEXT NULL);
             CREATE TABLE tipos_vencimiento (id INTEGER PRIMARY KEY, empresa_id INTEGER, nombre TEXT,
                 dias_aviso_previo INTEGER, deleted_at TEXT NULL);
-            CREATE TABLE vencimientos (id INTEGER PRIMARY KEY, empresa_id INTEGER, equipo_id INTEGER,
-                tipo_vencimiento_id INTEGER, fecha_vencimiento TEXT, sujeto_tipo TEXT,
+            CREATE TABLE vencimientos (id INTEGER PRIMARY KEY, empresa_id INTEGER, sucursal_id INTEGER NULL,
+                equipo_id INTEGER, tipo_vencimiento_id INTEGER, fecha_vencimiento TEXT, sujeto_tipo TEXT,
                 activo INTEGER, deleted_at TEXT NULL);
             CREATE TABLE notificacion_whatsapp_entregas (id INTEGER PRIMARY KEY, empresa_id INTEGER,
                 equipo_id INTEGER NULL, empleado_id INTEGER NULL, usuario_id INTEGER NULL,
@@ -122,6 +175,10 @@ final class WhatsAppExpirationDigestScheduleTest extends TestCase
                 gateway_status TEXT NULL, intentos INTEGER DEFAULT 0, proximo_intento TEXT NULL,
                 enviada_en TEXT NULL, ultimo_error TEXT NULL, motivo_cancelacion TEXT NULL,
                 created_at TEXT, updated_at TEXT);
+            CREATE TABLE vencimiento_enlaces_publicos (id INTEGER PRIMARY KEY, empresa_id INTEGER,
+                empleado_id INTEGER, clave_entrega TEXT, token_hash TEXT, token_cifrado TEXT NULL,
+                expira_at TEXT, revocado_at TEXT NULL, usado_at TEXT NULL, created_at TEXT NULL,
+                updated_at TEXT NULL);
             SQL;
 
         foreach (array_filter(array_map('trim', explode(';', $statements))) as $statement) {

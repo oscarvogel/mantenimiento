@@ -14,12 +14,14 @@ import StatusBadge from './components/StatusBadge.vue'
 import EditExpirationModal from './components/EditExpirationModal.vue'
 import FilterChip from '../../components/ui/FilterChip.vue'
 import RenewExpirationModal from './components/RenewExpirationModal.vue'
+import CsrfInput from './components/CsrfInput.vue'
 import { fieldClass, formatDateDmy, primaryButton, secondaryButton } from './helpers.js'
 
 const props = defineProps({ data: { type: Object, required: true } })
 const data = computed(() => ({
   ...props.data,
   items: props.data.items ?? [],
+  regularizations: props.data.regularizations ?? [],
   branches: props.data.branches ?? [],
   expirationTypes: props.data.expirationTypes ?? [],
   summary: props.data.summary ?? { total: 0, overdue: 0, next7: 0, next30: 0 },
@@ -163,6 +165,76 @@ const closeEdit = () => {
 
         <button type="submit" :class="primaryButton">Buscar</button>
       </form>
+    </PanelCard>
+
+    <PanelCard
+      v-if="data.canEditEquipment && data.regularizations.length > 0"
+      title="Regularizaciones pendientes"
+      :count="data.regularizations.length"
+      class="mb-6"
+    >
+      <p class="mb-4 text-sm text-ink-muted">
+        Propuestas enviadas por choferes desde el WhatsApp de vencimientos. Al aprobar se aplica la nueva
+        vigencia (la anterior queda en el historial); al rechazar, el vencimiento vuelve a avisarse.
+      </p>
+      <div class="divide-y divide-border-subtle">
+        <article v-for="regularization in data.regularizations" :key="regularization.id" class="space-y-3 py-4 first:pt-0 last:pb-0">
+          <div class="flex flex-wrap items-start justify-between gap-2">
+            <div>
+              <p class="font-semibold text-ink">{{ regularization.equipment }} <span class="font-normal text-ink-muted">· {{ regularization.typeName }}</span></p>
+              <p class="mt-1 text-sm text-ink">
+                Vigente: <strong>{{ formatDateDmy(regularization.currentExpiresAt) }}</strong>
+                → Propuesto: <strong>{{ formatDateDmy(regularization.proposedExpiresAt) }}</strong>
+              </p>
+            </div>
+            <span class="rounded-pill bg-warning-subtle px-3 py-1 text-xs font-semibold text-warning-foreground">Pendiente de revisión</span>
+          </div>
+
+          <div class="grid gap-1 text-sm text-ink-muted sm:grid-cols-2">
+            <p>Emisión propuesta: {{ regularization.issuedAt ? formatDateDmy(regularization.issuedAt) : '—' }}</p>
+            <p>N.º de documento: {{ regularization.documentNumber || '—' }}</p>
+            <p>Chofer: {{ regularization.driverName || '—' }}</p>
+            <p>Fecha de propuesta: {{ regularization.proposedOn ? formatDateDmy(regularization.proposedOn) : '—' }}</p>
+          </div>
+
+          <ul v-if="regularization.warnings && regularization.warnings.length > 0" class="space-y-1 rounded-2xl bg-warning-subtle px-4 py-3 text-sm text-warning-foreground">
+            <li v-for="(warning, index) in regularization.warnings" :key="index">⚠️ {{ warning }}</li>
+          </ul>
+          <p v-if="regularization.conditionalDeadline" class="text-sm text-warning-foreground">
+            Plazo condicional leído en el documento: {{ formatDateDmy(regularization.conditionalDeadline) }}
+          </p>
+
+          <div class="flex flex-wrap items-center gap-2">
+            <a
+              v-if="regularization.hasAttachment && regularization.attachmentUrl"
+              :href="regularization.attachmentUrl"
+              target="_blank"
+              rel="noopener"
+              :class="secondaryButton"
+            >
+              Ver foto del comprobante
+            </a>
+            <span v-else class="text-sm text-ink-muted">Sin foto adjunta</span>
+          </div>
+
+          <div class="grid gap-3 lg:grid-cols-[auto_1fr_auto] lg:items-end">
+            <form method="post" :action="regularization.approveUrl">
+              <CsrfInput :csrf="data.csrf" />
+              <input type="hidden" name="return_to" :value="returnTo" />
+              <button type="submit" :class="primaryButton">Aprobar y aplicar</button>
+            </form>
+            <form method="post" :action="regularization.rejectUrl" class="flex flex-wrap items-end gap-2">
+              <CsrfInput :csrf="data.csrf" />
+              <input type="hidden" name="return_to" :value="returnTo" />
+              <label class="min-w-56 flex-1 text-sm font-semibold text-ink">
+                Motivo del rechazo
+                <input name="motivo" required maxlength="500" placeholder="Motivo obligatorio" :class="`${fieldClass} mt-1 font-normal`" />
+              </label>
+              <button type="submit" :class="secondaryButton">Rechazar</button>
+            </form>
+          </div>
+        </article>
+      </div>
     </PanelCard>
 
     <PanelCard title="Vencimientos" :count="data.items.length" flush>

@@ -79,6 +79,9 @@ final class Expirations extends BaseController
 
             return $this->renderApp($actor, 'expirations', 'expirations-index', 'Próximos vencimientos', [
                 'items' => $items,
+                'regularizations' => $actor->hasPermission('equipos.editar')
+                    ? $this->pendingRegularizations($companyId, $allowedBranches)
+                    : [],
                 'summary' => $summary,
                 'branches' => $readModel->branches($companyId, $allowedBranches),
                 'expirationTypes' => $expirationTypes,
@@ -580,6 +583,201 @@ final class Expirations extends BaseController
         } catch (Throwable $exception) {
             return $this->failure($exception, $returnTo);
         }
+    }
+
+    public function approveRegularization(int $regularizationId): RedirectResponse
+    {
+        $returnTo = $this->returnTo();
+        try {
+            $actor = $this->actor();
+            if (! $actor->hasPermission('equipos.editar')) {
+                throw new DomainException('No tenés permiso para aprobar regularizaciones de vencimientos de equipos.');
+            }
+            $this->assertRegularizationInActorScope($actor, $regularizationId);
+
+            $result = $this->regularizationReview()->approve(
+                (int) $actor->companyId(),
+                $regularizationId,
+                (int) $actor->userId(),
+                new DateTimeImmutable(),
+            );
+
+            return redirect()->to($returnTo)->with(
+                'success',
+                $result['status'] === 'YA_REVISADA'
+                    ? 'La regularización ya había sido revisada; no se creó otra versión.'
+                    : 'Regularización aprobada: se aplicó la nueva vigencia y la anterior quedó en el historial.',
+            );
+        } catch (Throwable $exception) {
+            return $this->failure($exception, $returnTo);
+        }
+    }
+
+    public function rejectRegularization(int $regularizationId): RedirectResponse
+    {
+        $returnTo = $this->returnTo();
+        try {
+            $actor = $this->actor();
+            if (! $actor->hasPermission('equipos.editar')) {
+                throw new DomainException('No tenés permiso para rechazar regularizaciones de vencimientos de equipos.');
+            }
+            $this->assertRegularizationInActorScope($actor, $regularizationId);
+
+            $result = $this->regularizationReview()->reject(
+                (int) $actor->companyId(),
+                $regularizationId,
+                (int) $actor->userId(),
+                (string) $this->request->getPost('motivo'),
+                new DateTimeImmutable(),
+            );
+
+            return redirect()->to($returnTo)->with(
+                'success',
+                $result['status'] === 'YA_REVISADA'
+                    ? 'La regularización ya había sido revisada.'
+                    : 'Regularización rechazada. El vencimiento vuelve a avisarse por los canales habituales.',
+            );
+        } catch (Throwable $exception) {
+            return $this->failure($exception, $returnTo);
+        }
+    }
+
+    public function downloadRegularizationAttachment(int $regularizationId): ResponseInterface
+    {
+        try {
+            $actor = $this->actor();
+            if (! $actor->hasPermission('equipos.editar')) {
+                return $this->response->setStatusCode(403)->setContentType('text/plain')
+                    ->setBody('No tenés permiso para descargar este adjunto.');
+            }
+
+            $companyId = (int) $actor->companyId();
+            $allowedBranches = $actor->hasAllCompanyBranches() ? null : $actor->branchIds();
+            $row = db_connect()->table('vencimiento_regularizacion_adjuntos a')
+                ->select('a.ruta_archivo, a.nombre_original, a.mime_type, v.sucursal_id', false)
+                ->join('vencimiento_regularizaciones r', 'r.id = a.regularizacion_id AND r.empresa_id = a.empresa_id', 'inner')
+                ->join('vencimientos v', 'v.id = r.vencimiento_id AND v.empresa_id = r.empresa_id', 'inner')
+                ->where('a.regularizacion_id', $regularizationId)
+                ->where('a.empresa_id', $companyId)
+                ->orderBy('a.id', 'ASC')
+                ->get()->getRowArray();
+            if ($row === null) {
+                return $this->response->setStatusCode(404)->setContentType('text/plain')->setBody('El adjunto no existe.');
+            }
+            if ($allowedBranches !== null && $row['sucursal_id'] !== null && ! in_array((int) $row['sucursal_id'], $allowedBranches, true)) {
+                return $this->response->setStatusCode(404)->setContentType('text/plain')->setBody('El adjunto no existe.');
+            }
+
+            $content = $this->regularizationAttachmentStorage()->read((string) $row['ruta_archivo']);
+            $fileName = preg_replace('/["\r\n]/', '_', basename((string) $row['nombre_original']));
+
+            return $this->response
+                ->setHeader('Content-Type', (string) $row['mime_type'])
+                ->setHeader('Content-Disposition', 'inline; filename="' . $fileName . '"')
+                ->setHeader('Cache-Control', 'private, no-store')
+                ->setBody($content);
+        } catch (DomainException $exception) {
+            return $this->response->setStatusCode(403)->setContentType('text/plain')->setBody($exception->getMessage());
+        } catch (Throwable $exception) {
+            log_message('error', 'Falló la descarga del adjunto de regularización {regularization}: {message}', [
+                'regularization' => $regularizationId,
+                'message' => $exception->getMessage(),
+            ]);
+
+            return $this->response->setStatusCode(404)->setContentType('text/plain')->setBody('El adjunto no está disponible.');
+        }
+    }
+
+    private function assertRegularizationInActorScope(ActorContext $actor, int $regularizationId): void
+    {
+        if ($actor->hasAllCompanyBranches()) {
+            return;
+        }
+
+        $context = (new \App\Infrastructure\Expirations\CodeIgniterExpirationRegularizationRepository(db_connect()))
+            ->findReviewContext((int) $actor->companyId(), $regularizationId);
+        if ($context === null) {
+            return; // El caso de uso responde «no existe».
+        }
+
+        $branchId = $context['sucursal_id'] ?? null;
+        if ($branchId !== null && ! in_array((int) $branchId, $actor->branchIds(), true)) {
+            throw new DomainException('No tenés acceso a la sucursal de este equipo.');
+        }
+    }
+
+    private function regularizationReview(): \App\Application\Expirations\ReviewExpirationRegularization
+    {
+        $db = db_connect();
+
+        return new \App\Application\Expirations\ReviewExpirationRegularization(
+            new \App\Infrastructure\Expirations\CodeIgniterExpirationRegularizationRepository($db),
+            new \App\Infrastructure\Expirations\CodeIgniterExpirationVersionWriter($db),
+            new \App\Infrastructure\Expirations\CodeIgniterExpirationUnitOfWork($db),
+            new \App\Infrastructure\Audit\CodeIgniterAuditTrail($db),
+        );
+    }
+
+    private function regularizationAttachmentStorage(): \App\Infrastructure\Assets\Attachment\LocalPrivateAttachmentStorage
+    {
+        $privateRoot = trim((string) env('uploads.privatePath', ''));
+
+        return new \App\Infrastructure\Assets\Attachment\LocalPrivateAttachmentStorage(
+            $privateRoot === '' ? null : rtrim($privateRoot, '\\/') . DIRECTORY_SEPARATOR . 'vencimientos',
+            'vencimientos',
+        );
+    }
+
+    /** @return list<array<string, mixed>> */
+    private function pendingRegularizations(int $companyId, ?array $allowedBranches): array
+    {
+        try {
+            $db = db_connect();
+            if (! $db->tableExists('vencimiento_regularizaciones')) {
+                return [];
+            }
+            $rows = (new \App\Infrastructure\Expirations\CodeIgniterExpirationRegularizationRepository($db))
+                ->listPendingEquipment($companyId, $allowedBranches);
+        } catch (Throwable $exception) {
+            log_message('warning', 'No se pudieron cargar las regularizaciones pendientes: {message}', [
+                'message' => $exception->getMessage(),
+            ]);
+
+            return [];
+        }
+
+        return array_map(static function (array $row): array {
+            $extraction = json_decode((string) ($row['datos_extraccion'] ?? ''), true);
+            $extraction = is_array($extraction) ? $extraction : [];
+            $warnings = is_array($extraction['advertencias'] ?? null) ? $extraction['advertencias'] : [];
+            $equipment = trim((string) ($row['equipo_codigo'] ?? ''));
+            $plate = trim((string) ($row['patente'] ?? ''));
+            if ($plate !== '' && mb_strtoupper($plate) !== mb_strtoupper($equipment)) {
+                $equipment .= ($equipment === '' ? '' : ' · ') . $plate;
+            }
+            $driverName = trim((string) ($row['empleado_nombre'] ?? '') . ' ' . (string) ($row['empleado_apellido'] ?? ''));
+            $hasAttachment = ($row['attachment'] ?? null) !== null;
+
+            return [
+                'id' => (int) $row['id'],
+                'equipment' => $equipment === '' ? 'Equipo #' . (int) ($row['vencimiento_id'] ?? 0) : $equipment,
+                'typeName' => (string) ($row['tipo_nombre'] ?? ''),
+                'currentExpiresAt' => isset($row['fecha_vencimiento_actual']) ? (string) $row['fecha_vencimiento_actual'] : null,
+                'proposedExpiresAt' => (string) ($row['nueva_fecha_vencimiento'] ?? ''),
+                'issuedAt' => $row['propuesta_fecha_emision'] ?? null,
+                'documentNumber' => $row['propuesta_numero_documento'] ?? null,
+                'driverName' => $driverName === '' ? '—' : $driverName,
+                'proposedOn' => isset($row['fecha_regularizacion']) ? (string) $row['fecha_regularizacion'] : null,
+                'warnings' => array_values(array_map(static fn ($w): string => (string) $w, $warnings)),
+                'conditionalDeadline' => $extraction['plazo_condicional_leido'] ?? null,
+                'hasAttachment' => $hasAttachment,
+                'attachmentUrl' => $hasAttachment
+                    ? base_url('mantenimiento/vencimientos/regularizaciones/' . (int) $row['id'] . '/adjunto')
+                    : null,
+                'approveUrl' => base_url('mantenimiento/vencimientos/regularizaciones/' . (int) $row['id'] . '/aprobar'),
+                'rejectUrl' => base_url('mantenimiento/vencimientos/regularizaciones/' . (int) $row['id'] . '/rechazar'),
+            ];
+        }, $rows);
     }
 
     public function deactivate(int $expirationId): RedirectResponse
