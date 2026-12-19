@@ -65,7 +65,7 @@ final class MeasurementUsageGuides implements UsageGuideProvider
                 'La foto del tablero debe ser JPG o PNG de hasta 8 MB y mostrar el odómetro total; no sirve una foto borrosa ni solo el viaje parcial (Trip).',
             ],
             menuPath: 'Mantenimiento → Lecturas → Control de lecturas de kilometraje',
-            routePath: 'lecturas/control',
+            routePath: 'mantenimiento/lecturas/control',
             routeLabel: 'Ir a control de lecturas de kilometraje',
             permission: 'equipos.ver',
             relatedKeys: [],
