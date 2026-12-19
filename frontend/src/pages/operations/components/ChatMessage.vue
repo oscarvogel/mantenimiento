@@ -1,15 +1,15 @@
 <template>
   <div class="flex" :class="message.role === 'user' ? 'justify-end' : 'justify-start'">
     <div
-      class="max-w-[80%] rounded-xl px-4 py-2 text-sm"
+      class="min-w-0 max-w-[92%] rounded-2xl px-4 py-3 text-sm leading-6 [overflow-wrap:anywhere] sm:max-w-[85%] sm:px-5"
       :class="message.role === 'user'
-          ? 'bg-primary text-primary-foreground'
+          ? 'rounded-tr-sm bg-primary text-primary-foreground whitespace-pre-wrap'
         : message.role === 'assistant'
-          ? 'bg-surface-muted text-ink'
+          ? 'rounded-tl-sm border border-border bg-surface-raised text-ink'
           : 'bg-warning-subtle text-warning-foreground text-xs'"
     >
       <div v-if="message.role === 'assistant' && !streaming" class="prose prose-sm max-w-none break-words">
-        <template v-for="(line, lineIndex) in renderedLines" :key="`line-${lineIndex}`">
+        <div class="my-1 min-h-2" v-for="(line, lineIndex) in renderedLines" :key="`line-${lineIndex}`">
           <template v-for="(token, tokenIndex) in line" :key="`token-${lineIndex}-${tokenIndex}`">
             <a
               v-if="token.type === 'link'"
@@ -24,8 +24,7 @@
             <em v-else-if="token.type === 'em'">{{ token.text }}</em>
             <span v-else>{{ token.text }}</span>
           </template>
-          <br v-if="lineIndex < renderedLines.length - 1">
-        </template>
+        </div>
       </div>
       <div v-else>{{ message.content }}</div>
       <div v-for="(table, i) in message.tables" :key="i" class="mt-3 overflow-x-auto">
