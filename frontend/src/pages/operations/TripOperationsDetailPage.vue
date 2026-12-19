@@ -992,6 +992,18 @@ const measureHeader = () => {
 }
 onMounted(() => {
   measureHeader()
+  // El listado puede pedir el pago directo (`pagar-liquidacion=1`): se abre
+  // el mismo modal solo si este usuario puede marcar el pago. El parámetro
+  // se limpia siempre al leerlo, así un refresh no lo vuelve a abrir y el
+  // regreso (`volver`) queda intacto.
+  const params = new URLSearchParams(window.location.search)
+  if (params.has('pagar-liquidacion')) {
+    const shouldOpenSettlementPayment = params.get('pagar-liquidacion') === '1' && canMarkSettlementPaid.value
+    params.delete('pagar-liquidacion')
+    const cleanedSearch = params.toString()
+    window.history.replaceState(window.history.state, '', `${window.location.pathname}${cleanedSearch ? `?${cleanedSearch}` : ''}${window.location.hash}`)
+    if (shouldOpenSettlementPayment) settlementDialog.value = 'pay'
+  }
   window.addEventListener('resize', measureHeader)
   if (typeof ResizeObserver !== 'undefined') {
     headerResizeObserver = new ResizeObserver(measureHeader)

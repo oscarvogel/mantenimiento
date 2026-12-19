@@ -6,7 +6,7 @@ import EmptyState from './components/EmptyState.vue'
 import PageHeading from './components/PageHeading.vue'
 import PanelCard from './components/PanelCard.vue'
 import AutocompleteSelect from './components/AutocompleteSelect.vue'
-import { fieldClass, primaryButton, secondaryButton, tripRouteCounts, tripRouteLabel } from './helpers.js'
+import { fieldClass, primaryButton, primaryButtonSm, secondaryButton, tripRouteCounts, tripRouteLabel } from './helpers.js'
 import { billingStateLabel, billingStateTone } from './facturacionViaje.js'
 
 const props = defineProps({ data: { type: Object, required: true } })
@@ -62,9 +62,13 @@ const goToPage = (event) => window.location.assign(pageUrl(Number(event.target.v
 const changePageSize = (event) => window.location.assign(pageSizeUrl(event.target.value))
 // El detalle recibe la página, el tamaño y los filtros vigentes para que
 // «Volver a viajes operativos» regrese al mismo lugar del listado (#532).
-const detailUrl = (id) => {
+// Con `pagarLiquidacion` el detalle abre el modal de pago ya montado: es el
+// mismo destino, con un parámetro más, para no romper el regreso.
+const detailUrl = (id, { pagarLiquidacion = false } = {}) => {
   const volver = `${window.location.pathname}${window.location.search}`
-  return `${links.value.index}/${id}?${new URLSearchParams({ volver })}`
+  const params = new URLSearchParams({ volver })
+  if (pagarLiquidacion) params.set('pagar-liquidacion', '1')
+  return `${links.value.index}/${id}?${params}`
 }
 </script>
 
@@ -191,6 +195,7 @@ const detailUrl = (id) => {
                 </span>
                 <span v-else-if="trip.estado === 'FINALIZADO'" class="mt-1 block" data-testid="settlement-pending-badge">
                   <span class="inline-flex rounded-full bg-warning-subtle px-2.5 py-1 text-xs font-semibold text-warning-strong">Pago pendiente</span>
+                  <a v-if="data.canMarkSettlementPaid && trip.estado === 'FINALIZADO' && !trip.liquidacion_pagada" :href="detailUrl(trip.id, { pagarLiquidacion: true })" :class="[primaryButtonSm, 'mt-2']" data-testid="mark-settlement-paid-from-list" :aria-label="`Marcar como pagada la liquidación del viaje #${trip.numero}`">Marcar pagado</a>
                 </span>
               </td>
               <td class="px-4 py-3">

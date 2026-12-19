@@ -258,3 +258,59 @@ describe('paginación de viajes operativos (#532)', () => {
     expect(url.searchParams.get('volver')).toBe('/viajes/operativos?estado=FINALIZADO&orden=asc&pagina=2')
   })
 })
+
+describe('pago de liquidación desde el listado', () => {
+  const pagination = { page: 2, perPage: 25, total: 346, pages: 14, from: 26, to: 50 }
+
+  it('muestra «Marcar pagado» solo con permiso, viaje finalizado y liquidación pendiente, y lleva al detalle con volver y el pedido de pago', () => {
+    const wrapper = mount(TripOperationsIndexPage, {
+      props: { data: pagedData(pagination, { canMarkSettlementPaid: true }) },
+    })
+
+    const button = wrapper.find('[data-testid="mark-settlement-paid-from-list"]')
+    expect(button.exists()).toBe(true)
+    expect(button.text()).toBe('Marcar pagado')
+    expect(button.attributes('aria-label')).toContain('#1')
+
+    const url = new URL(button.attributes('href'), 'http://localhost')
+    expect(url.pathname).toBe('/viajes/operativos/1')
+    expect(url.searchParams.get('volver')).toBe('/viajes/operativos?estado=FINALIZADO&orden=asc&pagina=2')
+    expect(url.searchParams.get('pagar-liquidacion')).toBe('1')
+  })
+
+  it('no muestra «Marcar pagado» sin el permiso de liquidar', () => {
+    const wrapper = mount(TripOperationsIndexPage, {
+      props: { data: pagedData(pagination, { canMarkSettlementPaid: false }) },
+    })
+
+    expect(wrapper.find('[data-testid="settlement-pending-badge"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="mark-settlement-paid-from-list"]').exists()).toBe(false)
+  })
+
+  it('no muestra «Marcar pagado» en un viaje en curso', () => {
+    const wrapper = mount(TripOperationsIndexPage, {
+      props: {
+        data: pagedData(pagination, {
+          canMarkSettlementPaid: true,
+          trips: [{ ...trip(1), estado: 'EN_CURSO', estado_label: 'En curso' }],
+        }),
+      },
+    })
+
+    expect(wrapper.find('[data-testid="mark-settlement-paid-from-list"]').exists()).toBe(false)
+  })
+
+  it('no muestra «Marcar pagado» cuando la liquidación ya está pagada', () => {
+    const wrapper = mount(TripOperationsIndexPage, {
+      props: {
+        data: pagedData(pagination, {
+          canMarkSettlementPaid: true,
+          trips: [{ ...trip(1), liquidacion_pagada: true, liquidacion_pagada_at: '2026-11-06 10:00:00' }],
+        }),
+      },
+    })
+
+    expect(wrapper.find('[data-testid="settlement-paid-badge"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="mark-settlement-paid-from-list"]').exists()).toBe(false)
+  })
+})

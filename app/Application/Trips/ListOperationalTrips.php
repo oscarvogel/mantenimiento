@@ -57,8 +57,9 @@ final class ListOperationalTrips
         $companyId = $actor->companyId();
         $branchIds = $actor->hasAllCompanyBranches() ? null : $actor->branchIds();
         $canOperate = $actor->hasPermission('viajes.operar');
+        $canMarkSettlementPaid = $actor->hasPermission(MarkTripSettlementPaid::PERMISSION);
         if ($branchIds === []) {
-            return $this->payload($filters, [], [], [], [], 0, 1, $perPage, $canOperate);
+            return $this->payload($filters, [], [], [], [], 0, 1, $perPage, $canOperate, $canMarkSettlementPaid);
         }
 
         $branches = $this->readModel->branches($companyId, $branchIds);
@@ -77,7 +78,7 @@ final class ListOperationalTrips
 
         $result['items'] = $this->conFacturacion($companyId, $branchIds, $result['items']);
 
-        return $this->payload($filters, $branches, $equipment, $drivers, $result['items'], $result['total'], $page, $perPage, $canOperate);
+        return $this->payload($filters, $branches, $equipment, $drivers, $result['items'], $result['total'], $page, $perPage, $canOperate, $canMarkSettlementPaid);
     }
 
     /**
@@ -187,6 +188,7 @@ final class ListOperationalTrips
         int $page,
         int $perPage,
         bool $canOperate,
+        bool $canMarkSettlementPaid = false,
     ): array {
         $pages = max(1, (int) ceil($total / $perPage));
         $page = min($page, $pages);
@@ -232,6 +234,7 @@ final class ListOperationalTrips
                 'history' => base_url('viajes'),
             ],
             'canOperate' => $canOperate,
+            'canMarkSettlementPaid' => $canMarkSettlementPaid,
         ];
     }
 
