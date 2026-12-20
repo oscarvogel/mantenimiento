@@ -84,8 +84,10 @@ final class FollowUpSuggestions
             if ($result->name !== 'consultar_guia_de_uso') {
                 continue;
             }
-            $ownKey = (string) ($result->result['key'] ?? '');
-            $related = is_array($result->result['related_keys'] ?? null) ? $result->result['related_keys'] : [];
+            // GetUsageGuide envuelve la guía: ['status' => 'found', 'guide' => [...]].
+            $guide = is_array($result->result['guide'] ?? null) ? $result->result['guide'] : $result->result;
+            $ownKey = (string) ($guide['key'] ?? '');
+            $related = is_array($guide['related_keys'] ?? null) ? $guide['related_keys'] : [];
             foreach ($related as $key) {
                 if (! is_string($key) || $key === '' || $key === $ownKey || ! isset($guideTitles[$key])) {
                     continue;
