@@ -7,6 +7,7 @@ namespace App\Controllers;
 use App\Application\Employees\EmployeeService;
 use App\Application\Identity\ActorContext;
 use App\Application\TripMasters\TripMasterCatalog;
+use App\Domain\Facturacion\CatalogoFiscal;
 use App\Infrastructure\Employees\CodeIgniterEmployeeAssignmentRepository;
 use App\Infrastructure\Employees\CodeIgniterEmployeeRepository;
 use App\Infrastructure\Employees\CodeIgniterEmployeeUnitOfWork;
@@ -32,6 +33,10 @@ final class TripMasters extends BaseController
                 ], $employeeService->list($actor, true));
             }
             $payload['employees'] = $employees;
+            // Opciones de los selects de datos fiscales del cliente, desde la
+            // fuente única de Facturación: el .vue no duplica la lista de ARCA.
+            $payload['tiposDocumento'] = CatalogoFiscal::TIPOS_DOCUMENTO;
+            $payload['condicionesIva'] = CatalogoFiscal::CONDICIONES_IVA;
             $payload['urls'] = [
                 'create' => base_url('viajes/maestros'),
                 'exchangeRates' => base_url('viajes/maestros/cotizaciones'),

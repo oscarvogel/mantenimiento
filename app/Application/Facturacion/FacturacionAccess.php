@@ -38,6 +38,11 @@ final class FacturacionAccess
         return self::company($actor, self::PRINT, 'No tenés permiso para imprimir comprobantes de venta.');
     }
 
+    public static function configure(ActorContext $actor): int
+    {
+        return self::company($actor, self::CONFIGURE, 'No tenés permiso para configurar la facturación de la empresa.');
+    }
+
     private static function company(ActorContext $actor, string $permission, string $message): int
     {
         $companyId = $actor->companyId();

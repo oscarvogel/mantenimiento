@@ -15,8 +15,8 @@ Vogel-Flotas es hoy un sistema operativo multiempresa amplio —mantenimiento, a
 
 Hallazgos principales verificados contra el árbol auditado:
 
-1. **Inventario:** `285` operaciones de negocio inventariadas en 18 agrupaciones funcionales; `68` pantallas/unidades renderizables contabilizadas (detalle de metodología en §2).
-2. **Cobertura agéntica actual:** `13` operaciones en `AGENT_READY` (12 herramientas de lectura registradas + briefing proactivo), `4,56 %` del inventario y `4,73 %` sobre operaciones de negocio elegibles (excluyendo excepciones documentadas y bloqueos de seguridad). **No hay ninguna herramienta de escritura registrada.**
+1. **Inventario:** `290` operaciones de negocio inventariadas en 18 agrupaciones funcionales; `68` pantallas/unidades renderizables contabilizadas (detalle de metodología en §2). *(20/12/2026: +5 filas FAC-08…FAC-12 de la pantalla de configuración de Facturación y los datos fiscales del cliente.)*
+2. **Cobertura agéntica actual:** `13` operaciones en `AGENT_READY` (12 herramientas de lectura registradas + briefing proactivo), `4,48 %` del inventario y `4,66 %` sobre operaciones de negocio elegibles (excluyendo excepciones documentadas y bloqueos de seguridad). **No hay ninguna herramienta de escritura registrada.**
 3. **Seguridad transaccional P0:** `ProcessMessageHandler::executeConfirmedToolCalls` y los endpoints `Chatbot::confirmTool`, `sendMessage` y `sendMessageStream` aceptan del cliente el nombre y los argumentos de la herramienta confirmada, sin propuesta previa persistida, sin vínculo servidor, sin vencimiento, sin idempotencia y sin garantía antialteración. La revalidación de permisos existe, pero no alcanza para habilitar escrituras. Se documentan riesgos y controles objetivo en §5. **No se implementaron correcciones por alcance de esta tarea.**
 4. **Reutilización:** existen `226` clases de aplicación con método `execute()`, de las cuales `196` reciben `ActorContext`; hay casos de uso maduros para lecturas, viajes, gastos, combustible, neumáticos, cuenta corriente, facturación y órdenes. Sin embargo, varias operaciones aún tienen lógica o SQL en controladores (`CorrectiveWorkOrders`, `PublicEquipmentReadings`, `Providers`, `Expirations`, `LibraryTaskLinks`, parte de `SuperAdmin`/`NotificationSettings`/`Telemetria`), lo que exige refactor antes de exponerlas al agente.
 5. **Menú IA actual:** el acceso real es el widget flotante (`ApplicationShell.vue` → `LazyChatWidget.vue` → `ChatWidget.vue`). La ruta `GET /mantenimiento/chatbot` existe, pero `page: 'chatbot'` no está registrada en el perfil base de Vue y cae al dashboard; el módulo «Inteligencia Artificial» del portal figura siempre como «Próximamente». No existe Centro de Operaciones IA de pantalla completa.
@@ -86,17 +86,17 @@ Cálculo exclusivamente a partir de las filas de §4 (operaciones de negocio; no
 
 | Estado | Filas | % del inventario |
 |---|---:|---:|
-| `AGENT_READY` | 13 | 4,56 % |
-| `REUSABLE_USE_CASE` | 151 | 52,98 % |
-| `REQUIRES_ADAPTER` | 80 | 28,07 % |
-| `REQUIRES_REFACTOR` | 29 | 10,18 % |
-| `REQUIRES_NEW_USE_CASE` | 2 | 0,70 % |
-| `SECURITY_BLOCKED` | 4 | 1,40 % |
-| `DOCUMENTED_EXCEPTION` | 6 | 2,11 % |
-| **Total operaciones de negocio** | **285** | **100,00 %** |
+| `AGENT_READY` | 13 | 4,48 % |
+| `REUSABLE_USE_CASE` | 153 | 52,76 % |
+| `REQUIRES_ADAPTER` | 82 | 28,28 % |
+| `REQUIRES_REFACTOR` | 29 | 10,00 % |
+| `REQUIRES_NEW_USE_CASE` | 2 | 0,69 % |
+| `SECURITY_BLOCKED` | 5 | 1,72 % |
+| `DOCUMENTED_EXCEPTION` | 6 | 2,07 % |
+| **Total operaciones de negocio** | **290** | **100,00 %** |
 
-**Cobertura agéntica actual:** `AGENT_READY / Total = 4,56 %`.  
-**Cobertura sobre operaciones elegibles** (excluyendo `DOCUMENTED_EXCEPTION` y `SECURITY_BLOCKED` del denominador): `4,73 %` (`13` de `275`).  
+**Cobertura agéntica actual:** `AGENT_READY / Total = 4,48 %`.  
+**Cobertura sobre operaciones elegibles** (excluyendo `DOCUMENTED_EXCEPTION` y `SECURITY_BLOCKED` del denominador): `4,66 %` (`13` de `279`).   
 No se publican porcentajes estimados ni redondeados manualmente: los valores se recalculan desde las filas de §4.
 
 ### 3.1 Capacidades agénticas actuales (12 herramientas + briefing)
@@ -469,6 +469,11 @@ Todas las herramientas son de solo lectura, declaradas en `app/Infrastructure/Ch
 | FAC-05 | Consultar estado de comprobante en ARCA | `POST /mantenimiento/facturacion/{id}/consultar` | `FacturacionComprobantes::refresh` → `ConsultarEstadoComprobante` | `facturacion.emitir` | E+S | id | W/IR | A | Sí | REUSABLE_USE_CASE | Caso de uso existente; transición/actualización | E: `FacturacionComprobantesHttpTest` · F: paridad/tool |
 | FAC-06 | Ver ficha de comprobante | `GET /mantenimiento/facturacion/{id}` | `FacturacionComprobantes::show` → `GetComprobanteFicha` | `facturacion.ver` | E+S | id | R | M | No | REQUIRES_ADAPTER | Caso de uso existente; tool de lectura | E: `ComprobanteFichaPage.test`, Facturacion suite · F: paridad/tool |
 | FAC-07 | Imprimir/PDF de comprobante | `GET /mantenimiento/facturacion/{id}/imprimir` | `FacturacionComprobantes::printPdf` → `GenerateComprobantePdf` | `facturacion.imprimir` | E+S | id | EX | M | No | REQUIRES_ADAPTER | Generador existente; descarga autorizada | E: Facturacion PDF tests · F: contrato de documento |
+| FAC-08 | Ver pantalla de configuración de facturación (20/12/2026) | `GET /mantenimiento/facturacion/configuracion` | `FacturacionConfiguracion::index` → `GetConfiguracionFacturacion` | `facturacion.configurar` | E | — (vista enmascarada: nunca la API key) | R | M | No | REQUIRES_ADAPTER | Caso de uso existente; tool de lectura solo si se excluyen los secretos de la salida | E: `FacturacionConfiguracionHttpTest`, `ConfiguracionFacturacionPage.test` · F: contrato de capacidad |
+| FAC-09 | Guardar la conexión con el Portal Vogel (20/12/2026) | `POST /mantenimiento/facturacion/configuracion/conexion` | `FacturacionConfiguracion::saveConnection` → `GuardarConexionFacturacion` | `facturacion.configurar` | E | URL, ambiente, timeout, CUIT, API key | W | C | Sí | SECURITY_BLOCKED | Caso de uso correcto, pero contiene secretos: según `VISION.md` §7 queda bloqueada para el agente hasta un diseño de seguridad específico y aprobado. No registrar tool `write` | E: `FacturacionConfiguracionHttpTest`, `FacturacionConnectionSettingsTest` · F: diseño de seguridad de secretos |
+| FAC-10 | Guardar el emisor fiscal (20/12/2026) | `POST /mantenimiento/facturacion/configuracion/emisor` | `FacturacionConfiguracion::saveIssuer` → `GuardarEmisorFiscal` | `facturacion.configurar` | E | CUIT, razón social, domicilio, localidad, provincia, CP, condición de IVA | W | A | Sí | REUSABLE_USE_CASE | Caso de uso existente con auditoría transaccional; requiere confirmación persistida (Fase 1) antes de exponerlo | E: `FacturacionConfiguracionHttpTest`, `ConfiguracionFacturacionTest` · F: paridad/tool tras P0 |
+| FAC-11 | Cargar alícuotas estándar de ARCA (20/12/2026) | `POST /mantenimiento/facturacion/configuracion/alicuotas` | `FacturacionConfiguracion::seedRates` → `CargarAlicuotasIvaEstandar` | `facturacion.configurar` | E | — (idempotente) | W | M | Sí | REUSABLE_USE_CASE | Caso de uso idempotente existente, con auditoría solo si inserta; requiere confirmación (Fase 1) | E: `FacturacionConfiguracionHttpTest`, `FacturacionEmisorAlicuotaAdminTest` · F: paridad/tool tras P0 |
+| FAC-12 | Editar datos fiscales del cliente en Maestros de Viajes (20/12/2026) | `POST /viajes/maestros/clientes/{id}` | `TripMasters::update` → `TripMasterCatalog` | `viajes.maestros.editar` | E | tipo de documento, número, condición de IVA | W | M | Sí | REQUIRES_ADAPTER | La edición vive en el caso de uso `TripMasterCatalog` (padrón compartido), sin auditoría propia: falta un adaptador/capacidad acotado a los campos fiscales antes de exponerla | E: `TripMasterCatalogTest`, `TripMastersPage.test` · F: adaptador de capacidad + paridad |
 
 ### 4.16 Gerencial, reportes, automatizaciones y telemetría
 
@@ -608,7 +613,7 @@ Esta sección documenta riesgos comprobados en el código auditado (`0244d6da`).
 
 ### 6.4 Datos y permisos de producto
 
-- Permisos `costos_conceptos.ver/.editar`, `facturacion.configurar` y `chatbot.auditoria.global` existen pero no están asignados por defecto a ningún rol (facturación/costos quedan apagados hasta asignación); la pantalla de configuración de conexión ARCA (`facturacion.configurar`) no está implementada (solo permiso/migración). No son bugs automáticos, pero deben contemplarse en las fases 7 y 8.
+- Permisos `costos_conceptos.ver/.editar`, `facturacion.configurar` y `chatbot.auditoria.global` existen pero no están asignados por defecto a ningún rol (facturación/costos quedan apagados hasta asignación). La pantalla de configuración de Facturación (conexión ARCA, emisor y alícuotas, permiso `facturacion.configurar`) **ya existe desde el 20/12/2026**; sigue pendiente la asignación de los permisos `facturacion.*` en producción y cargar los datos reales. No son bugs automáticos, pero deben contemplarse en las fases 7 y 8.
 - El ABM de usuarios y roles es sensible (datos personales/credenciales). La agenteización debe usar confirmación reforzada, minimización de datos y prohibición de exponer contraseñas, hashes o tokens; el restablecimiento de contraseña se deja bloqueado.
 - La auditoría de conversaciones permite a Superadmin ver conversaciones de todas las empresas; la auditoría de negocio (`auditoria`) es append-only y separada. Mantener ambas políticas explícitas y probadas.
 - El rate limiting de IA está configurado en `AIProviderConfig` pero no aplicado; el diseño de seguridad debe implementarlo antes de abrir el Centro a más usuarios/empresas.

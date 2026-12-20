@@ -124,6 +124,17 @@ cubre aprobado, rechazado, pendiente y portal caído.
 
 **Hecho cuando:** la conexión de producción se configura desde el navegador.
 
+**Hecho el 20/12/2026 (código):** pantalla «Configuración de facturación»
+(`mantenimiento/facturacion/configuracion`, permiso `facturacion.configurar`) con conexión al
+Portal Vogel (vista enmascarada, clave cifrada y conservable vacía, auditoría sin la clave),
+emisor fiscal y carga idempotente de las alícuotas estándar de ARCA; más los datos fiscales del
+cliente (tipo de documento y condición de IVA) editables desde Viajes → Maestros. Detalle y
+pruebas en `docs/BITACORA_2026-12-20_CONFIGURACION_FACTURACION.md`.
+
+**Pendientes reales de H4/H5:** emisión de homologación en `fasa_189`, piloto con un
+comprobante real y deploy a producción (asignar los permisos `facturacion.*`, cargar la
+conexión real y el emisor, y completar los datos fiscales de los clientes reales — D4).
+
 ### H5 — Verificación y piloto
 
 - Migraciones desde cero, suite PHPUnit completa, vitest, build de `assets/dashboard/`.
@@ -167,6 +178,7 @@ requeridas, qué queda fuera de alcance y la prohibición de commitear.
 |---|---|---|
 | H0 | **Bloqueado por acceso** | PR #643 mergeado el 11/12 (`160e15f2`, CI verde). Falta desplegar `main` en Coolify, correr la migración en MariaDB real y hacer una emisión de homologación. Todo eso exige SSH o terminal de Coolify, y desde esta máquina el puerto 22 de `fasa_189` no responde. La app de staging sí responde por HTTPS (`/login` 200). |
 | H1 | **En curso** | Brief en `TAREA_FACTURACION_H1.md`, rama `feat/facturacion-emision`. |
+| H4 | **Hecho (código, 20/12/2026)** | Pantalla de configuración de la conexión (más emisor y alícuotas) y datos fiscales del cliente en Maestros de Viajes, en `feat/facturacion-configuracion-pantallas`. Pendientes reales: homologación en `fasa_189`, piloto y deploy (H5). |
 
 ### Lo que falta para cerrar H0
 

@@ -6,6 +6,8 @@ namespace App\Application\TripMasters;
 
 use App\Application\Identity\ActorContext;
 use App\Application\TripMasters\Port\TripMasterRepository;
+use App\Domain\Facturacion\CatalogoFiscal;
+use App\Domain\Facturacion\DocumentoFiscal;
 use App\Domain\Trips\TripConcept;
 use DateTimeImmutable;
 use DomainException;
@@ -199,7 +201,7 @@ final readonly class TripMasterCatalog
     private function normalize(string $catalog, array $input): array
     {
         $allowed = match ($catalog) {
-            'clientes' => ['nombre', 'identificacion_fiscal', 'telefono', 'email'],
+            'clientes' => ['nombre', 'identificacion_fiscal', 'identificacion_fiscal_tipo', 'condicion_iva_receptor_id', 'telefono', 'email'],
             'domicilios' => ['cliente_id', 'alias', 'calle', 'localidad', 'provincia', 'pais_id', 'codigo_postal'],
             'tipos-carga', 'categorias-gasto' => ['nombre', 'descripcion'],
             'conceptos' => ['nombre', 'categoria', 'unidad', 'importe_unitario', 'moneda', 'permite_editar_importe'],
@@ -222,6 +224,9 @@ final readonly class TripMasterCatalog
                 }
                 $data[$integerField] = $value;
             }
+        }
+        if ($catalog === 'clientes') {
+            $this->normalizarDatosFiscales($data);
         }
         if (isset($data['porcentaje']) && ! is_numeric($data['porcentaje'])) {
             throw new DomainException('Ingresá un porcentaje numérico.');
@@ -264,6 +269,53 @@ final readonly class TripMasterCatalog
             }
         }
         return $data;
+    }
+
+    /**
+     * Datos fiscales del receptor para facturar (tipo de documento, número
+     * normalizado a dígitos y condición de IVA de ARCA), con la fuente única
+     * de `CatalogoFiscal` que usa Facturación.
+     *
+     * Sin tipo de documento el número queda como texto libre, como siempre:
+     * los clientes históricos tienen `identificacion_fiscal_tipo` NULL y
+     * editarles el teléfono o el email no puede romperse por eso. Con tipo
+     * declarado, en cambio, el número es obligatorio y se valida con la misma
+     * regla de dominio de la emisión (`DocumentoFiscal`).
+     *
+     * @param array<string,mixed> $data
+     */
+    private function normalizarDatosFiscales(array &$data): void
+    {
+        $tipo = null;
+        if (($data['identificacion_fiscal_tipo'] ?? null) !== null) {
+            $tipoValidado = filter_var($data['identificacion_fiscal_tipo'], FILTER_VALIDATE_INT);
+            if ($tipoValidado === false || ! isset(CatalogoFiscal::TIPOS_DOCUMENTO[$tipoValidado])) {
+                throw new DomainException('El tipo de documento fiscal no es válido. Elegí CUIT, DNI u otro documento.');
+            }
+            $tipo = $tipoValidado;
+        }
+        $data['identificacion_fiscal_tipo'] = $tipo;
+
+        $condicion = null;
+        if (($data['condicion_iva_receptor_id'] ?? null) !== null) {
+            $condicionValidada = filter_var($data['condicion_iva_receptor_id'], FILTER_VALIDATE_INT);
+            if ($condicionValidada === false || ! isset(CatalogoFiscal::CONDICIONES_IVA[$condicionValidada])) {
+                throw new DomainException('La condición de IVA del cliente no es válida. Elegí una de las condiciones de ARCA.');
+            }
+            $condicion = $condicionValidada;
+        }
+        $data['condicion_iva_receptor_id'] = $condicion;
+
+        if ($tipo !== null) {
+            $numero = trim((string) ($data['identificacion_fiscal'] ?? ''));
+            if ($numero === '') {
+                throw new DomainException('Indicá el número de CUIT/DNI para el tipo de documento elegido.');
+            }
+
+            // Misma regla que la emisión: normaliza guiones/espacios a dígitos
+            // y rechaza un documento inválido para el tipo declarado.
+            $data['identificacion_fiscal'] = DocumentoFiscal::desde($tipo, $numero)->numero();
+        }
     }
 
     private function validDate(string $value): bool

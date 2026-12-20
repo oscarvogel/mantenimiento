@@ -4085,4 +4085,85 @@ return new AsignarPlan(
             static::facturacionUnitOfWork(false),
         );
     }
+
+    /** Vista enmascarada y guardado cifrado de la conexión (pantalla de configuración). */
+    public static function facturacionConnectionSettings(bool $getShared = true): \App\Application\Facturacion\Port\FacturacionConnectionSettings
+    {
+        if ($getShared) {
+            return static::getSharedInstance('facturacionConnectionSettings');
+        }
+
+        return new \App\Infrastructure\Facturacion\CodeIgniterFacturacionConnectionSettings(db_connect());
+    }
+
+    /** El mismo adaptador que lee el emisor también lo guarda: una sola consulta de mapeo. */
+    public static function emisorFiscalStore(bool $getShared = true): \App\Application\Facturacion\Port\EmisorFiscalStore
+    {
+        if ($getShared) {
+            return static::getSharedInstance('emisorFiscalStore');
+        }
+
+        return new \App\Infrastructure\Facturacion\CodeIgniterEmisorFiscalReader(db_connect());
+    }
+
+    public static function alicuotaIvaAdmin(bool $getShared = true): \App\Application\Facturacion\Port\AlicuotaIvaAdmin
+    {
+        if ($getShared) {
+            return static::getSharedInstance('alicuotaIvaAdmin');
+        }
+
+        return new \App\Infrastructure\Facturacion\CodeIgniterAlicuotaIvaAdmin(db_connect());
+    }
+
+    public static function getConfiguracionFacturacion(bool $getShared = true): \App\Application\Facturacion\GetConfiguracionFacturacion
+    {
+        if ($getShared) {
+            return static::getSharedInstance('getConfiguracionFacturacion');
+        }
+
+        return new \App\Application\Facturacion\GetConfiguracionFacturacion(
+            static::facturacionConnectionSettings(false),
+            static::emisorFiscalStore(false),
+            static::facturacionComprobanteReadModel(false),
+        );
+    }
+
+    public static function guardarConexionFacturacion(bool $getShared = true): \App\Application\Facturacion\GuardarConexionFacturacion
+    {
+        if ($getShared) {
+            return static::getSharedInstance('guardarConexionFacturacion');
+        }
+
+        return new \App\Application\Facturacion\GuardarConexionFacturacion(
+            static::facturacionConnectionSettings(false),
+            static::facturacionUnitOfWork(false),
+            static::auditTrail(false),
+        );
+    }
+
+    public static function guardarEmisorFiscal(bool $getShared = true): \App\Application\Facturacion\GuardarEmisorFiscal
+    {
+        if ($getShared) {
+            return static::getSharedInstance('guardarEmisorFiscal');
+        }
+
+        return new \App\Application\Facturacion\GuardarEmisorFiscal(
+            static::emisorFiscalStore(false),
+            static::facturacionUnitOfWork(false),
+            static::auditTrail(false),
+        );
+    }
+
+    public static function cargarAlicuotasIvaEstandar(bool $getShared = true): \App\Application\Facturacion\CargarAlicuotasIvaEstandar
+    {
+        if ($getShared) {
+            return static::getSharedInstance('cargarAlicuotasIvaEstandar');
+        }
+
+        return new \App\Application\Facturacion\CargarAlicuotasIvaEstandar(
+            static::alicuotaIvaAdmin(false),
+            static::facturacionUnitOfWork(false),
+            static::auditTrail(false),
+        );
+    }
 }

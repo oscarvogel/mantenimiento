@@ -23,10 +23,32 @@ const editing = ref(null)
 const formCatalog = ref('')
 const form = ref({})
 
+// Datos fiscales del cliente para facturar: las opciones vienen del payload
+// (fuente única de Facturación); acá no se duplica la lista de códigos de ARCA.
+const fiscalOptions = (origen) => {
+  if (Array.isArray(origen)) {
+    return origen.map((opcion) => ({
+      value: String(opcion.value ?? opcion.id ?? ''),
+      label: opcion.label ?? opcion.nombre ?? '',
+    }))
+  }
+
+  return Object.entries(origen ?? {}).map(([value, label]) => ({ value: String(value), label: String(label) }))
+}
+const tiposDocumentoOptions = fiscalOptions(props.data.tiposDocumento)
+const condicionesIvaOptions = fiscalOptions(props.data.condicionesIva)
+const fiscalLabel = (options, value) => options.find((opcion) => String(opcion.value) === String(value ?? ''))?.label ?? null
+const clienteFiscalCompleto = (item) => Boolean(item)
+  && String(item.identificacion_fiscal_tipo ?? '') !== ''
+  && String(item.identificacion_fiscal ?? '').trim() !== ''
+  && String(item.condicion_iva_receptor_id ?? '') !== ''
+
 const fieldsByCatalog = {
   clientes: [
     { key: 'nombre', label: 'Nombre o razón social', required: true },
-    { key: 'identificacion_fiscal', label: 'CUIT / identificación fiscal' },
+    { key: 'identificacion_fiscal_tipo', label: 'Tipo de documento', type: 'select', emptyLabel: 'Sin definir', options: tiposDocumentoOptions },
+    { key: 'identificacion_fiscal', label: 'Número de documento (CUIT/DNI)' },
+    { key: 'condicion_iva_receptor_id', label: 'Condición de IVA', type: 'select', emptyLabel: 'Sin definir', options: condicionesIvaOptions },
     { key: 'telefono', label: 'Teléfono', type: 'tel' },
     { key: 'email', label: 'Correo electrónico', type: 'email' },
   ],
@@ -305,8 +327,23 @@ function statusMessage(item) {
               <dd class="mt-1 break-words text-sm font-medium text-ink">{{ selectedCustomer.nombre }}</dd>
             </div>
             <div>
+              <dt class="text-sm text-ink-muted">Tipo de documento</dt>
+              <dd class="mt-1 break-words text-sm font-medium text-ink">{{ fiscalLabel(tiposDocumentoOptions, selectedCustomer.identificacion_fiscal_tipo) || 'Sin definir' }}</dd>
+            </div>
+            <div>
               <dt class="text-sm text-ink-muted">CUIT / identificación fiscal</dt>
               <dd class="mt-1 break-words text-sm font-medium text-ink">{{ selectedCustomer.identificacion_fiscal || 'Sin informar' }}</dd>
+            </div>
+            <div>
+              <dt class="text-sm text-ink-muted">Condición de IVA</dt>
+              <dd class="mt-1 break-words text-sm font-medium text-ink">{{ fiscalLabel(condicionesIvaOptions, selectedCustomer.condicion_iva_receptor_id) || 'Sin definir' }}</dd>
+            </div>
+            <div>
+              <dt class="text-sm text-ink-muted">Estado para facturar</dt>
+              <dd class="mt-1 text-sm font-medium" data-testid="cliente-fiscal-estado">
+                <span v-if="clienteFiscalCompleto(selectedCustomer)" class="text-success-strong">Listo para facturar</span>
+                <span v-else class="font-semibold text-warning-foreground">Incompleto para facturar</span>
+              </dd>
             </div>
             <div>
               <dt class="text-sm text-ink-muted">Teléfono</dt>
@@ -544,7 +581,7 @@ function statusMessage(item) {
                   <option value="">Elegí un empleado</option><option v-for="employee in props.data.employees" :key="employee.id" :value="employee.id">{{ employee.name }}</option>
                 </select>
                 <select v-else-if="field.type === 'select'" v-model="form[field.key]" :name="field.key" :required="field.required" :class="inputClass">
-                  <option value="">Elegí una opción</option>
+                  <option value="">{{ field.emptyLabel ?? 'Elegí una opción' }}</option>
                   <option v-for="option in field.options" :key="option.value" :value="option.value">{{ option.label }}</option>
                 </select>
                 <select v-else-if="field.type === 'currency'" v-model="form[field.key]" :name="field.key" :class="inputClass">
