@@ -193,6 +193,31 @@ fiscal (no tenía pantalla), datos fiscales de clientes (columnas nuevas sin UI)
 - **Reverso:** borrar las filas de `rol_permisos` del rol 1 para las cuatro claves
   `facturacion.*` (las filas de `permisos` pertenecen a la migración y no se borran).
 
+### Read model de comprobantes corrupto en producción — 20/12/2026
+
+- **Síntoma:** al habilitar el módulo, al abrir «Comprobantes» aparecía el modal «No se pudieron
+  cargar los comprobantes de venta.».
+- **Causa:** el log de producción (`writable/logs/log-2026-12-20.log`) registró
+  `Falló una operación de facturación: syntax error, unexpected identifier "rechazado"`. El archivo
+  `app/Infrastructure/Facturacion/CodeIgniterComprobanteReadModel.php` de producción tenía el final
+  duplicado/anexado (resto de una subida vieja truncada), produciendo un parse error en la línea
+  468. El mismo daño tenía `app/Database/Seeds/FacturacionReferenciasContablesSeeder.php` (no se
+  ejecuta en producción, pero también quedó reemplazado). No era un bug del código de `main`: los
+  archivos locales y de la suite están sanos.
+- **Auditoría:** se descargaron por FTPS los 84 PHP de Facturación y se compararon contra `main`
+  (sólo difirieron el read model corrupto y un archivo extra ajeno a `main`), y se compararon los
+  tamaños de los **1.696 PHP de `app/`** de producción contra `main` admitiendo LF o CRLF: sólo 3
+  diferencias — los dos archivos corruptos y una línea en blanco de menos en
+  `app/Controllers/OperationalTrips.php` (sin efecto semántico). Además hay archivos huérfanos en
+  producción que no están en `main`: `app/Application/Facturacion/ComprobanteParaAnular.php` y 10
+  vistas PHP viejas en `app/Views/`.
+- **Corrección:** reemplazo por FTPS de los dos archivos por la versión de `main`, con hash remoto
+  == local verificado y `php -l` OK sobre la copia descargada. **Hallazgo del FTP de Ferozo:** un
+  `STOR` sobre el archivo existente respondió `226 Transfer complete` pero no reemplazó el
+  contenido; hubo que `DELE` + `STOR` (el archivo se re-subió y quedó verificado por hash).
+- **Verificación pendiente:** recargar «Comprobantes» con la sesión de Mariela; si vuelve a fallar,
+  revisar el log de producción, que ahora registrará el error real si el fallo es de datos.
+
 ## Bugs y hallazgos durante el trabajo
 
 1. **La tarjeta «Facturación» de producción decía «Próximamente» sin ser un bug de código.** El
@@ -234,6 +259,11 @@ fiscal (no tenía pantalla), datos fiscales de clientes (columnas nuevas sin UI)
 10. **Ráfagas de sondas HTTP/FTPS disparan el challenge WAF y bloqueos temporales de Ferozo.**
     Verificar con peticiones espaciadas y, si aparece el HTML «Un momento…», esperar unos minutos
     antes de reintentar; no interpretarlo como caída de la aplicación.
+11. **Dos PHP de producción tenían el final duplicado por una subida vieja truncada** (el read
+    model de comprobantes y el seeder de referencias contables). El deploy incremental no los
+    detectó porque no cambiaron desde la versión base del deploy. Corregidos por FTPS y
+    verificados por hash y `php -l`. En Ferozo, si un `STOR` sobre un archivo existente no cambia
+    el contenido pese al `226`, hay que `DELE` + `STOR`.
 
 ## Pendientes
 
@@ -256,4 +286,5 @@ fiscal (no tenía pantalla), datos fiscales de clientes (columnas nuevas sin UI)
 - **Agente:** la conexión queda `SECURITY_BLOCKED` y emisor/alícuotas esperan la Fase 1 (P0 de
   confirmación persistida); no se registraron tools `write`.
 - **Limpiar los helpers viejos en la raíz pública de producción** (`op-*.php`), con autorización
-  del responsable.
+  del responsable, y evaluar los huérfanos detectados en `app/`
+  (`Application/Facturacion/ComprobanteParaAnular.php` y vistas PHP viejas de `app/Views/`).
