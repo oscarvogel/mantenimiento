@@ -75,6 +75,7 @@ final class PrepararEmisionComprobanteTest extends TestCase
         self::assertCount(1, $command->renglones);
         self::assertSame(2, $command->renglones[0]->alicuotaIvaId);
         self::assertSame('21.000', $command->renglones[0]->alicuotaIvaPorcentaje);
+        self::assertSame(5, $command->renglones[0]->alicuotaIvaCodigoArca, 'El código de ARCA se toma del catálogo de la empresa.');
         self::assertSame('PES', $command->moneda);
         self::assertSame('1.0000', $command->cotizacion);
     }

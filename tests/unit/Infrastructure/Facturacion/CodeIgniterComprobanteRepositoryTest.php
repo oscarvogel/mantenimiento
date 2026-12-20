@@ -96,6 +96,7 @@ final class CodeIgniterComprobanteRepositoryTest extends CIUnitTestCase
 
         $comprobante = $repositorio->findForUpdate(7, $id);
         self::assertSame('21.000', $comprobante?->renglones()[0]->alicuotaPorcentaje());
+        self::assertSame(5, $comprobante?->renglones()[0]->alicuotaCodigoArca(), 'Al reconstituir se recupera el código de ARCA del catálogo.');
     }
 
     public function testGuardaLaAutorizacionYNoDuplicaElHistorial(): void

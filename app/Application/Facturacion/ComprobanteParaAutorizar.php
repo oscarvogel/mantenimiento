@@ -27,6 +27,10 @@ use InvalidArgumentException;
 final readonly class ComprobanteParaAutorizar
 {
     /**
+     * `alicuotasIva[].id` es el código de alícuota de ARCA (WSFEv1): 3 = 0 %,
+     * 4 = 10,5 %, 5 = 21 %, 6 = 27 %, 8 = 5 %, 9 = 2,5 %. No es el id interno
+     * de `facturacion_referencias_contables`.
+     *
      * @param list<array{id:int, baseImponible:string, importe:string}> $alicuotasIva
      * @param list<array{id:int, descripcion:string, baseImponible:string, alicuota:string, importe:string}> $tributos
      * @param list<ComprobanteAsociado> $comprobantesAsociados

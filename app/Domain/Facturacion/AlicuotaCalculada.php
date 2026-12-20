@@ -12,6 +12,7 @@ final readonly class AlicuotaCalculada
         public string $porcentaje,
         public Importe $baseImponible,
         public Importe $importe,
+        public ?int $codigoArca = null,
     ) {
     }
 }
