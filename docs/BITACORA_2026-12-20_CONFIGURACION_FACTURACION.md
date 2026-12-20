@@ -146,6 +146,26 @@ fiscal (no tenía pantalla), datos fiscales de clientes (columnas nuevas sin UI)
   **BUILD_SYNC=OK**.
 - **`php -l`** sobre los 29 archivos PHP nuevos/modificados: sin errores de sintaxis.
 
+## Publicación y deploy a producción (Ferozo) — 20/12/2026
+
+- **Merge:** PR #690 (rama `feat/facturacion-configuracion-pantallas`) mergeado a `main` con merge
+  commit `71ecbb36`, CI `test` en verde; rama remota borrada (la local se conserva).
+- **Deploy:** ejecutado desde el worktree `C:\Programacion\mantenimiento-main` con
+  `python scripts\deploy-ferozo.py --yes --credentials ..\.ferozo-credentials --env-file ..\.env`.
+  Plan FROM `6c9816a9` TO `71ecbb36`: 43 cambios de runtime, 13 de frontend, **0 migraciones**,
+  0 borrados; `UPLOAD_OK files=56 dirs=27 bytes=3013104`. `.deploy/production.json` quedó con
+  `git_sha = 71ecbb36…`, `status = ok`.
+- **Verificación posterior (solo lectura):**
+  - FTPS: manifest de Vite remoto == local (`main-DLKWTEjC.js`), y sha256 remoto == local para
+    `FacturacionConfiguracion.php`, `Routes.php`, `CatalogoFiscal.php`, `AlicuotasIvaEstandar.php`,
+    `GuardarConexionFacturacion.php`, `GuardarEmisorFiscal.php`, `CargarAlicuotasIvaEstandar.php`,
+    `CodeIgniterFacturacionConnectionSettings.php`, `AppShellPayload.php`.
+  - HTTP: bundle `main-DLKWTEjC.js` 200 e idéntico al local; `login` 200; `inicio` 302 al login;
+    `mantenimiento/mantenimiento/facturacion/configuracion` 302 al login; `.env`,
+    `.env.example`, `app/`, `vendor/` y `writable/` 403; `migrate.php` 404.
+  - El hosting devolvió un tiempo el challenge WAF HTML («Un momento…») ante ráfagas de
+    peticiones y cortó FTPS tras la subida; con pausas se liberó y se pudo verificar.
+
 ## Bugs y hallazgos durante el trabajo
 
 1. **La tarjeta «Facturación» de producción decía «Próximamente» sin ser un bug de código.** El
@@ -175,6 +195,18 @@ fiscal (no tenía pantalla), datos fiscales de clientes (columnas nuevas sin UI)
 8. **Hallazgo en producción, no tocado:** en la raíz pública de Ferozo quedaron cuatro helpers
    viejos (`op-dbs.php`, `op-search.php`, `op-reabrir-ot-2647.php`, `op-diag.php`). No entran en
    este cambio; se dejan anotados como pendiente de limpieza por el responsable.
+9. **404 engañoso al verificar rutas agrupadas en producción (no es un bug del deploy).** En el
+   layout plano, `baseURL` incluye `/mantenimiento/` y Apache recorta el directorio físico, así
+   que las rutas del grupo `mantenimiento` quedan en URLs con doble prefijo:
+   `https://vogelconsultoria.com.ar/mantenimiento/mantenimiento/facturacion/configuracion`. Es la
+   URL que genera `base_url('mantenimiento/…')` y la que enlaza el portal; responde 302 al login
+   sin sesión, igual que `mantenimiento/mantenimiento/equipos`. Pedir
+   `/mantenimiento/facturacion/configuracion` (un solo prefijo) da 404 JSON porque no corresponde
+   a ninguna ruta. Para futuras verificaciones, usar la URL generada por la app, no un path
+   absoluto armado a mano.
+10. **Ráfagas de sondas HTTP/FTPS disparan el challenge WAF y bloqueos temporales de Ferozo.**
+    Verificar con peticiones espaciadas y, si aparece el HTML «Un momento…», esperar unos minutos
+    antes de reintentar; no interpretarlo como caída de la aplicación.
 
 ## Pendientes
 
@@ -184,8 +216,9 @@ fiscal (no tenía pantalla), datos fiscales de clientes (columnas nuevas sin UI)
   API key (cifrada en el entorno de producción), emisor fiscal de la empresa y alícuotas estándar.
 - **Completar datos fiscales de los clientes reales (D4)** desde Viajes → Maestros: sin tipo de
   documento y condición de IVA, un cliente queda «incompleto para facturar».
-- **Emisión de homologación en `fasa_189`, piloto con un comprobante real y deploy a producción**
-  (H0/H5): no se tocó staging ni producción en esta tarea.
+- **Emisión de homologación en `fasa_189` y piloto con un comprobante real** (H0/H5): falta esa
+  emisión; el deploy a producción de las pantallas ya se hizo el 20/12/2026
+  (`production.json` = `71ecbb36`, sin migraciones).
 - **Verificación visual con sesión real** (escritorio y móvil) de la pantalla de configuración y
   del maestro de clientes: no se hizo; solo pruebas automatizadas (Vitest/jsdom y HTTP).
 - **`facturacion_formas_pago` sigue sin uso** en código: fuera de alcance de esta tarea.
