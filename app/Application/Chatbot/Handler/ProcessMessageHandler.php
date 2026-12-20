@@ -14,6 +14,7 @@ use App\Application\Chatbot\Port\ToolExecutor;
 use App\Application\Chatbot\Port\ToolRegistry;
 use App\Application\Chatbot\Result\MessageProcessedResult;
 use App\Application\Chatbot\Support\AssistantLinkGuard;
+use App\Application\Chatbot\Support\FollowUpSuggestions;
 use App\Application\Chatbot\Support\MarkdownTextCleaner;
 use App\Application\Chatbot\Support\ReadToolPolicy;
 use App\Application\Identity\ActorContext;
@@ -200,7 +201,7 @@ TXT;
         );
         $this->messages->append($assistantMessage);
 
-        return new MessageProcessedResult(messages: [$userMessage, $assistantMessage], streaming: $onChunk !== null, readResults: $readResults);
+        return new MessageProcessedResult(messages: [$userMessage, $assistantMessage], streaming: $onChunk !== null, readResults: $readResults, suggestions: FollowUpSuggestions::fromResults($readResults));
     }
 
     private function tryHandleOperationalPrioritization(
@@ -577,7 +578,7 @@ TXT;
         $assistant = Message::assistant($conversationId, $this->guardAssistantContent($content, $history));
         $this->messages->append($assistant);
 
-        return new MessageProcessedResult(messages: [$userMessage, $assistant], streaming: false, readResults: $readResults);
+        return new MessageProcessedResult(messages: [$userMessage, $assistant], streaming: false, readResults: $readResults, suggestions: FollowUpSuggestions::fromResults($readResults));
     }
 
     private function executeRead(string $name, array $arguments, ActorContext $actor): ToolCallResult

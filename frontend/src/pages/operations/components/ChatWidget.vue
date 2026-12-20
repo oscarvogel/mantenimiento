@@ -126,12 +126,12 @@
 
     <div class="shrink-0 border-t border-border bg-surface-raised p-3 sm:p-4">
       <div
-        v-if="briefing?.suggestions?.length"
+        v-if="visibleSuggestions.length"
         class="flex gap-2 overflow-x-auto pb-3"
         data-testid="chat-quick-actions"
       >
         <button
-          v-for="suggestion in briefing.suggestions"
+          v-for="suggestion in visibleSuggestions"
           :key="`quick-${suggestion}`"
           type="button"
            :disabled="loading" class="ui-interactive shrink-0 rounded-full border border-border px-3 py-2 text-xs disabled:opacity-60 text-ink hover:bg-surface-raised"
@@ -177,7 +177,7 @@ function submitOnEnter(event) {
   event.preventDefault()
   sendMessage()
 }
-import { ref, nextTick, onMounted, onBeforeUnmount } from 'vue'
+import { computed, ref, nextTick, onMounted, onBeforeUnmount } from 'vue'
 import ChatMessage from './ChatMessage.vue'
 import ChatToolConfirm from './ChatToolConfirm.vue'
 import ChatVoiceButton from './ChatVoiceButton.vue'
@@ -216,6 +216,12 @@ const messagesContainer = ref(null)
 const historyTruncated = ref(false)
 const briefing = ref(null)
 const briefingDismissed = ref(false)
+// Sugerencias adaptadas al último turno (con equipo resuelto u otros datos del
+// turno); si el turno no aportó ninguna, se vuelven a mostrar las del briefing.
+const followUpSuggestions = ref([])
+const visibleSuggestions = computed(() => followUpSuggestions.value.length
+  ? followUpSuggestions.value
+  : (briefing.value?.suggestions ?? []))
 const isMaximized = ref(false)
 let tempIdCounter = 0
 let activeController = null
@@ -296,6 +302,7 @@ const getCsrfToken = () => {
 }
 
 const startConversation = async () => {
+  followUpSuggestions.value = []
   resetRobotState()
   robotState.value = 'loading'
   try {
@@ -357,6 +364,7 @@ const restoreConversation = async (id = props.initialId) => {
     }
 
     conversationId.value = convId
+    followUpSuggestions.value = []
     emit('active', convId, data.title)
     try { window.localStorage.setItem(CHAT_STORAGE_KEY, String(convId)) } catch {}
     const recentMessages = props.embedded ? data.messages : data.messages.slice(-CHAT_VISIBLE_HISTORY_LIMIT)
@@ -476,6 +484,9 @@ const sendMessage = async () => {
     }
     emit('sent')
     if (data.screen_events?.some(e => e.type === 'refresh' && e.target === 'conversations')) emit('refresh')
+    followUpSuggestions.value = Array.isArray(data.suggestions)
+      ? data.suggestions.filter((item) => typeof item === 'string' && item.trim())
+      : []
     showRobotSuccessBriefly()
     fetchBriefing()
   } catch (e) {

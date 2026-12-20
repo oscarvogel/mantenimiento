@@ -43,6 +43,15 @@ export function applyChatSseBlock(block, current) {
     }
   } else if (event === 'tables') {
     state.tables = JSON.parse(data)
+  } else if (event === 'suggestions') {
+    try {
+      const suggestions = JSON.parse(data)
+      state.suggestions = Array.isArray(suggestions)
+        ? suggestions.filter((item) => typeof item === 'string' && item.trim())
+        : []
+    } catch (e) {
+      console.warn('SSE suggestions no parseable', e)
+    }
   } else if (event === 'screen_events') {
     state.events = JSON.parse(data)
   } else if (event === 'error') {
@@ -76,7 +85,7 @@ export async function readChatStream(response, onText) {
       }
       if (done && !state.done) throw new Error('Se interrumpió la respuesta')
     }
-    return { tables: state.tables, messages: [{ role: 'assistant', content: state.content }], pendingToolCalls: state.pendingTools, screen_events: state.events }
+    return { tables: state.tables, suggestions: state.suggestions ?? [], messages: [{ role: 'assistant', content: state.content }], pendingToolCalls: state.pendingTools, screen_events: state.events }
   } finally {
     reader.releaseLock()
   }
