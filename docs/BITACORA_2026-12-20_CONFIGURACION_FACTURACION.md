@@ -166,6 +166,33 @@ fiscal (no tenía pantalla), datos fiscales de clientes (columnas nuevas sin UI)
   - El hosting devolvió un tiempo el challenge WAF HTML («Un momento…») ante ráfagas de
     peticiones y cortó FTPS tras la subida; con pausas se liberó y se pudo verificar.
 
+### Habilitación del módulo para el rol Administrador — 20/12/2026
+
+- **Motivo:** una usuaria con rol «Administrador» de TSA (`mariela@tsa.com.ar`, usuario 7, empresa
+  4 activa) no veía «Facturación» en el portal. La migración `AddFacturacionPermissions` crea los
+  cuatro permisos **sin asignarlos a ningún rol** y «Administrador» es un rol sin comodines: solo
+  tiene lo que figura en `rol_permisos`. La pantalla de superadministrador confirmó «Base de datos
+  al día» (179 migraciones registradas), así que faltaba únicamente la asignación.
+- **Aplicación:** a pedido del usuario, con un script PHP efímero subido por FTPS al directorio
+  público (token aleatorio en query, `hash_equals`, sólo `INSERT IGNORE` en `permisos` y
+  `rol_permisos` dentro de una transacción y verificación por consulta). El script lee la base del
+  `.env` del servidor, no lleva credenciales escritas y se borra por FTPS en el `finally`.
+  Resultado: rol `Administrador` = `rol_id 1`; **4 filas insertadas** en `rol_permisos`;
+  `mariela@tsa.com.ar` quedó con `facturacion.ver`, `facturacion.emitir`,
+  `facturacion.imprimir` y `facturacion.configurar`.
+- **Limpieza verificada:** HTTP 404 para el nombre del script después de borrarlo (dos ejecuciones
+  distintas: la primera falló por un bug del propio script efímero — el centinela del token se
+  sustituía también en la condición —, se corrigió y la segunda aplicó los permisos). Listado FTPS
+  de la raíz sin `tmp-fperm-*` ni `tmp-probe-*`; los archivos locales también se descartaron.
+- **Errata de la verificación:** la sonda inicial buscó `maria@tsa.com.ar`, pero el email real es
+  `mariela@tsa.com.ar` (por eso devolvió vacío). Una sonda de lectura efímera posterior confirmó
+  usuario, rol, empresa y los cuatro permisos efectivos.
+- **Efecto colateral observado (no tocado):** las cuentas demo `admin@mantenimiento.local` y
+  `demo@mantenimiento.local` también tienen rol Administrador, así que heredaron los cuatro
+  permisos. Queda anotado para revisar si esas cuentas deben seguir existiendo en producción.
+- **Reverso:** borrar las filas de `rol_permisos` del rol 1 para las cuatro claves
+  `facturacion.*` (las filas de `permisos` pertenecen a la migración y no se borran).
+
 ## Bugs y hallazgos durante el trabajo
 
 1. **La tarjeta «Facturación» de producción decía «Próximamente» sin ser un bug de código.** El
@@ -210,8 +237,12 @@ fiscal (no tenía pantalla), datos fiscales de clientes (columnas nuevas sin UI)
 
 ## Pendientes
 
-- **Asignar los permisos `facturacion.*` en producción** (incluido `facturacion.configurar`) al
-  rol/empresa que corresponda, por SQL: sin eso la tarjeta sigue oculta.
+- **Permisos `facturacion.*`:** asignados el 20/12/2026 al rol global «Administrador» (`rol_id 1`)
+  en producción, que es el único que los tiene. Los roles son globales (sin empresa): cualquier otro
+  rol que deba facturar necesita asignación explícita, y todo Administrador de cualquier empresa
+  quedó habilitado.
+- **Revisar las cuentas demo de producción** (`admin@mantenimiento.local`,
+  `demo@mantenimiento.local`): tienen rol Administrador y heredaron los permisos de Facturación.
 - **Cargar los datos reales por la pantalla** en producción: conexión con el Portal Vogel y su
   API key (cifrada en el entorno de producción), emisor fiscal de la empresa y alícuotas estándar.
 - **Completar datos fiscales de los clientes reales (D4)** desde Viajes → Maestros: sin tipo de
