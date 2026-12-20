@@ -238,6 +238,7 @@ final class Chatbot extends BaseController
                 ], $result->messages),
                 'pendingToolCalls' => $result->pendingToolCalls,
                 'tables' => \App\Presentation\ChatTables::from($result->readResults),
+                'suggestions' => $result->suggestions,
                 'screen_events' => [['type' => 'refresh', 'target' => 'conversations']],
             ]);
         });
@@ -312,6 +313,9 @@ final class Chatbot extends BaseController
                 }
                 if ($finalContent !== '') {
                     $sse->sendFinal($finalContent);
+                }
+                if ($result->suggestions !== []) {
+                    $sse->sendSuggestions($result->suggestions);
                 }
             } catch (ChatError $e) {
                 $sse->sendError($e->getMessage());

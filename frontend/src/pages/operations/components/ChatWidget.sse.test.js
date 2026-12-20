@@ -39,6 +39,16 @@ describe('ChatWidget SSE final', () => {
     expect(result.state.streamingText).toBe('Paso 1\nPaso 2')
   })
 
+  it('interpreta el evento suggestions con las acciones rapidas del turno', () => {
+    const result = applyChatSseBlock(
+      'event: suggestions\ndata: ["Ver planes de OJG526","Órdenes de trabajo de OJG526"]',
+      initialState(),
+    )
+
+    expect(result.changed).toBe(true)
+    expect(result.state.suggestions).toEqual(['Ver planes de OJG526', 'Órdenes de trabajo de OJG526'])
+  })
+
   it('sin evento final mantiene el comportamiento previo al llegar done', () => {
     let state = initialState()
     state = applyChatSseBlock('event: chunk\ndata: Hola', state).state

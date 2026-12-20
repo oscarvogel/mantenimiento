@@ -58,6 +58,15 @@ final class StreamingResponse
         $this->write("event: final\ndata: " . $this->escape($text) . "\n\n");
     }
 
+    /**
+     * @param list<string> $suggestions
+     */
+    public function sendSuggestions(array $suggestions): void
+    {
+        $encoded = json_encode(array_values($suggestions), JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE);
+        $this->write("event: suggestions\ndata: {$encoded}\n\n");
+    }
+
     public function sendDone(): void
     {
         $this->write("event: screen_events\ndata: [{\"type\":\"refresh\",\"target\":\"conversations\"}]\n\n");

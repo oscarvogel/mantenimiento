@@ -1,33 +1,33 @@
 {
-  "_admin-fuB40gv4.js": {
-    "file": "assets/admin-fuB40gv4.js",
+  "_admin-CKi8XmoD.js": {
+    "file": "assets/admin-CKi8XmoD.js",
     "name": "admin",
     "imports": [
       "_vendor-BrEwMHEP.js",
-      "_chatbot-Bcys_bBU.js"
+      "_chatbot-Dm4qt0Ye.js"
     ]
   },
-  "_chatbot-BUfYQvsn.css": {
-    "file": "assets/chatbot-BUfYQvsn.css",
-    "src": "_chatbot-BUfYQvsn.css"
+  "_chatbot-Cwh0olss.css": {
+    "file": "assets/chatbot-Cwh0olss.css",
+    "src": "_chatbot-Cwh0olss.css"
   },
-  "_chatbot-Bcys_bBU.js": {
-    "file": "assets/chatbot-Bcys_bBU.js",
+  "_chatbot-Dm4qt0Ye.js": {
+    "file": "assets/chatbot-Dm4qt0Ye.js",
     "name": "chatbot",
     "isDynamicEntry": true,
     "imports": [
       "_vendor-BrEwMHEP.js"
     ],
     "css": [
-      "assets/chatbot-BUfYQvsn.css"
+      "assets/chatbot-Cwh0olss.css"
     ]
   },
-  "_reports-Dky2MNzh.js": {
-    "file": "assets/reports-Dky2MNzh.js",
+  "_reports-B3nJEe0D.js": {
+    "file": "assets/reports-B3nJEe0D.js",
     "name": "reports",
     "imports": [
-      "_chatbot-Bcys_bBU.js",
-      "_admin-fuB40gv4.js",
+      "_chatbot-Dm4qt0Ye.js",
+      "_admin-CKi8XmoD.js",
       "_vendor-BrEwMHEP.js"
     ]
   },
@@ -86,18 +86,18 @@
     "isDynamicEntry": true
   },
   "src/main.js": {
-    "file": "assets/main-DN2f6FKk.js",
+    "file": "assets/main-B0XanmNx.js",
     "name": "main",
     "src": "src/main.js",
     "isEntry": true,
     "imports": [
       "_vendor-BrEwMHEP.js",
-      "_admin-fuB40gv4.js",
-      "_chatbot-Bcys_bBU.js",
-      "_reports-Dky2MNzh.js"
+      "_admin-CKi8XmoD.js",
+      "_chatbot-Dm4qt0Ye.js",
+      "_reports-B3nJEe0D.js"
     ],
     "dynamicImports": [
-      "_chatbot-Bcys_bBU.js",
+      "_chatbot-Dm4qt0Ye.js",
       "src/pages/operations/components/FleetTelemetryMap.vue",
       "node_modules/gsap/index.js",
       "src/pages/operations/ChatbotPage.vue",
@@ -110,71 +110,71 @@
     ]
   },
   "src/pages/operations/ChatbotPage.vue": {
-    "file": "assets/ChatbotPage-q5hnOOlR.js",
+    "file": "assets/ChatbotPage-DG8oz3Kw.js",
     "name": "ChatbotPage",
     "src": "src/pages/operations/ChatbotPage.vue",
     "isDynamicEntry": true,
     "imports": [
       "_vendor-BrEwMHEP.js",
-      "_chatbot-Bcys_bBU.js"
+      "_chatbot-Dm4qt0Ye.js"
     ],
     "css": [
       "assets/ChatbotPage-BnhtsHVy.css"
     ]
   },
   "src/pages/operations/components/FleetTelemetryMap.vue": {
-    "file": "assets/FleetTelemetryMap-2ucuWE9t.js",
+    "file": "assets/FleetTelemetryMap-Cb6hcNnB.js",
     "name": "FleetTelemetryMap",
     "src": "src/pages/operations/components/FleetTelemetryMap.vue",
     "isDynamicEntry": true,
     "imports": [
       "_vendor-BrEwMHEP.js",
-      "_chatbot-Bcys_bBU.js"
+      "_chatbot-Dm4qt0Ye.js"
     ],
     "css": [
       "assets/FleetTelemetryMap-eJHHeTQZ.css"
     ]
   },
   "src/profiles/cliente_piloto/profile.js": {
-    "file": "assets/profile-BJNo_2eK.js",
+    "file": "assets/profile-C7lvym4q.js",
     "name": "profile",
     "src": "src/profiles/cliente_piloto/profile.js",
     "isDynamicEntry": true,
     "imports": [
       "src/main.js",
       "_vendor-BrEwMHEP.js",
-      "_admin-fuB40gv4.js",
-      "_chatbot-Bcys_bBU.js",
-      "_reports-Dky2MNzh.js"
+      "_admin-CKi8XmoD.js",
+      "_chatbot-Dm4qt0Ye.js",
+      "_reports-B3nJEe0D.js"
     ],
     "css": [
       "assets/profile-DV70kWFs.css"
     ]
   },
   "src/profiles/platform/profile.js": {
-    "file": "assets/profile-zR3BsTyO.js",
+    "file": "assets/profile-DCqNZY4X.js",
     "name": "profile",
     "src": "src/profiles/platform/profile.js",
     "isDynamicEntry": true,
     "imports": [
       "src/main.js",
       "_vendor-BrEwMHEP.js",
-      "_admin-fuB40gv4.js",
-      "_chatbot-Bcys_bBU.js",
-      "_reports-Dky2MNzh.js"
+      "_admin-CKi8XmoD.js",
+      "_chatbot-Dm4qt0Ye.js",
+      "_reports-B3nJEe0D.js"
     ]
   },
   "src/profiles/vogel/profile.js": {
-    "file": "assets/profile-CMu7Jfou.js",
+    "file": "assets/profile-BraOIKrn.js",
     "name": "profile",
     "src": "src/profiles/vogel/profile.js",
     "isDynamicEntry": true,
     "imports": [
       "src/main.js",
       "_vendor-BrEwMHEP.js",
-      "_admin-fuB40gv4.js",
-      "_chatbot-Bcys_bBU.js",
-      "_reports-Dky2MNzh.js"
+      "_admin-CKi8XmoD.js",
+      "_chatbot-Dm4qt0Ye.js",
+      "_reports-B3nJEe0D.js"
     ]
   }
 }
