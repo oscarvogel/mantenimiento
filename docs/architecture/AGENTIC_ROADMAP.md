@@ -230,7 +230,7 @@
 - Cuenta corriente: cierre comercial, formalizar/no cobrable/reabrir, cuentas y estados de cuenta, cobros y acreditaciones/anulaciones, saldos iniciales, excepciones de deuda prevista.
 - Recibos: listar/formulario/borrador/confirmar/anular/descartar/acreditar medio/imputar/imprimir/adjuntos.
 - Facturación: listar, formulario, buscar clientes, emitir/facturar viaje, consultar estado ARCA, ficha, PDF; manejar rechazos como resultado y nunca reintentar con nueva referencia tras estado incierto.
-- Resolver la configuración de conexión ARCA (hoy permiso sin pantalla/ruta) solo con diseño de seguridad y auditoría específicos.
+- Resolver la configuración de conexión ARCA (la pantalla tradicional existe desde el 20/12/2026; sigue bloqueada para el agente por contener secretos) solo con diseño de seguridad y auditoría específicos.
 
 **Criterios de aceptación:**
 

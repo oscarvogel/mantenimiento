@@ -330,9 +330,29 @@ final class GetPlatformModuleCatalogTest extends TestCase
         self::assertSame('available', $billing['state']);
     }
 
+    public function testBillingModuleLandsOnConfigurationWhenOnlyConfigureIsAllowed(): void
+    {
+        $actor = new ActorContext(12, 4, false, false, ['Administrador'], ['facturacion.configurar'], [8]);
+
+        $billing = $this->module((new GetPlatformModuleCatalog())->execute($actor), 'billing');
+
+        self::assertSame('mantenimiento/facturacion/configuracion', $billing['landingPath']);
+        self::assertSame('available', $billing['state']);
+        self::assertSame('Operativo', $billing['status']);
+    }
+
+    public function testBillingLandingKeepsViewPrecedenceOverEmitAndConfigure(): void
+    {
+        $actor = new ActorContext(12, 4, false, false, ['Operador'], ['facturacion.configurar', 'facturacion.emitir'], [8]);
+
+        $billing = $this->module((new GetPlatformModuleCatalog())->execute($actor), 'billing');
+
+        self::assertSame('mantenimiento/facturacion/emitir', $billing['landingPath']);
+    }
+
     public function testSuperadministratorDoesNotGainTenantBillingAccess(): void
     {
-        $actor = new ActorContext(1, null, true, true, ['Superadministrador'], ['facturacion.ver'], []);
+        $actor = new ActorContext(1, null, true, true, ['Superadministrador'], ['facturacion.ver', 'facturacion.emitir', 'facturacion.configurar'], []);
 
         $billing = $this->module((new GetPlatformModuleCatalog())->execute($actor), 'billing');
 

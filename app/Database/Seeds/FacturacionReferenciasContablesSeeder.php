@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Database\Seeds;
 
+use App\Domain\Facturacion\AlicuotasIvaEstandar;
 use CodeIgniter\Database\Seeder;
 
 /**
@@ -20,15 +21,13 @@ use CodeIgniter\Database\Seeder;
  */
 final class FacturacionReferenciasContablesSeeder extends Seeder
 {
-    /** @var array<int, array{nombre: string, porcentaje: string}> */
-    public const ALICUOTAS = [
-        3 => ['nombre' => 'IVA 0%', 'porcentaje' => '0.000'],
-        4 => ['nombre' => 'IVA 10,5%', 'porcentaje' => '10.500'],
-        5 => ['nombre' => 'IVA 21%', 'porcentaje' => '21.000'],
-        6 => ['nombre' => 'IVA 27%', 'porcentaje' => '27.000'],
-        8 => ['nombre' => 'IVA 5%', 'porcentaje' => '5.000'],
-        9 => ['nombre' => 'IVA 2,5%', 'porcentaje' => '2.500'],
-    ];
+    /**
+     * @var array<int, array{nombre: string, porcentaje: string}>
+     *
+     * La lista vive en `AlicuotasIvaEstandar` (única fuente, la misma que usa
+     * la pantalla de configuración en Ferozo); acá queda el nombre público.
+     */
+    public const ALICUOTAS = AlicuotasIvaEstandar::ALICUOTAS;
 
     public function run(): void
     {

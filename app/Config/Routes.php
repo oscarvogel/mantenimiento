@@ -288,6 +288,12 @@ $routes->get('telemetria', 'Telemetria::flota', ['filter' => 'permission:equipos
     $routes->post('facturacion', 'FacturacionComprobantes::store', ['filter' => ['auth', 'permission:facturacion.emitir']]);
     $routes->post('facturacion/(:num)/consultar', 'FacturacionComprobantes::refresh/$1', ['filter' => ['auth', 'permission:facturacion.emitir']]);
     $routes->get('facturacion/(:num)/imprimir', 'FacturacionComprobantes::printPdf/$1', ['filter' => ['auth', 'permission:facturacion.imprimir']]);
+    // Configuración (H4): conexión con el Portal Vogel, emisor fiscal y
+    // alícuotas estándar. Son rutas literales y van antes de `(:num)`.
+    $routes->get('facturacion/configuracion', 'FacturacionConfiguracion::index', ['filter' => ['auth', 'permission:facturacion.configurar']]);
+    $routes->post('facturacion/configuracion/conexion', 'FacturacionConfiguracion::saveConnection', ['filter' => ['auth', 'permission:facturacion.configurar']]);
+    $routes->post('facturacion/configuracion/emisor', 'FacturacionConfiguracion::saveIssuer', ['filter' => ['auth', 'permission:facturacion.configurar']]);
+    $routes->post('facturacion/configuracion/alicuotas', 'FacturacionConfiguracion::seedRates', ['filter' => ['auth', 'permission:facturacion.configurar']]);
     $routes->get('facturacion/(:num)', 'FacturacionComprobantes::show/$1', ['filter' => ['auth', 'permission:facturacion.ver']]);
 
     $routes->get('equipos', 'AssetManagement::index', ['filter' => 'permission:equipos.ver']);

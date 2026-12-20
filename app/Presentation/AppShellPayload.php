@@ -74,7 +74,7 @@ final readonly class AppShellPayload
             'theoretical-cost-km', 'fleet-board', 'trips-result' => $this->managementNavigation($actor, $active),
             'fuel-module' => $this->fuelNavigation($actor, $active),
             'tire-registry', 'tire-detail', 'tire-deposit', 'tire-masters' => $this->tiresNavigation($actor, $active),
-            'facturacion-comprobantes', 'facturacion-comprobante-form', 'facturacion-comprobante-ficha' => $this->billingNavigation($actor, $active),
+            'facturacion-comprobantes', 'facturacion-comprobante-form', 'facturacion-comprobante-ficha', 'facturacion-configuracion' => $this->billingNavigation($actor, $active),
             // Reportes y Automatizaciones son módulos del portal: no muestran el menú de Mantenimiento.
             'reports' => $actor->hasPermission('reportes.ver') ? [$this->item('reports', 'Reportes', 'reportes', 'chart', $active)] : [],
             'automations' => $actor->hasPermission('automatizaciones.ver') ? [$this->item('automations', 'Automatizaciones', 'automatizaciones', 'notifications', $active)] : [],
@@ -86,7 +86,7 @@ final readonly class AppShellPayload
                 'theoretical-cost-km', 'fleet-board', 'trips-result' => 'management',
                 'fuel-module' => 'fuel',
                 'tire-registry', 'tire-detail', 'tire-deposit', 'tire-masters' => 'tires',
-                'facturacion-comprobantes', 'facturacion-comprobante-form', 'facturacion-comprobante-ficha' => 'billing',
+                'facturacion-comprobantes', 'facturacion-comprobante-form', 'facturacion-comprobante-ficha', 'facturacion-configuracion' => 'billing',
                 'chatbot' => 'ai',
                 'automations' => 'automations',
                 'reports' => 'reports',
@@ -94,7 +94,7 @@ final readonly class AppShellPayload
                 default => 'maintenance',
             });
         $isTripPage = in_array($active, ['trip-masters', 'trips-dashboard', 'trips-operations-dashboard', 'trips-operations', 'trip-operations-create', 'trip-operations-detail', 'trips-fuel-pending', 'trips-profitability', 'trips-commercial-closing', 'customer-accounts', 'customer-account-detail', 'customer-receipts', 'customer-receipt-form', 'customer-receipt-detail'], true);
-        $isModulePage = in_array($active, ['chatbot', 'theoretical-cost-km', 'fleet-board', 'trips-result', 'fuel-module', 'tire-registry', 'tire-detail', 'tire-deposit', 'tire-masters', 'reports', 'automations', 'facturacion-comprobantes', 'facturacion-comprobante-form', 'facturacion-comprobante-ficha'], true);
+        $isModulePage = in_array($active, ['chatbot', 'theoretical-cost-km', 'fleet-board', 'trips-result', 'fuel-module', 'tire-registry', 'tire-detail', 'tire-deposit', 'tire-masters', 'reports', 'automations', 'facturacion-comprobantes', 'facturacion-comprobante-form', 'facturacion-comprobante-ficha', 'facturacion-configuracion'], true);
         if ($active !== 'command-center' && ! $isModulePage && ! $isTripPage && $actor->isSuperAdmin()) {
             $navigation[] = $this->item('superadmin', 'Administración global', 'superadmin', 'building', $active);
             $navigation[] = $this->item('whatsapp-digest-preview', 'Previsualizar resumen WhatsApp', 'superadmin/whatsapp/resumen-diario', 'notifications', $active);
@@ -268,6 +268,9 @@ final readonly class AppShellPayload
                 : null,
             $actor->hasPermission('facturacion.emitir')
                 ? $this->item('facturacion-comprobante-form', 'Emitir comprobante', 'mantenimiento/facturacion/emitir', 'billing', $active)
+                : null,
+            $actor->hasPermission('facturacion.configurar')
+                ? $this->item('facturacion-configuracion', 'Configuración', 'mantenimiento/facturacion/configuracion', 'billing', $active)
                 : null,
         ]));
     }

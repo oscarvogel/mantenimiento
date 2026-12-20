@@ -22,7 +22,8 @@ final class TripMasterCatalogTest extends TestCase
         $repository = $this->createMock(TripMasterRepository::class);
         $repository->method('belongsToCompany')->with('clientes', 7, 91)->willReturn(true);
         $repository->expects(self::once())->method('update')->with('clientes', 7, 91, [
-            'nombre' => 'Nombre editado', 'identificacion_fiscal' => '30-123', 'telefono' => null, 'email' => 'a@example.test',
+            'nombre' => 'Nombre editado', 'identificacion_fiscal' => '30-123', 'identificacion_fiscal_tipo' => null,
+            'condicion_iva_receptor_id' => null, 'telefono' => null, 'email' => 'a@example.test',
         ], 12);
         self::assertSame(91, (new TripMasterCatalog($repository))->save($this->actor(), 'clientes', [
             'nombre' => ' Nombre editado ', 'identificacion_fiscal' => '30-123', 'email' => 'a@example.test',
@@ -189,6 +190,98 @@ final class TripMasterCatalogTest extends TestCase
         $repository->expects(self::never())->method('saveExchangeRates');
         $this->expectException(DomainException::class);
         (new TripMasterCatalog($repository))->saveExchangeRates($this->actor(['viajes.maestros.ver']), ['USD' => '100']);
+    }
+
+    public function testCustomerWithFiscalDataNormalizesTheDocumentToDigits(): void
+    {
+        $repository = $this->createMock(TripMasterRepository::class);
+        $repository->expects(self::once())->method('add')->with('clientes', 7, [
+            'nombre' => 'Cliente fiscal', 'identificacion_fiscal' => '30712345678', 'identificacion_fiscal_tipo' => 80,
+            'condicion_iva_receptor_id' => 1, 'telefono' => null, 'email' => null,
+        ], 12)->willReturn(91);
+
+        self::assertSame(91, (new TripMasterCatalog($repository))->save($this->actor(), 'clientes', [
+            'nombre' => 'Cliente fiscal', 'identificacion_fiscal' => '30-71234567-8',
+            'identificacion_fiscal_tipo' => '80', 'condicion_iva_receptor_id' => '1',
+        ]));
+    }
+
+    public function testCustomerFiscalTypeWithoutNumberIsRejectedWithHumanMessage(): void
+    {
+        $repository = $this->createMock(TripMasterRepository::class);
+        $repository->expects(self::never())->method('add');
+
+        try {
+            (new TripMasterCatalog($repository))->save($this->actor(), 'clientes', [
+                'nombre' => 'Sin numero', 'identificacion_fiscal_tipo' => '80', 'condicion_iva_receptor_id' => '1',
+            ]);
+            self::fail('Debió exigir el número de documento.');
+        } catch (DomainException $exception) {
+            self::assertSame('Indicá el número de CUIT/DNI para el tipo de documento elegido.', $exception->getMessage());
+        }
+    }
+
+    public function testCustomerRejectsCuitWithoutElevenDigits(): void
+    {
+        $repository = $this->createMock(TripMasterRepository::class);
+        $repository->expects(self::never())->method('add');
+        $this->expectException(DomainException::class);
+        $this->expectExceptionMessage('11 dígitos');
+
+        (new TripMasterCatalog($repository))->save($this->actor(), 'clientes', [
+            'nombre' => 'CUIT corto', 'identificacion_fiscal' => '20-1234567-9',
+            'identificacion_fiscal_tipo' => '80', 'condicion_iva_receptor_id' => '1',
+        ]);
+    }
+
+    public function testCustomerAcceptsDniWithSevenOrEightDigits(): void
+    {
+        $repository = $this->createMock(TripMasterRepository::class);
+        $repository->expects(self::once())->method('add')->with(self::anything(), 7, self::callback(
+            static fn (array $data): bool => $data['identificacion_fiscal'] === '12345678'
+                && $data['identificacion_fiscal_tipo'] === 96
+                && $data['condicion_iva_receptor_id'] === 5,
+        ), 12)->willReturn(92);
+
+        (new TripMasterCatalog($repository))->save($this->actor(), 'clientes', [
+            'nombre' => 'Con DNI', 'identificacion_fiscal' => '12.345.678',
+            'identificacion_fiscal_tipo' => '96', 'condicion_iva_receptor_id' => '5',
+        ]);
+    }
+
+    public function testCustomerRejectsInvalidIvaConditionAndDocumentType(): void
+    {
+        $repository = $this->createMock(TripMasterRepository::class);
+        $repository->expects(self::never())->method('add');
+
+        foreach ([
+            ['identificacion_fiscal_tipo' => '999', 'condicion_iva_receptor_id' => '1', 'identificacion_fiscal' => '12345678'],
+            ['identificacion_fiscal_tipo' => '80', 'condicion_iva_receptor_id' => '999', 'identificacion_fiscal' => '20123456789'],
+            ['identificacion_fiscal_tipo' => '80', 'condicion_iva_receptor_id' => 'abc', 'identificacion_fiscal' => '20123456789'],
+        ] as $fiscal) {
+            try {
+                (new TripMasterCatalog($repository))->save($this->actor(), 'clientes', ['nombre' => 'Invalido'] + $fiscal);
+                self::fail('Debió rechazar los datos fiscales: ' . json_encode($fiscal));
+            } catch (DomainException) {
+                // Esperado: tipo o condición fuera del catálogo de ARCA.
+            }
+        }
+    }
+
+    public function testEditingLegacyCustomerWithoutFiscalTypeKeepsFreeTextNumber(): void
+    {
+        $repository = $this->createMock(TripMasterRepository::class);
+        $repository->method('belongsToCompany')->with('clientes', 7, 91)->willReturn(true);
+        $repository->expects(self::once())->method('update')->with('clientes', 7, 91, [
+            'nombre' => 'Cliente historico', 'identificacion_fiscal' => 'CUIT/ID 30-123',
+            'identificacion_fiscal_tipo' => null, 'condicion_iva_receptor_id' => null,
+            'telefono' => '3764-000000', 'email' => null,
+        ], 12);
+
+        self::assertSame(91, (new TripMasterCatalog($repository))->save($this->actor(), 'clientes', [
+            'nombre' => 'Cliente historico', 'identificacion_fiscal' => 'CUIT/ID 30-123',
+            'telefono' => '3764-000000', 'identificacion_fiscal_tipo' => '', 'condicion_iva_receptor_id' => '',
+        ], 91));
     }
 
     public function testThePageExposesTheCompanyDefaultPercentage(): void

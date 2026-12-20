@@ -990,6 +990,15 @@ Filtros:
 - Clientes del circuito de facturación con saldo y límite de crédito.
 - Informe de ingresos por unidad.
 - Consulta del estado de autorización de un comprobante.
+- Configuración de facturación por empresa (`facturacion.configurar`): conexión con el Portal
+  Vogel —URL base, ambiente, timeout, CUIT del certificado y API key cifrada que nunca se
+  muestra—, emisor fiscal (CUIT, razón social, domicilio, condición de IVA, ingresos brutos e
+  inicio de actividades) y carga idempotente de las alícuotas estándar de ARCA. Pensada para
+  entornos sin CLI (Ferozo): reemplaza al comando de conexión y al seeder.
+- Datos fiscales del cliente receptor editables desde Viajes → Maestros: tipo de documento
+  (CUIT/DNI/otro) y condición de IVA de ARCA, validados con la misma regla de documento de la
+  emisión. Un cliente sin tipo o sin condición queda «incompleto para facturar» y no puede ser
+  receptor; los clientes históricos sin tipo conservan su identificación fiscal libre.
 
 
 ## 7. Orden de trabajo impresa

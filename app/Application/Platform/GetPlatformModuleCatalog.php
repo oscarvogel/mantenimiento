@@ -112,14 +112,17 @@ final class GetPlatformModuleCatalog
                 && $actor->companyId() !== null
                 && $actor->hasPermission('neumaticos.ver');
             // Facturacion entra por su listado de comprobantes; quien solo
-            // tiene permiso de emision entra directo al formulario.
+            // tiene permiso de emision entra directo al formulario y quien
+            // solo puede configurar, a la configuracion.
             $billingEnabled = $module['key'] === 'billing'
                 && ! $actor->isSuperAdmin()
                 && $actor->companyId() !== null
-                && ($actor->hasPermission('facturacion.ver') || $actor->hasPermission('facturacion.emitir'));
-            $billingPath = $actor->hasPermission('facturacion.ver')
-                ? 'mantenimiento/facturacion'
-                : 'mantenimiento/facturacion/emitir';
+                && ($actor->hasPermission('facturacion.ver') || $actor->hasPermission('facturacion.emitir') || $actor->hasPermission('facturacion.configurar'));
+            $billingPath = match (true) {
+                $actor->hasPermission('facturacion.ver') => 'mantenimiento/facturacion',
+                $actor->hasPermission('facturacion.emitir') => 'mantenimiento/facturacion/emitir',
+                default => 'mantenimiento/facturacion/configuracion',
+            };
             $canTheoreticalCost = $actor->hasPermission('gerencial.costo_km.ver');
             $canFleetBoard = ! $actor->isSuperAdmin() && $actor->companyId() !== null && $actor->hasPermission('gerencial.flota.ver');
             // El resultado de viajes es una pantalla de Gerencial. Sin esta

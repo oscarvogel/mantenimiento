@@ -697,3 +697,13 @@ emisión de Facturación (H2), no de la migración.
 - `comprobantes_venta.cliente_id` referencia `clientes` con clave foránea compuesta
   (`empresa_id`, `cliente_id`), igual que los recibos de cobranza, para impedir asociar un
   comprobante a un cliente de otra empresa.
+- **Edición desde Maestros de Viajes (20/12/2026):** el padrón ahora se completa desde
+  `Viajes → Maestros` (`TripMasterCatalog::normalize('clientes')`), que acepta
+  `identificacion_fiscal_tipo` y `condicion_iva_receptor_id` y los valida contra la fuente
+  única de códigos de ARCA (`App\Domain\Facturacion\CatalogoFiscal`, la misma que consumen la
+  pantalla de configuración de Facturación y `CodeIgniterComprobanteReadModel`). Si viene tipo
+  de documento, el número se valida con `DocumentoFiscal::desde` (la misma regla de la emisión)
+  y se guarda normalizado a dígitos; sin tipo, el número queda como texto libre histórico para
+  no romper la edición de clientes viejos. Vacío en cualquiera de los dos campos nuevos es
+  `null`. El controlador `TripMasters::index` expone `tiposDocumento` y `condicionesIva` en el
+  payload: el `.vue` no duplica la lista.

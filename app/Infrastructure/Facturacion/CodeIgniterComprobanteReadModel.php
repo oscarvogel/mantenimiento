@@ -6,6 +6,7 @@ namespace App\Infrastructure\Facturacion;
 
 use App\Application\Facturacion\ComprobanteFilters;
 use App\Application\Facturacion\Port\ComprobanteReadModel;
+use App\Domain\Facturacion\CatalogoFiscal;
 use App\Domain\Facturacion\DocumentoFiscal;
 use CodeIgniter\Database\BaseConnection;
 use DomainException;
@@ -46,24 +47,11 @@ final class CodeIgniterComprobanteReadModel implements ComprobanteReadModel
         3 => 'Productos y servicios',
     ];
 
-    private const DOCUMENTOS = [
-        80 => 'CUIT',
-        96 => 'DNI',
-        99 => 'Otro',
-    ];
+    // Fuente única en el dominio de Facturación: la misma lista que consumen
+    // la pantalla de configuración y el maestro de clientes de Viajes.
+    private const DOCUMENTOS = CatalogoFiscal::TIPOS_DOCUMENTO;
 
-    private const CONDICIONES_IVA = [
-        1 => 'Responsable Inscripto',
-        4 => 'Exento',
-        5 => 'Consumidor Final',
-        6 => 'Monotributo',
-        7 => 'No Categorizado',
-        8 => 'Proveedor del Exterior',
-        9 => 'Cliente del Exterior',
-        10 => 'IVA Liberado',
-        11 => 'Monotributista Social',
-        13 => 'Monotributo Independiente',
-    ];
+    private const CONDICIONES_IVA = CatalogoFiscal::CONDICIONES_IVA;
 
     public function __construct(private readonly BaseConnection $database)
     {
