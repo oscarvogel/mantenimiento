@@ -97,8 +97,8 @@ final class FollowUpSuggestionsTest extends TestCase
             ['¿Cómo colocar, extraer un neumático y enviarlo a gomería?'],
             FollowUpSuggestions::fromResults([
                 $this->toolResult('consultar_guia_de_uso', [
-                    'key' => 'neumaticos.alta',
-                    'related_keys' => ['neumaticos.colocacion'],
+                    'status' => 'found',
+                    'guide' => ['key' => 'neumaticos.alta', 'related_keys' => ['neumaticos.colocacion']],
                 ]),
             ], $titles),
         );
@@ -112,8 +112,8 @@ final class FollowUpSuggestionsTest extends TestCase
             ['¿Cómo consultar e imprimir comprobantes emitidos?'],
             FollowUpSuggestions::fromResults([
                 $this->toolResult('consultar_guia_de_uso', [
-                    'key' => 'facturacion.emitir',
-                    'related_keys' => ['facturacion.consultar'],
+                    'status' => 'found',
+                    'guide' => ['key' => 'facturacion.emitir', 'related_keys' => ['facturacion.consultar']],
                 ]),
             ], $titles),
         );
@@ -127,8 +127,8 @@ final class FollowUpSuggestionsTest extends TestCase
             ['¿Cómo colocar, extraer un neumático y enviarlo a gomería?'],
             FollowUpSuggestions::fromResults([
                 $this->toolResult('consultar_guia_de_uso', [
-                    'key' => 'neumaticos.alta',
-                    'related_keys' => ['neumaticos.colocacion'],
+                    'status' => 'found',
+                    'guide' => ['key' => 'neumaticos.alta', 'related_keys' => ['neumaticos.colocacion']],
                 ]),
                 $this->toolResult('listar_ordenes_trabajo'),
             ], $titles),
@@ -139,8 +139,11 @@ final class FollowUpSuggestionsTest extends TestCase
     {
         self::assertSame([], FollowUpSuggestions::fromResults([
             $this->toolResult('consultar_guia_de_uso', [
-                'key' => 'neumaticos.alta',
-                'related_keys' => ['neumaticos.alta', 'clave.inexistente'],
+                'status' => 'found',
+                'guide' => [
+                    'key' => 'neumaticos.alta',
+                    'related_keys' => ['neumaticos.alta', 'clave.inexistente'],
+                ],
             ]),
         ], ['neumaticos.alta' => 'Dar de alta un neumático en el padrón']));
     }
