@@ -18,9 +18,10 @@ final class FollowUpSuggestions
 {
     /**
      * @param list<ToolCallResult> $results
+     * @param array<string, string> $guideTitles Mapa clave de guía => título, para nombrar las relacionadas.
      * @return list<string>
      */
-    public static function fromResults(array $results): array
+    public static function fromResults(array $results, array $guideTitles = []): array
     {
         $successful = array_values(array_filter(
             $results,
@@ -43,6 +44,11 @@ final class FollowUpSuggestions
             return array_slice($chips, 0, 3);
         }
 
+        $guideChips = self::guideChips($successful, $guideTitles);
+        if ($guideChips !== []) {
+            return $guideChips;
+        }
+
         if (in_array('listar_equipos_por_estado_plan', $names, true)) {
             return ['Cruzar con las órdenes de trabajo abiertas', 'Mostrame lo crítico'];
         }
@@ -56,6 +62,46 @@ final class FollowUpSuggestions
         }
 
         return [];
+    }
+
+    /**
+     * Chips desde las guías relacionadas de las guías consultadas en el turno.
+     * Los títulos del catálogo son frases en infinitivo («Dar de alta un neumático…»),
+     * así que el chip es la pregunta «¿Cómo …?», lista para enviar como mensaje.
+     *
+     * @param list<ToolCallResult> $results
+     * @param array<string, string> $guideTitles
+     * @return list<string>
+     */
+    private static function guideChips(array $results, array $guideTitles): array
+    {
+        if ($guideTitles === []) {
+            return [];
+        }
+
+        $chips = [];
+        foreach ($results as $result) {
+            if ($result->name !== 'consultar_guia_de_uso') {
+                continue;
+            }
+            $ownKey = (string) ($result->result['key'] ?? '');
+            $related = is_array($result->result['related_keys'] ?? null) ? $result->result['related_keys'] : [];
+            foreach ($related as $key) {
+                if (! is_string($key) || $key === '' || $key === $ownKey || ! isset($guideTitles[$key])) {
+                    continue;
+                }
+                $title = trim($guideTitles[$key]);
+                if ($title === '') {
+                    continue;
+                }
+                $chip = '¿Cómo ' . mb_strtolower(mb_substr($title, 0, 1)) . mb_substr($title, 1) . '?';
+                if (! in_array($chip, $chips, true)) {
+                    $chips[] = $chip;
+                }
+            }
+        }
+
+        return array_slice($chips, 0, 3);
     }
 
     /** @param list<ToolCallResult> $results */

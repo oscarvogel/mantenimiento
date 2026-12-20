@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Application\Chatbot\Handler;
 
 use App\Application\Chatbot\Command\SendMessageCommand;
+use App\Application\Chatbot\Guide\Port\UsageGuideCatalog;
 use App\Application\Chatbot\Port\AIProvider;
 use App\Application\Chatbot\Port\AIResponse;
 use App\Application\Chatbot\Port\ChatClock;
@@ -102,7 +103,34 @@ TXT;
         private readonly ChatClock $clock,
         private readonly ConversationRepository $conversations,
         private readonly ?\App\Application\Chatbot\Usage\ChatUsage $usage = null,
+        private readonly ?UsageGuideCatalog $guideCatalog = null,
     ) {}
+
+    /** @var array<string, string>|null */
+    private ?array $guideTitles = null;
+
+    /**
+     * Sugerencias del turno: deriva de las herramientas ejecutadas y, para las
+     * guías relacionadas, de los títulos del catálogo real.
+     *
+     * @param list<ToolCallResult> $readResults
+     * @return list<string>
+     */
+    private function suggestionsFor(array $readResults): array
+    {
+        $titles = [];
+        if ($this->guideCatalog !== null) {
+            $this->guideTitles ??= [];
+            if ($this->guideTitles === []) {
+                foreach ($this->guideCatalog->all() as $guide) {
+                    $this->guideTitles[$guide->key] = $guide->title;
+                }
+            }
+            $titles = $this->guideTitles;
+        }
+
+        return FollowUpSuggestions::fromResults($readResults, $titles);
+    }
 
     public function execute(ActorContext $actor, SendMessageCommand $command, ?callable $onChunk = null): MessageProcessedResult
     {
@@ -201,7 +229,7 @@ TXT;
         );
         $this->messages->append($assistantMessage);
 
-        return new MessageProcessedResult(messages: [$userMessage, $assistantMessage], streaming: $onChunk !== null, readResults: $readResults, suggestions: FollowUpSuggestions::fromResults($readResults));
+        return new MessageProcessedResult(messages: [$userMessage, $assistantMessage], streaming: $onChunk !== null, readResults: $readResults, suggestions: $this->suggestionsFor($readResults));
     }
 
     private function tryHandleOperationalPrioritization(
@@ -578,7 +606,7 @@ TXT;
         $assistant = Message::assistant($conversationId, $this->guardAssistantContent($content, $history));
         $this->messages->append($assistant);
 
-        return new MessageProcessedResult(messages: [$userMessage, $assistant], streaming: false, readResults: $readResults, suggestions: FollowUpSuggestions::fromResults($readResults));
+        return new MessageProcessedResult(messages: [$userMessage, $assistant], streaming: false, readResults: $readResults, suggestions: $this->suggestionsFor($readResults));
     }
 
     private function executeRead(string $name, array $arguments, ActorContext $actor): ToolCallResult

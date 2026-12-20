@@ -3190,6 +3190,7 @@ return new AsignarPlan(
             new \App\Infrastructure\Chatbot\Persistence\SystemChatClock(),
             new \App\Infrastructure\Chatbot\Persistence\CodeIgniterConversationRepository($database),
             usage: static::chatUsage(),
+            guideCatalog: new \App\Infrastructure\Chatbot\Guides\StaticUsageGuideCatalog(),
         );
     }
 

@@ -86,6 +86,65 @@ final class FollowUpSuggestionsTest extends TestCase
         self::assertSame([], FollowUpSuggestions::fromResults([]));
     }
 
+    public function testGuiaConsultadaDerivaChipsDeSusGuiaRelacionadas(): void
+    {
+        $titles = [
+            'neumaticos.colocacion' => 'Colocar, extraer un neumático y enviarlo a gomería',
+            'neumaticos.deposito' => 'Consultar el depósito de neumáticos y registrar movimientos',
+        ];
+
+        self::assertSame(
+            ['¿Cómo colocar, extraer un neumático y enviarlo a gomería?'],
+            FollowUpSuggestions::fromResults([
+                $this->toolResult('consultar_guia_de_uso', [
+                    'key' => 'neumaticos.alta',
+                    'related_keys' => ['neumaticos.colocacion'],
+                ]),
+            ], $titles),
+        );
+    }
+
+    public function testGuiaDeFacturacionDerivaConsultaDeComprobantes(): void
+    {
+        $titles = ['facturacion.consultar' => 'Consultar e imprimir comprobantes emitidos'];
+
+        self::assertSame(
+            ['¿Cómo consultar e imprimir comprobantes emitidos?'],
+            FollowUpSuggestions::fromResults([
+                $this->toolResult('consultar_guia_de_uso', [
+                    'key' => 'facturacion.emitir',
+                    'related_keys' => ['facturacion.consultar'],
+                ]),
+            ], $titles),
+        );
+    }
+
+    public function testGuiaTienePrioridadSobreElEjeGenerico(): void
+    {
+        $titles = ['neumaticos.colocacion' => 'Colocar, extraer un neumático y enviarlo a gomería'];
+
+        self::assertSame(
+            ['¿Cómo colocar, extraer un neumático y enviarlo a gomería?'],
+            FollowUpSuggestions::fromResults([
+                $this->toolResult('consultar_guia_de_uso', [
+                    'key' => 'neumaticos.alta',
+                    'related_keys' => ['neumaticos.colocacion'],
+                ]),
+                $this->toolResult('listar_ordenes_trabajo'),
+            ], $titles),
+        );
+    }
+
+    public function testGuiaRelacionadaDesconocidaOSiMismaNoGeneraChip(): void
+    {
+        self::assertSame([], FollowUpSuggestions::fromResults([
+            $this->toolResult('consultar_guia_de_uso', [
+                'key' => 'neumaticos.alta',
+                'related_keys' => ['neumaticos.alta', 'clave.inexistente'],
+            ]),
+        ], ['neumaticos.alta' => 'Dar de alta un neumático en el padrón']));
+    }
+
     public function testIgnoraResultadosFallidos(): void
     {
         self::assertSame([], FollowUpSuggestions::fromResults([
