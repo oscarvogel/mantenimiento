@@ -85,6 +85,27 @@ final class CalculoDeNetosTest extends TestCase
         ]);
     }
 
+    public function testConservaElCodigoDeArcaDeLaAlicuota(): void
+    {
+        $resultado = (new CalculoDeNetos())->calcular([
+            $this->renglon(1, '1.0000', '100.0000', 9, '21.000', 5),
+        ]);
+
+        self::assertSame(9, $resultado->alicuotas[0]->alicuotaIvaId);
+        self::assertSame(5, $resultado->alicuotas[0]->codigoArca);
+    }
+
+    public function testRechazaLaMismaAlicuotaConCodigosDeArcaDistintos(): void
+    {
+        $this->expectException(DomainException::class);
+        $this->expectExceptionMessage('códigos de ARCA distintos');
+
+        (new CalculoDeNetos())->calcular([
+            $this->renglon(1, '1.0000', '100.0000', 9, '21.000', 5),
+            $this->renglon(2, '1.0000', '100.0000', 9, '21.000', 4),
+        ]);
+    }
+
     public function testElCalculoEnVivoDelFormularioCoincideConElPersistido(): void
     {
         // Mismo caso que `frontend/src/pages/facturacion/netos.test.js`: la
@@ -107,13 +128,14 @@ final class CalculoDeNetosTest extends TestCase
         string $precio,
         int $alicuotaId = 5,
         string $porcentaje = '21.000',
+        ?int $codigoArca = null,
     ): DetalleComprobante {
         return new DetalleComprobante(
             $secuencia,
             'Servicio ' . $secuencia,
             Cantidad::desdeString($cantidad),
             PrecioUnitario::desdeString($precio),
-            new AlicuotaIva($alicuotaId, $porcentaje),
+            new AlicuotaIva($alicuotaId, $porcentaje, $codigoArca),
         );
     }
 }

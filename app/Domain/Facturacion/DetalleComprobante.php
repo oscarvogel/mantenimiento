@@ -124,6 +124,11 @@ final class DetalleComprobante
         return $this->alicuota->porcentaje;
     }
 
+    public function alicuotaCodigoArca(): ?int
+    {
+        return $this->alicuota->codigoArca;
+    }
+
     public function alicuotaClave(): string
     {
         return $this->alicuota->clave();

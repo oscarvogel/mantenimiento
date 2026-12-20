@@ -142,6 +142,8 @@ final class FacturacionConfiguracionHttpTest extends CIUnitTestCase
         ], $data['urls']);
         self::assertTrue($data['permissions']['configurar']);
         self::assertFalse($data['permissions']['ver']);
+        self::assertSame([], $data['old']['conexion'], 'Sin input recordado no se envían claves vacías que pisen los valores guardados.');
+        self::assertSame([], $data['old']['emisor'], 'Sin input recordado no se envían claves vacías que pisen los valores guardados.');
 
         // El portal lleva al usuario solo-configurador directo a esta pantalla.
         $billing = array_values(array_filter(

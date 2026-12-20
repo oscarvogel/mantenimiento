@@ -128,9 +128,11 @@ final class FacturacionConfiguracion extends BaseController
     }
 
     /**
-     * Valores recordados tras un error, solo los campos indicados. La API key
-     * no está entre ellos a propósito: nunca se rellena con lo que el operador
-     * escribió ni con lo guardado.
+     * Valores recordados tras un error, solo los campos indicados y solo si el
+     * formulario los envió. Si el campo no viene en el input recordado no se
+     * incluye la clave: la pantalla cae al valor guardado en lugar de quedar
+     * vacía. La API key no está entre ellos a propósito: nunca se rellena con
+     * lo que el operador escribió ni con lo guardado.
      *
      * @param list<string> $campos
      * @return array<string,string>
@@ -139,7 +141,12 @@ final class FacturacionConfiguracion extends BaseController
     {
         $valores = [];
         foreach ($campos as $campo) {
-            $valores[$campo] = (string) (old($campo, null, 'raw') ?? '');
+            $valor = old($campo, null, 'raw');
+            if ($valor === null) {
+                continue;
+            }
+
+            $valores[$campo] = (string) $valor;
         }
 
         return $valores;

@@ -101,6 +101,7 @@ final class PrepararEmisionComprobante
                 precioUnitario: $precioUnitario,
                 alicuotaIvaId: $alicuota['id'],
                 alicuotaIvaPorcentaje: $alicuota['porcentaje'],
+                alicuotaIvaCodigoArca: $alicuota['codigo_arca'],
             );
         }
 

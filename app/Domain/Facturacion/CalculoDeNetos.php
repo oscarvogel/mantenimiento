@@ -27,10 +27,12 @@ final class CalculoDeNetos
             throw new DomainException('El comprobante necesita al menos un renglón.');
         }
 
-        /** @var array<string, array{id:?int, porcentaje:string, base:int}> $porAlicuota */
+        /** @var array<string, array{id:?int, porcentaje:string, codigoArca:?int, base:int}> $porAlicuota */
         $porAlicuota = [];
         /** @var array<int, string> $porcentajePorId */
         $porcentajePorId = [];
+        /** @var array<int, ?int> $codigoArcaPorId */
+        $codigoArcaPorId = [];
         $netoCuatro = 0;
 
         foreach ($renglones as $renglon) {
@@ -43,6 +45,7 @@ final class CalculoDeNetos
             $clave = $renglon->alicuotaClave();
             $id = $renglon->alicuotaIvaId();
             $porcentaje = $renglon->alicuotaPorcentaje();
+            $codigoArca = $renglon->alicuotaCodigoArca();
 
             if ($id !== null) {
                 if (isset($porcentajePorId[$id]) && $porcentajePorId[$id] !== $porcentaje) {
@@ -51,13 +54,21 @@ final class CalculoDeNetos
                     );
                 }
 
+                if (array_key_exists($id, $codigoArcaPorId) && $codigoArcaPorId[$id] !== $codigoArca) {
+                    throw new DomainException(
+                        'La alícuota de IVA #' . $id . ' aparece con códigos de ARCA distintos en el mismo comprobante.'
+                    );
+                }
+
                 $porcentajePorId[$id] = $porcentaje;
+                $codigoArcaPorId[$id] = $codigoArca;
             }
 
             if (! isset($porAlicuota[$clave])) {
                 $porAlicuota[$clave] = [
                     'id' => $id,
                     'porcentaje' => $porcentaje,
+                    'codigoArca' => $codigoArca,
                     'base' => 0,
                 ];
             }
@@ -79,6 +90,7 @@ final class CalculoDeNetos
                 $grupo['porcentaje'],
                 Importe::desdeCentavos(Decimal::rescale($grupo['base'], 4, 2)),
                 Importe::desdeCentavos($ivaDos),
+                $grupo['codigoArca'],
             );
         }
 

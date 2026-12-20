@@ -191,7 +191,8 @@ final class CodeIgniterComprobanteRepository implements ComprobanteRepository
     /** @return list<DetalleComprobante> */
     private function renglones(int $companyId, int $comprobanteId): array
     {
-        $sql = 'SELECT d.*, COALESCE(d.alicuota_porcentaje, r.porcentaje) AS alicuota_porcentaje'
+        $sql = 'SELECT d.*, COALESCE(d.alicuota_porcentaje, r.porcentaje) AS alicuota_porcentaje,'
+            . ' r.codigo_arca AS alicuota_codigo_arca'
             . ' FROM ' . $this->table('comprobantes_venta_detalle') . ' d'
             . ' INNER JOIN ' . $this->table('comprobantes_venta') . ' c'
             . ' ON c.id = d.comprobante_id AND c.empresa_id = ?'
@@ -213,6 +214,7 @@ final class CodeIgniterComprobanteRepository implements ComprobanteRepository
                 new AlicuotaIva(
                     $row['alicuota_iva_id'] === null ? null : (int) $row['alicuota_iva_id'],
                     $this->decimal($row['alicuota_porcentaje'], 3, '0.000'),
+                    $row['alicuota_codigo_arca'] === null ? null : (int) $row['alicuota_codigo_arca'],
                 ),
                 $row['equipo_id'] === null ? null : (int) $row['equipo_id'],
             );

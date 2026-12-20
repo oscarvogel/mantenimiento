@@ -58,6 +58,35 @@ final class EmitirComprobanteTest extends TestCase
         self::assertCount(1, $persistido->historial());
     }
 
+    public function testEnviaElCodigoDeArcaDeLaAlicuotaYNoElIdDeCatalogo(): void
+    {
+        [$caso, , $arca] = $this->armar();
+        $arca->encolarAutorizacion($this->autorizado('ref-1'));
+
+        $caso->execute($this->actor(), $this->comando(alicuotaId: 9, alicuotaCodigoArca: 5));
+
+        $enviado = $arca->authorizeCalls[0];
+        self::assertCount(1, $enviado->alicuotasIva);
+        self::assertSame(5, $enviado->alicuotasIva[0]['id'], 'ARCA recibe el código del catálogo (21 % = 5), no el id interno (9).');
+        self::assertSame('100.00', $enviado->alicuotasIva[0]['baseImponible']);
+        self::assertSame('21.00', $enviado->alicuotasIva[0]['importe']);
+    }
+
+    public function testNoAutorizaSiLaAlicuotaNoTieneCodigoDeArca(): void
+    {
+        [$caso, , $arca] = $this->armar();
+        $arca->encolarAutorizacion($this->autorizado('ref-1'));
+
+        try {
+            $caso->execute($this->actor(), $this->comando(alicuotaId: 9, alicuotaCodigoArca: null));
+            self::fail('Una alícuota sin código de ARCA no debe llegar a autorizarse.');
+        } catch (DomainException $exception) {
+            self::assertStringContainsString('código de ARCA', $exception->getMessage());
+        }
+
+        self::assertSame([], $arca->authorizeCalls);
+    }
+
     public function testUnRechazoSeGuardaComoResultadoSinExcepcion(): void
     {
         [$caso, $repositorio, $arca] = $this->armar();
@@ -415,6 +444,8 @@ final class EmitirComprobanteTest extends TestCase
         ?DateTimeImmutable $desde = null,
         ?DateTimeImmutable $hasta = null,
         ?DateTimeImmutable $vencimientoPago = null,
+        int $alicuotaId = 5,
+        ?int $alicuotaCodigoArca = 5,
     ): EmitirComprobanteCommand {
         return new EmitirComprobanteCommand(
             clienteId: $clienteId,
@@ -423,7 +454,14 @@ final class EmitirComprobanteTest extends TestCase
             fecha: new DateTimeImmutable('2026-12-11'),
             referenciaExterna: $referencia,
             renglones: [
-                new DetalleComprobanteInput('Servicio de mantenimiento', '1.0000', '100.0000', 5, '21.000'),
+                new DetalleComprobanteInput(
+                    'Servicio de mantenimiento',
+                    '1.0000',
+                    '100.0000',
+                    $alicuotaId,
+                    '21.000',
+                    alicuotaIvaCodigoArca: $alicuotaCodigoArca,
+                ),
             ],
             concepto: $concepto,
             fechaServicioDesde: $desde,

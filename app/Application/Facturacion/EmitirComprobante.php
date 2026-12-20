@@ -98,7 +98,11 @@ final class EmitirComprobante
                     $linea->descripcion,
                     Cantidad::desdeString($cantidad),
                     PrecioUnitario::desdeString($precioUnitario),
-                    new AlicuotaIva($linea->alicuotaIvaId, $linea->alicuotaIvaPorcentaje),
+                    new AlicuotaIva(
+                        $linea->alicuotaIvaId,
+                        $linea->alicuotaIvaPorcentaje,
+                        $linea->alicuotaIvaCodigoArca,
+                    ),
                     $linea->equipoId,
                 );
             }
@@ -210,8 +214,17 @@ final class EmitirComprobante
                 throw new DomainException('La alícuota de IVA del renglón no tiene un identificador de catálogo.');
             }
 
+            if ($alicuota->codigoArca === null || $alicuota->codigoArca <= 0) {
+                throw new DomainException(
+                    'La alícuota de IVA del comprobante no tiene código de ARCA configurado. '
+                    . 'Cargá las alícuotas estándar de ARCA en Configuración de facturación.'
+                );
+            }
+
             $alicuotas[] = [
-                'id' => $alicuota->alicuotaIvaId,
+                // ARCA (WSFEv1) recibe el código del catálogo de alícuotas
+                // (3 = 0 %, 5 = 21 %, ...), nunca el id interno de la empresa.
+                'id' => $alicuota->codigoArca,
                 'baseImponible' => $alicuota->baseImponible->valor(),
                 'importe' => $alicuota->importe->valor(),
             ];
