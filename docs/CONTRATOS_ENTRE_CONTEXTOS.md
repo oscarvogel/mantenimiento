@@ -43,8 +43,9 @@ seguir.
 | `EquipoPorPatenteQuery` | `EquipmentFleetLookup` | `app/Application/Assets/Port/EquipmentFleetLookup.php` | Assets | **Implementado.** Resuelve por id y por patente. |
 | — (nuevo) | `EmployeeDirectoryLookup` | `app/Application/Employees/Port/EmployeeDirectoryLookup.php` | Employees | **Implementado.** Resuelve el chofer. |
 | `RegistrarLecturaCommand` (Viajes) | `TripReadingRecorder` | `app/Application/Trips/Port/TripReadingRecorder.php` | Measurement | **Implementado y en uso.** |
-| `RegistrarLecturaCommand` (Neumáticos) | `NeumaticReadingRecorder` | `app/Application/Neumaticos/Port/NeumaticReadingRecorder.php` | Measurement | **Implementado** (`MeasurementNeumaticReadingRecorder`). Colocar y extraer registran la lectura con origen `NEUMATICO` dentro de la misma transacción. |
+| `RegistrarLecturaCommand` (Neumáticos) | `NeumaticReadingRecorder` | `app/Application/Neumaticos/Port/NeumaticReadingRecorder.php` | Measurement | **Implementado** (`MeasurementNeumaticReadingRecorder`). Colocar y extraer registran la lectura con origen `NEUMATICO` dentro de la misma transacción. `MountNeumatic` puede registrar la lectura en el equipo destino o en el tractor cuando el semi no controla km (`MountNeumaticCommand.readingEquipmentId`, opcional). |
 | — (nuevo) | `EquipmentFleetCatalog` | `app/Application/Assets/Port/EquipmentFleetCatalog.php` | Assets (lectura) | **Implementado** por `CodeIgniterEquipmentFleetLookup`. Equipos activos (`estado = 'ACTIVO'`, sin baja) con el scope de sucursal, para elegir dónde colocar un neumático. Separado de `EquipmentFleetLookup` para no obligar a Viajes a implementar métodos que no usa. |
+| — (nuevo, 21/12/2026) | `EquipmentAssemblyCatalog` | `app/Application/Assets/Port/EquipmentAssemblyCatalog.php` | Assets (lectura) | **Implementado** por `CodeIgniterEquipmentFleetLookup`. Compone el camión (tractores activos) y sus semis vigentes (`equipo_relaciones` `TRACTOR_ACOPLADO`, `hasta IS NULL`, en ambas direcciones y bitrén) con `km_actual`, `controla_km` y scope de sucursal. El rol tractor/semi sigue deduciéndose del nombre del tipo de equipo (deuda anotada en §4.1). |
 | — (nuevo) | `NeumaticBranchScope` | `app/Application/Neumaticos/Port/NeumaticBranchScope.php` | Organización (lectura) | **Implementado.** Neumáticos confirma que la sucursal es de la empresa y está activa (`CodeIgniterNeumaticBranchScope`). No escribe en `sucursales`. |
 | — (nuevo) | `NeumaticRegistryReadModel` | `app/Application/Neumaticos/Port/NeumaticRegistryReadModel.php` | Organización e Identidad (lectura) | **Implementado.** El padrón y la ficha leen el nombre de la sucursal (`sucursales`) y el del usuario de la bitácora (`usuarios`) para mostrarlos. Solo lectura, siempre con la empresa del actor. |
 | — (nuevo) | `NeumaticDepositReadModel` | `app/Application/Neumaticos/Port/NeumaticDepositReadModel.php` | Organización e Identidad (lectura) | **Implementado.** La pantalla del depósito lee el nombre de la sucursal del depósito y el del usuario de cada movimiento. Solo lectura, con la empresa y las sucursales del actor. |
@@ -119,6 +120,42 @@ public function driver(int $companyId, int $employeeId): ?array;
 
 Lo consume Viajes al asignar el chofer y al imputar otros haberes.
 
+### 4.1.2 `EquipmentAssemblyCatalog` — responde Assets
+
+```php
+interface EquipmentAssemblyCatalog
+{
+    /** @param list<int>|null $branchIds null = todas las sucursales de la empresa */
+    public function activeTractors(int $companyId, ?array $branchIds): array;
+    // devuelve [{id, branchId, label, plate, code, kmActual, controlsKm}]
+
+    /** @param list<int> $tractorIds @param list<int>|null $branchIds */
+    public function activeTrailersByTractor(int $companyId, array $tractorIds, ?array $branchIds): array;
+    // devuelve [tractorId => [{id, branchId, label, plate, code, kmActual, controlsKm}]]
+
+    /** @param list<int>|null $branchIds */
+    public function assemblyEquipmentById(int $companyId, int $equipmentId, ?array $branchIds): ?array;
+    // devuelve {id, branchId, label, plate, code, kmActual, controlsKm, tractor, trailer}
+}
+```
+
+Lo consume Neumáticos para la pantalla de Armado: `activeTractors` alimenta el
+selector de camiones; `activeTrailersByTractor` muestra los semirremolques vigentes
+enganchados (la relación `equipo_relaciones` con `tipo_relacion = 'TRACTOR_ACOPLADO'`
+y `hasta IS NULL`, aceptada en ambas direcciones porque la ficha la crea desde el
+tractor o desde el semi; un tractor puede llevar varios semis —bitrén— y un semi no
+se muestra en dos tractores); `assemblyEquipmentById` valida que el equipo a
+configurar o asignar sea tractor o semi activo dentro del scope.
+
+`kmActual` sale de `equipos.km_actual` (nullable) y `controlsKm` de
+`tipos_equipo.controla_km`. El scope de sucursal es el del actor: `$branchIds === null`
+son todas las de la empresa, una lista vacía no devuelve nada y una relación se omite
+si cualquiera de las dos unidades está fuera del scope o dada de baja. El rol
+tractor/semi se deduce del nombre del tipo de equipo con el criterio ya vigente en el
+adaptador (`isTractor`/`isTrailer`), deuda anotada en §4.1. Adaptador:
+`CodeIgniterEquipmentFleetLookup` (el mismo que implementa `EquipmentFleetLookup` y
+`EquipmentFleetCatalog`).
+
 ### 4.2 `TripReadingRecorder` — responde Measurement (ya implementado)
 
 ```php
@@ -145,6 +182,13 @@ acepta ese origen con `neumaticos.operar` (sin `lecturas.cargar`), y lo trata co
 km menor al actual del equipo, cubierto por una lectura posterior, queda como lectura histórica
 y no baja el odómetro (decisión del usuario: las planillas atrasadas se pueden cargar). El
 permiso de neumáticos no habilita ningún otro origen.
+
+**Lectura en el tractor (21/12/2026, ronda 2 del armado):** `MountNeumaticCommand.readingEquipmentId`
+(opcional, `null` por defecto) permite que la lectura de la colocación se registre en un equipo
+distinto del destino. Desde el Armado se usa cuando el semirremolque destino no controla km y el
+camión sí: la colocación queda en el semi y la lectura, en el tractor. `MountNeumatic` valida que
+ese equipo exista, esté activo y dentro del alcance del actor; si no coincide con el destino y no
+cumple, rechaza sin persistir. Sin el parámetro, la lectura sigue siendo del equipo destino.
 
 ### 4.4 `OperationalCostByEquipmentQuery` — responde Viajes
 

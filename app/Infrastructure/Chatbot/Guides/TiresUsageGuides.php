@@ -10,7 +10,8 @@ use App\Application\Chatbot\Guide\UsageGuide;
  * Guías operativas del módulo Neumáticos.
  *
  * El contenido sale de TireRegistryPage.vue, TireDetailPage.vue,
- * TireDepositPage.vue y las rutas declaradas en app/Config/Routes.php.
+ * TireDepositPage.vue, TireAssemblyPage.vue y las rutas declaradas en
+ * app/Config/Routes.php.
  * El neumático es un activo con historial propio: se lo da de alta en el
  * padrón, se coloca en un equipo y su ciclo de gomería corre como orden de
  * trabajo con origen GOMERÍA.
@@ -30,6 +31,7 @@ final class TiresUsageGuides implements UsageGuideProvider
         return [
             $this->createGuide(),
             $this->mountGuide(),
+            $this->assemblyGuide(),
             $this->depositGuide(),
         ];
     }
@@ -103,7 +105,47 @@ final class TiresUsageGuides implements UsageGuideProvider
             routePath: 'neumaticos/(:num)',
             routeLabel: 'Ir a la ficha del neumático',
             permission: 'neumaticos.ver',
-            relatedKeys: ['neumaticos.alta', 'neumaticos.deposito'],
+            relatedKeys: ['neumaticos.alta', 'neumaticos.deposito', 'neumaticos.armado'],
+            actionPermission: 'neumaticos.operar',
+        );
+    }
+
+    private function assemblyGuide(): UsageGuide
+    {
+        return new UsageGuide(
+            key: 'neumaticos.armado',
+            module: 'tires',
+            title: 'Armar el camión con sus neumáticos por posición',
+            whenToUse: 'Cuando hay que ver qué neumático ocupa cada eje, lado y rueda del camión o de sus semis vigentes y asignar una cubierta a una posición libre. No usar para extraer o reemplazar en la ficha, ni para dar de alta una cubierta nueva.',
+            summary: 'La pantalla de Armado dibuja el camión y cada semirremolque vigente como un esquema visto desde arriba, con el frente hacia arriba: el chasis al centro, los ejes numerados y las ruedas a ambos lados (izquierdo y derecho son los del vehículo). Cada rueda libre se toca para asignarle un neumático disponible; cada rueda ocupada muestra el número de fuego y lleva a la ficha. Permite configurar por unidad la cantidad de ejes y si cada eje es simple o doble, y registra la lectura de km en la unidad o, si el semi no controla km, en el camión.',
+            steps: [
+                'Entrá a Neumáticos → Armado, elegí el camión y presioná «Ver armado».',
+                'Revisá la tarjeta del camión y, debajo, la de cada semi vigente enganchado; si no hay semi, la pantalla lo avisa. En cada una, el esquema se ve desde arriba con el frente (o el enganche, en el semi) hacia arriba y el lado izquierdo y derecho del vehículo a los costados.',
+                'Interpretá cada eje simple con una rueda por lado y cada eje doble con dos ruedas por lado (exterior e interior). Si hace falta, configurá los ejes de la unidad: cantidad de ejes (1 a 10) y si cada uno es simple o doble. Sin configuración guardada se muestra una sugerida.',
+                'Cargá el km de la unidad —o el km del camión si el semi no controla km— (viene con su último km conocido) y tocá una rueda libre (muestra «Libre» y «Asignar»), elegí el neumático disponible por su número y confirmá. Las ruedas ocupadas muestran el número de fuego y el enlace «Ver ficha»; no se asignan desde ahí.',
+                'Las posiciones fuera de la configuración de ejes se listan debajo del esquema y no permiten asignar. Para extraer, reemplazar o ver el ciclo completo, abrí la ficha del neumático con «Ver ficha».',
+            ],
+            requiredData: [
+                'El camión a revisar',
+                'El km de la unidad al asignar (o el km del camión si el semirremolque no controla km)',
+                'El neumático disponible (por su número) y la posición libre elegida',
+            ],
+            preconditions: [
+                'Ver el armado requiere el permiso de visualización de neumáticos; configurar ejes y asignar requieren el permiso de operación.',
+                'El camión debe ser un tractor activo de tus sucursales y la relación tractor-acoplado debe estar vigente para mostrar sus semis.',
+                'Solo se asigna en ruedas libres de la configuración de ejes del equipo; las ocupadas muestran el número de su neumático y enlazan a la ficha.',
+            ],
+            commonBlocks: [
+                'Si el semi no controla km, se pide el km del camión y la lectura se registra en el camión; solo se bloquea si ni la unidad ni el camión controlan km: el sistema no inventa la lectura.',
+                'Una posición ocupada fuera de la configuración guardada se lista debajo del esquema como «Fuera de la configuración de ejes», con su enlace a la ficha, y no permite asignar en ella.',
+                'Si al guardar la configuración alguna posición ocupada quedaría fuera, el sistema rechaza el cambio nombrando el neumático y la posición.',
+                'Al asignar se registra una lectura de km con origen neumático en la unidad, o en el camión cuando el semi no controla km; si la cubierta estaba en depósito se registra su salida y si es de otra sucursal pasa a la del equipo destino.',
+            ],
+            menuPath: 'Neumáticos → Armado',
+            routePath: 'neumaticos/armado',
+            routeLabel: 'Ir al armado del camión',
+            permission: 'neumaticos.ver',
+            relatedKeys: ['neumaticos.colocacion'],
             actionPermission: 'neumaticos.operar',
         );
     }

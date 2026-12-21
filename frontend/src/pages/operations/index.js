@@ -34,6 +34,7 @@ import TireMastersPage from './TireMastersPage.vue'
 import TireRegistryPage from './TireRegistryPage.vue'
 import TireDetailPage from './TireDetailPage.vue'
 import TireDepositPage from './TireDepositPage.vue'
+import TireAssemblyPage from './TireAssemblyPage.vue'
 import TripOperationsIndexPage from './TripOperationsIndexPage.vue'
 import TripOperationsCreatePage from './TripOperationsCreatePage.vue'
 import TripOperationsDetailPage from './TripOperationsDetailPage.vue'
@@ -84,6 +85,7 @@ export {
   TireRegistryPage,
   TireDetailPage,
   TireDepositPage,
+  TireAssemblyPage,
   TripOperationsIndexPage,
   TripOperationsCreatePage,
   TripOperationsDetailPage,
@@ -133,6 +135,7 @@ export const operationPageComponents = Object.freeze({
   'tire-registry': TireRegistryPage,
   'tire-detail': TireDetailPage,
   'tire-deposit': TireDepositPage,
+  'tire-assembly': TireAssemblyPage,
   'trips-operations': TripOperationsIndexPage,
   'trip-operations-create': TripOperationsCreatePage,
   'trip-operations-detail': TripOperationsDetailPage,

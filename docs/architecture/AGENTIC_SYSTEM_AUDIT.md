@@ -15,8 +15,8 @@ Vogel-Flotas es hoy un sistema operativo multiempresa amplio —mantenimiento, a
 
 Hallazgos principales verificados contra el árbol auditado:
 
-1. **Inventario:** `290` operaciones de negocio inventariadas en 18 agrupaciones funcionales; `68` pantallas/unidades renderizables contabilizadas (detalle de metodología en §2). *(20/12/2026: +5 filas FAC-08…FAC-12 de la pantalla de configuración de Facturación y los datos fiscales del cliente.)*
-2. **Cobertura agéntica actual:** `13` operaciones en `AGENT_READY` (12 herramientas de lectura registradas + briefing proactivo), `4,48 %` del inventario y `4,66 %` sobre operaciones de negocio elegibles (excluyendo excepciones documentadas y bloqueos de seguridad). **No hay ninguna herramienta de escritura registrada.**
+1. **Inventario:** `293` operaciones de negocio inventariadas en 18 agrupaciones funcionales; `68` pantallas/unidades renderizables contabilizadas (detalle de metodología en §2). *(20/12/2026: +5 filas FAC-08…FAC-12 de la pantalla de configuración de Facturación y los datos fiscales del cliente. 21/12/2026: +3 filas NEU-16…NEU-18 del armado del camión y sus semis.)*
+2. **Cobertura agéntica actual:** `13` operaciones en `AGENT_READY` (12 herramientas de lectura registradas + briefing proactivo), `4,44 %` del inventario y `4,61 %` sobre operaciones de negocio elegibles (excluyendo excepciones documentadas y bloqueos de seguridad). **No hay ninguna herramienta de escritura registrada.**
 3. **Seguridad transaccional P0:** `ProcessMessageHandler::executeConfirmedToolCalls` y los endpoints `Chatbot::confirmTool`, `sendMessage` y `sendMessageStream` aceptan del cliente el nombre y los argumentos de la herramienta confirmada, sin propuesta previa persistida, sin vínculo servidor, sin vencimiento, sin idempotencia y sin garantía antialteración. La revalidación de permisos existe, pero no alcanza para habilitar escrituras. Se documentan riesgos y controles objetivo en §5. **No se implementaron correcciones por alcance de esta tarea.**
 4. **Reutilización:** existen `226` clases de aplicación con método `execute()`, de las cuales `196` reciben `ActorContext`; hay casos de uso maduros para lecturas, viajes, gastos, combustible, neumáticos, cuenta corriente, facturación y órdenes. Sin embargo, varias operaciones aún tienen lógica o SQL en controladores (`CorrectiveWorkOrders`, `PublicEquipmentReadings`, `Providers`, `Expirations`, `LibraryTaskLinks`, parte de `SuperAdmin`/`NotificationSettings`/`Telemetria`), lo que exige refactor antes de exponerlas al agente.
 5. **Menú IA actual:** el acceso real es el widget flotante (`ApplicationShell.vue` → `LazyChatWidget.vue` → `ChatWidget.vue`). La ruta `GET /mantenimiento/chatbot` existe, pero `page: 'chatbot'` no está registrada en el perfil base de Vue y cae al dashboard; el módulo «Inteligencia Artificial» del portal figura siempre como «Próximamente». No existe Centro de Operaciones IA de pantalla completa.
@@ -86,17 +86,17 @@ Cálculo exclusivamente a partir de las filas de §4 (operaciones de negocio; no
 
 | Estado | Filas | % del inventario |
 |---|---:|---:|
-| `AGENT_READY` | 13 | 4,48 % |
-| `REUSABLE_USE_CASE` | 153 | 52,76 % |
-| `REQUIRES_ADAPTER` | 82 | 28,28 % |
-| `REQUIRES_REFACTOR` | 29 | 10,00 % |
-| `REQUIRES_NEW_USE_CASE` | 2 | 0,69 % |
-| `SECURITY_BLOCKED` | 5 | 1,72 % |
-| `DOCUMENTED_EXCEPTION` | 6 | 2,07 % |
-| **Total operaciones de negocio** | **290** | **100,00 %** |
+| `AGENT_READY` | 13 | 4,44 % |
+| `REUSABLE_USE_CASE` | 155 | 52,90 % |
+| `REQUIRES_ADAPTER` | 83 | 28,33 % |
+| `REQUIRES_REFACTOR` | 29 | 9,90 % |
+| `REQUIRES_NEW_USE_CASE` | 2 | 0,68 % |
+| `SECURITY_BLOCKED` | 5 | 1,71 % |
+| `DOCUMENTED_EXCEPTION` | 6 | 2,05 % |
+| **Total operaciones de negocio** | **293** | **100,00 %** |
 
-**Cobertura agéntica actual:** `AGENT_READY / Total = 4,48 %`.  
-**Cobertura sobre operaciones elegibles** (excluyendo `DOCUMENTED_EXCEPTION` y `SECURITY_BLOCKED` del denominador): `4,66 %` (`13` de `279`).   
+**Cobertura agéntica actual:** `AGENT_READY / Total = 4,44 %`.
+**Cobertura sobre operaciones elegibles** (excluyendo `DOCUMENTED_EXCEPTION` y `SECURITY_BLOCKED` del denominador): `4,61 %` (`13` de `282`).
 No se publican porcentajes estimados ni redondeados manualmente: los valores se recalculan desde las filas de §4.
 
 ### 3.1 Capacidades agénticas actuales (12 herramientas + briefing)
@@ -457,6 +457,9 @@ Todas las herramientas son de solo lectura, declaradas en `app/Infrastructure/Ch
 | NEU-13 | Enviar neumático a gomería (abre OT) | `POST /neumaticos/{id}/gomeria` | `Neumatics::gomeria` → `SendNeumaticToGomeria` → `GomeriaOrderLauncher` | `neumaticos.operar` | E+S | id, motivo, fecha, km | W | A | Sí | REUSABLE_USE_CASE | Caso de uso existente; crea OT origen `GOMERIA` transaccional | E: `SendNeumaticToGomeriaTest`, `NeumaticGomeriaHttpTest` · F: paridad/tool |
 | NEU-14 | Ver depósito de neumáticos | `GET /neumaticos/deposito` | `NeumaticDeposits::index` → `GetNeumaticDeposit` | `neumaticos.ver` | E+S | filtros | R | B | No | REQUIRES_ADAPTER | Caso de uso existente; tool de lectura | E: `NeumaticDepositsHttpTest`, `TireDepositPage.test` · F: paridad/tool |
 | NEU-15 | Registrar movimiento de depósito | `POST /neumaticos/deposito/movimientos` | `NeumaticDeposits::movement` → `RegisterDepositMovement` | `neumaticos.operar` | E+S | neumático, tipo, fecha | W | B | Sí | REUSABLE_USE_CASE | Caso de uso existente; confirmación | E: `NeumaticDepositStockTest`, `NeumaticDepositsHttpTest` · F: paridad/tool |
+| NEU-16 | Ver armado del camión y sus semis | `GET /neumaticos/armado` | `NeumaticAssembly::index` → `GetNeumaticAssembly` | `neumaticos.ver` | E+S | camión (opcional) | R | B | No | REQUIRES_ADAPTER | Caso de uso y lectores autorizados (`EquipmentAssemblyCatalog`, `NeumaticAssemblyReadModel`); falta adaptador/tool del agente | E: `GetNeumaticAssemblyTest`, `NeumaticAssemblyHttpTest`, `TireAssemblyPage.test` · F: contrato de capacidad y paridad/tool |
+| NEU-17 | Configurar ejes del armado | `POST /neumaticos/armado/configuracion` | `NeumaticAssembly::configure` → `SaveNeumaticAxleConfiguration` | `neumaticos.operar` | E+S | camión, equipo, cantidad de ejes, tipo por eje | W | B | Sí | REUSABLE_USE_CASE | Caso de uso existente; valida posiciones ocupadas y reemplaza la configuración en transacción | E: `SaveNeumaticAxleConfigurationTest`, `NeumaticAssemblyHttpTest` · F: paridad/tool y confirmación P0 |
+| NEU-18 | Asignar neumático a posición desde el armado | `POST /neumaticos/armado/asignar` | `NeumaticAssembly::assign` → `AssignNeumaticOnTruck` → `MountNeumatic` | `neumaticos.operar` | E+S | camión, equipo, eje, lado, lugar, neumático, km | W | M | Sí | REUSABLE_USE_CASE | Reutiliza `MountNeumatic` (misma lógica, ocupación, sucursal, depósito y lectura `NEUMATICO` que NEU-11); no abre transacción propia | E: `AssignNeumaticOnTruckTest`, `NeumaticAssemblyParityTest`, `NeumaticAssemblyHttpTest`, `TireAssemblyPage.test` · F: paridad/tool, confirmación y auditoría |
 
 ### 4.15 Facturación electrónica
 

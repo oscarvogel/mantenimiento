@@ -9,7 +9,7 @@ const bars = {
   viajes: ['trips-operations-dashboard', 'trips-dashboard', 'trips-operations', 'trips-fuel-pending', 'trips-profitability', 'trips-commercial-closing', 'customer-accounts', 'trip-masters'],
   gerencial: ['managerial-cost-km', 'managerial-fleet-board'],
   combustible: ['fuel-module', 'fuel-pending'],
-  neumaticos: ['tire-registry', 'tire-deposit', 'tire-masters'],
+  neumaticos: ['tire-registry', 'tire-assembly', 'tire-deposit', 'tire-masters'],
   portal: ['platform-home', 'platform-admin'],
 }
 
