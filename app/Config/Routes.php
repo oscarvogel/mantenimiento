@@ -145,6 +145,14 @@ $routes->group('neumaticos/maestros', ['filter' => ['auth']], static function ($
     $routes->post('(:segment)/(:num)/estado', 'NeumaticMasters::status/$1/$2', ['filter' => 'permission:neumaticos.operar']);
 });
 
+// Armado del camión y sus semis: configuración de ejes y asignación en
+// posiciones libres. Las rutas literales van antes del grupo `neumaticos`.
+$routes->group('neumaticos/armado', ['filter' => ['auth']], static function ($routes): void {
+    $routes->get('', 'NeumaticAssembly::index', ['filter' => 'permission:neumaticos.ver']);
+    $routes->post('asignar', 'NeumaticAssembly::assign', ['filter' => 'permission:neumaticos.operar']);
+    $routes->post('configuracion', 'NeumaticAssembly::configure', ['filter' => 'permission:neumaticos.operar']);
+});
+
 // Padrón y ficha de neumáticos.
 $routes->group('neumaticos', ['filter' => ['auth']], static function ($routes): void {
     $routes->get('', 'Neumatics::index', ['filter' => 'permission:neumaticos.ver']);

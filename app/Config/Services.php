@@ -3745,6 +3745,53 @@ return new AsignarPlan(
         );
     }
 
+    public static function getNeumaticAssembly(bool $getShared = true): \App\Application\Neumaticos\GetNeumaticAssembly
+    {
+        if ($getShared) {
+            return static::getSharedInstance('getNeumaticAssembly');
+        }
+
+        $db = db_connect();
+
+        return new \App\Application\Neumaticos\GetNeumaticAssembly(
+            new \App\Infrastructure\Neumaticos\CodeIgniterNeumaticAssemblyReadModel($db),
+            new \App\Infrastructure\Neumaticos\CodeIgniterNeumaticAxleConfigurationRepository($db),
+            new \App\Infrastructure\Assets\CodeIgniterEquipmentFleetLookup($db),
+            new \App\Infrastructure\Neumaticos\CodeIgniterNeumaticBranchScope($db),
+        );
+    }
+
+    public static function saveNeumaticAxleConfiguration(bool $getShared = true): \App\Application\Neumaticos\SaveNeumaticAxleConfiguration
+    {
+        if ($getShared) {
+            return static::getSharedInstance('saveNeumaticAxleConfiguration');
+        }
+
+        $db = db_connect();
+
+        return new \App\Application\Neumaticos\SaveNeumaticAxleConfiguration(
+            new \App\Infrastructure\Assets\CodeIgniterEquipmentFleetLookup($db),
+            new \App\Infrastructure\Neumaticos\CodeIgniterNeumaticAssemblyReadModel($db),
+            new \App\Infrastructure\Neumaticos\CodeIgniterNeumaticAxleConfigurationRepository($db),
+            new \App\Infrastructure\Neumaticos\CodeIgniterNeumaticsUnitOfWork($db),
+        );
+    }
+
+    public static function assignNeumaticOnTruck(bool $getShared = true): \App\Application\Neumaticos\AssignNeumaticOnTruck
+    {
+        if ($getShared) {
+            return static::getSharedInstance('assignNeumaticOnTruck');
+        }
+
+        $db = db_connect();
+
+        return new \App\Application\Neumaticos\AssignNeumaticOnTruck(
+            new \App\Infrastructure\Assets\CodeIgniterEquipmentFleetLookup($db),
+            new \App\Infrastructure\Neumaticos\CodeIgniterNeumaticAxleConfigurationRepository($db),
+            static::mountNeumatic(false),
+        );
+    }
+
     /**
      * Colocar y extraer comparten la conexión con Medición: la lectura del
      * equipo queda en la misma transacción que la colocación.

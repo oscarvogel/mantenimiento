@@ -45,6 +45,7 @@ import {
   TagIcon,
   TruckIcon,
   UsersIcon,
+  ViewColumnsIcon,
   WrenchScrewdriverIcon,
 } from '@heroicons/vue/24/outline'
 import { FuelPumpIcon, TireIcon, moduleIcons } from './moduleIcons.js'
@@ -97,6 +98,7 @@ const byKey = {
   'fuel-module': FuelPumpIcon,
   'fuel-pending': TagIcon,
   'tire-registry': TireIcon,
+  'tire-assembly': ViewColumnsIcon,
   'tire-deposit': BuildingStorefrontIcon,
   'tire-masters': RectangleStackIcon,
   'facturacion-comprobantes': DocumentTextIcon,

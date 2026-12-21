@@ -90,7 +90,7 @@ final class ListUsageGuidesTest extends TestCase
                 'proveedores.gestionar',
                 'importaciones.general', 'importaciones.choferes',
                 'admin.usuarios', 'admin.sucursales',
-                'neumaticos.alta', 'neumaticos.colocacion', 'neumaticos.deposito',
+                'neumaticos.alta', 'neumaticos.colocacion', 'neumaticos.armado', 'neumaticos.deposito',
                 'facturacion.emitir', 'facturacion.consultar',
                 'automatizaciones.consultar',
                 'gerencial.tablero_flota', 'gerencial.costo_teorico',

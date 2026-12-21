@@ -10,7 +10,8 @@ use App\Application\Chatbot\Guide\UsageGuide;
  * Guías operativas del módulo Neumáticos.
  *
  * El contenido sale de TireRegistryPage.vue, TireDetailPage.vue,
- * TireDepositPage.vue y las rutas declaradas en app/Config/Routes.php.
+ * TireDepositPage.vue, TireAssemblyPage.vue y las rutas declaradas en
+ * app/Config/Routes.php.
  * El neumático es un activo con historial propio: se lo da de alta en el
  * padrón, se coloca en un equipo y su ciclo de gomería corre como orden de
  * trabajo con origen GOMERÍA.
@@ -30,6 +31,7 @@ final class TiresUsageGuides implements UsageGuideProvider
         return [
             $this->createGuide(),
             $this->mountGuide(),
+            $this->assemblyGuide(),
             $this->depositGuide(),
         ];
     }
@@ -103,7 +105,47 @@ final class TiresUsageGuides implements UsageGuideProvider
             routePath: 'neumaticos/(:num)',
             routeLabel: 'Ir a la ficha del neumático',
             permission: 'neumaticos.ver',
-            relatedKeys: ['neumaticos.alta', 'neumaticos.deposito'],
+            relatedKeys: ['neumaticos.alta', 'neumaticos.deposito', 'neumaticos.armado'],
+            actionPermission: 'neumaticos.operar',
+        );
+    }
+
+    private function assemblyGuide(): UsageGuide
+    {
+        return new UsageGuide(
+            key: 'neumaticos.armado',
+            module: 'tires',
+            title: 'Armar el camión con sus neumáticos por posición',
+            whenToUse: 'Cuando hay que ver qué neumático ocupa cada eje, lado y rueda del camión o de sus semis vigentes y asignar una cubierta a una posición libre. No usar para extraer o reemplazar en la ficha, ni para dar de alta una cubierta nueva.',
+            summary: 'La pantalla de Armado muestra el camión y sus semirremolques vigentes con sus posiciones ocupadas y libres, permite configurar por unidad la cantidad de ejes y si cada eje es simple o doble, y asigna un neumático disponible registrando la lectura de km de esa unidad.',
+            steps: [
+                'Entrá a Neumáticos → Armado, elegí el camión y presioná «Ver armado».',
+                'Revisá la tarjeta del camión y, debajo, la de cada semi vigente enganchado; si no hay semi, la pantalla lo avisa.',
+                'Si hace falta, configurá los ejes de la unidad: cantidad de ejes (1 a 10) y si cada uno es simple o doble. Sin configuración guardada se muestra una sugerida.',
+                'Cargá el km de la unidad (viene con su último km conocido) y, en una posición libre, presioná «Asignar», elegí el neumático disponible por su número y confirmá.',
+                'Para extraer, reemplazar o ver el ciclo completo, abrí la ficha del neumático con «Ver ficha».',
+            ],
+            requiredData: [
+                'El camión a revisar',
+                'El km de la unidad al asignar',
+                'El neumático disponible (por su número) y la posición libre elegida',
+            ],
+            preconditions: [
+                'Ver el armado requiere el permiso de visualización de neumáticos; configurar ejes y asignar requieren el permiso de operación.',
+                'El camión debe ser un tractor activo de tus sucursales y la relación tractor-acoplado debe estar vigente para mostrar sus semis.',
+                'Solo se asigna en posiciones libres de la configuración de ejes del equipo; las ocupadas muestran su neumático y enlace a la ficha.',
+            ],
+            commonBlocks: [
+                'Una unidad cuyo tipo no controla km muestra el aviso y no ofrece asignar: el sistema no inventa la lectura.',
+                'Una posición ocupada fuera de la configuración guardada se muestra marcada como fuera de configuración y no permite asignar en ella.',
+                'Si al guardar la configuración alguna posición ocupada quedaría fuera, el sistema rechaza el cambio nombrando el neumático y la posición.',
+                'Al asignar se registra una lectura de km con origen neumático; si la cubierta estaba en depósito se registra su salida y si es de otra sucursal pasa a la del equipo.',
+            ],
+            menuPath: 'Neumáticos → Armado',
+            routePath: 'neumaticos/armado',
+            routeLabel: 'Ir al armado del camión',
+            permission: 'neumaticos.ver',
+            relatedKeys: ['neumaticos.colocacion'],
             actionPermission: 'neumaticos.operar',
         );
     }

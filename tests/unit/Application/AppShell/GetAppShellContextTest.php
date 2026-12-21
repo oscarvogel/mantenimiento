@@ -402,6 +402,27 @@ final class GetAppShellContextTest extends TestCase
         self::assertSame(['managerial-fleet-board'], array_column($payload['navigation'], 'key'));
     }
 
+    public function testTyresNavigationShowsAssemblyForViewersAndMarksItActive(): void
+    {
+        $context = new GetAppShellContext(new AppShellReadModelFake());
+        $viewer = new ActorContext(7, 5, false, false, ['Consulta'], ['neumaticos.ver'], [9]);
+        $withoutTires = new ActorContext(8, 5, false, false, ['Consulta'], ['equipos.ver'], [9]);
+        $shell = new AppShellPayload($context, new GetPlatformModuleCatalog());
+
+        $payload = $shell->for($viewer, 'tire-assembly');
+        $keys = array_column($payload['navigation'], 'key');
+        self::assertSame(['tire-registry', 'tire-assembly', 'tire-deposit', 'tire-masters'], $keys);
+        $assembly = array_values(array_filter($payload['navigation'], static fn (array $item): bool => $item['key'] === 'tire-assembly'));
+        self::assertSame('Armado', $assembly[0]['label']);
+        self::assertStringEndsWith('/neumaticos/armado', $assembly[0]['href']);
+        self::assertTrue($assembly[0]['active']);
+        $registry = array_values(array_filter($payload['navigation'], static fn (array $item): bool => $item['key'] === 'tire-registry'));
+        self::assertFalse($registry[0]['active']);
+
+        $hidden = $shell->for($withoutTires, 'tire-assembly');
+        self::assertNotContains('tire-assembly', array_column($hidden['navigation'], 'key'));
+    }
+
     public function testQuickNavigationDoesNotGrantMaintenanceToAnActorWithoutAnEntryPermission(): void
     {
         $context = new GetAppShellContext(new AppShellReadModelFake());

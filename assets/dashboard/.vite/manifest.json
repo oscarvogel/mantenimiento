@@ -1,38 +1,38 @@
 {
-  "_admin-CKi8XmoD.js": {
-    "file": "assets/admin-CKi8XmoD.js",
+  "_admin-DS4PtYT6.js": {
+    "file": "assets/admin-DS4PtYT6.js",
     "name": "admin",
     "imports": [
-      "_vendor-BrEwMHEP.js",
-      "_chatbot-Dm4qt0Ye.js"
+      "_vendor-B0Eo3c5V.js",
+      "_chatbot-Cb4uBS2h.js"
+    ]
+  },
+  "_chatbot-Cb4uBS2h.js": {
+    "file": "assets/chatbot-Cb4uBS2h.js",
+    "name": "chatbot",
+    "isDynamicEntry": true,
+    "imports": [
+      "_vendor-B0Eo3c5V.js"
+    ],
+    "css": [
+      "assets/chatbot-Cwh0olss.css"
     ]
   },
   "_chatbot-Cwh0olss.css": {
     "file": "assets/chatbot-Cwh0olss.css",
     "src": "_chatbot-Cwh0olss.css"
   },
-  "_chatbot-Dm4qt0Ye.js": {
-    "file": "assets/chatbot-Dm4qt0Ye.js",
-    "name": "chatbot",
-    "isDynamicEntry": true,
-    "imports": [
-      "_vendor-BrEwMHEP.js"
-    ],
-    "css": [
-      "assets/chatbot-Cwh0olss.css"
-    ]
-  },
-  "_reports-B3nJEe0D.js": {
-    "file": "assets/reports-B3nJEe0D.js",
+  "_reports-zSvkA2bD.js": {
+    "file": "assets/reports-zSvkA2bD.js",
     "name": "reports",
     "imports": [
-      "_chatbot-Dm4qt0Ye.js",
-      "_admin-CKi8XmoD.js",
-      "_vendor-BrEwMHEP.js"
+      "_chatbot-Cb4uBS2h.js",
+      "_admin-DS4PtYT6.js",
+      "_vendor-B0Eo3c5V.js"
     ]
   },
-  "_vendor-BrEwMHEP.js": {
-    "file": "assets/vendor-BrEwMHEP.js",
+  "_vendor-B0Eo3c5V.js": {
+    "file": "assets/vendor-B0Eo3c5V.js",
     "name": "vendor",
     "css": [
       "assets/vendor-CF0y71XY.css"
@@ -86,18 +86,18 @@
     "isDynamicEntry": true
   },
   "src/main.js": {
-    "file": "assets/main-DLKWTEjC.js",
+    "file": "assets/main-BPBjvRrT.js",
     "name": "main",
     "src": "src/main.js",
     "isEntry": true,
     "imports": [
-      "_vendor-BrEwMHEP.js",
-      "_admin-CKi8XmoD.js",
-      "_chatbot-Dm4qt0Ye.js",
-      "_reports-B3nJEe0D.js"
+      "_vendor-B0Eo3c5V.js",
+      "_admin-DS4PtYT6.js",
+      "_chatbot-Cb4uBS2h.js",
+      "_reports-zSvkA2bD.js"
     ],
     "dynamicImports": [
-      "_chatbot-Dm4qt0Ye.js",
+      "_chatbot-Cb4uBS2h.js",
       "src/pages/operations/components/FleetTelemetryMap.vue",
       "node_modules/gsap/index.js",
       "src/pages/operations/ChatbotPage.vue",
@@ -106,75 +106,75 @@
       "src/profiles/cliente_piloto/profile.js"
     ],
     "css": [
-      "assets/main-Cda7JsnS.css"
+      "assets/main-C81IOulG.css"
     ]
   },
   "src/pages/operations/ChatbotPage.vue": {
-    "file": "assets/ChatbotPage-DG8oz3Kw.js",
+    "file": "assets/ChatbotPage-Ds8p6GZx.js",
     "name": "ChatbotPage",
     "src": "src/pages/operations/ChatbotPage.vue",
     "isDynamicEntry": true,
     "imports": [
-      "_vendor-BrEwMHEP.js",
-      "_chatbot-Dm4qt0Ye.js"
+      "_vendor-B0Eo3c5V.js",
+      "_chatbot-Cb4uBS2h.js"
     ],
     "css": [
       "assets/ChatbotPage-BnhtsHVy.css"
     ]
   },
   "src/pages/operations/components/FleetTelemetryMap.vue": {
-    "file": "assets/FleetTelemetryMap-Cb6hcNnB.js",
+    "file": "assets/FleetTelemetryMap-CBgDLKIz.js",
     "name": "FleetTelemetryMap",
     "src": "src/pages/operations/components/FleetTelemetryMap.vue",
     "isDynamicEntry": true,
     "imports": [
-      "_vendor-BrEwMHEP.js",
-      "_chatbot-Dm4qt0Ye.js"
+      "_vendor-B0Eo3c5V.js",
+      "_chatbot-Cb4uBS2h.js"
     ],
     "css": [
       "assets/FleetTelemetryMap-eJHHeTQZ.css"
     ]
   },
   "src/profiles/cliente_piloto/profile.js": {
-    "file": "assets/profile-CBE-Qxy4.js",
+    "file": "assets/profile-C9EfFebe.js",
     "name": "profile",
     "src": "src/profiles/cliente_piloto/profile.js",
     "isDynamicEntry": true,
     "imports": [
       "src/main.js",
-      "_vendor-BrEwMHEP.js",
-      "_admin-CKi8XmoD.js",
-      "_chatbot-Dm4qt0Ye.js",
-      "_reports-B3nJEe0D.js"
+      "_vendor-B0Eo3c5V.js",
+      "_admin-DS4PtYT6.js",
+      "_chatbot-Cb4uBS2h.js",
+      "_reports-zSvkA2bD.js"
     ],
     "css": [
       "assets/profile-DV70kWFs.css"
     ]
   },
   "src/profiles/platform/profile.js": {
-    "file": "assets/profile-Dw87XukZ.js",
+    "file": "assets/profile-BX8HHMYc.js",
     "name": "profile",
     "src": "src/profiles/platform/profile.js",
     "isDynamicEntry": true,
     "imports": [
       "src/main.js",
-      "_vendor-BrEwMHEP.js",
-      "_admin-CKi8XmoD.js",
-      "_chatbot-Dm4qt0Ye.js",
-      "_reports-B3nJEe0D.js"
+      "_vendor-B0Eo3c5V.js",
+      "_admin-DS4PtYT6.js",
+      "_chatbot-Cb4uBS2h.js",
+      "_reports-zSvkA2bD.js"
     ]
   },
   "src/profiles/vogel/profile.js": {
-    "file": "assets/profile-DDrUQVAV.js",
+    "file": "assets/profile-D9GbB3Sr.js",
     "name": "profile",
     "src": "src/profiles/vogel/profile.js",
     "isDynamicEntry": true,
     "imports": [
       "src/main.js",
-      "_vendor-BrEwMHEP.js",
-      "_admin-CKi8XmoD.js",
-      "_chatbot-Dm4qt0Ye.js",
-      "_reports-B3nJEe0D.js"
+      "_vendor-B0Eo3c5V.js",
+      "_admin-DS4PtYT6.js",
+      "_chatbot-Cb4uBS2h.js",
+      "_reports-zSvkA2bD.js"
     ]
   }
 }

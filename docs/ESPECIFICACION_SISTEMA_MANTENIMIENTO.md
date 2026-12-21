@@ -647,6 +647,7 @@ una fila de auditoría `notificacion.whatsapp_cancelada`. Los contadores se suma
 | `neumaticos` | Neumático como activo, con identidad propia. | id, empresa_id, sucursal_id, numero, marca_id, modelo_id, tipo_cubierta_id, medida, anio_fabricacion, origen, estado_id, precio, observaciones, created_at, updated_at, deleted_at |
 | `neumatico_ubicaciones` | Posición actual del neumático montado en un equipo. | id, neumatico_id, equipo_id, lugar, lado, posicion, boton, fecha_colocacion, km_colocacion, activa |
 | `neumatico_colocaciones` | Historial de colocaciones y extracciones. | id, neumatico_id, equipo_id, fecha, km, tipo_movimiento, numero_planilla, origen, lectura_id, observaciones |
+| `neumatico_armado_ejes` | Configuración de ejes por equipo para el armado del camión (dueño Neumáticos): cantidad de ejes y tipo de cada uno. La configuración vigente se reemplaza de forma atómica; no guarda historial. | id, empresa_id, equipo_id, eje, tipo (`SIMPLE`/`DOBLE`), created_at, updated_at, created_by, updated_by |
 | `depositos` | Depósito de neumáticos. | id, empresa_id, sucursal_id, nombre, ubicacion, activo |
 | `deposito_stock` | Existencias por posición de depósito. | id, deposito_id, neumatico_id, cantidad, actualizado_at |
 | `deposito_movimientos` | Entradas y salidas por planilla. | id, deposito_id, tipo, fecha, numero_planilla, neumatico_id, cantidad, usuario_id, observaciones |
@@ -662,6 +663,13 @@ historial por equipo y un único cálculo de costo, en lugar de dos universos se
 **El rendimiento** —kilómetros entre colocación y extracción— se calcula a partir de `neumatico_colocaciones` y se
 informa en la ficha del neumático y del equipo. Si las fechas o los kilometrajes no son válidos, se informa
 `sin datos suficientes` en lugar de un número.
+
+**El armado del camión** usa la relación tractor-acoplado vigente para mostrar el tractor y sus semirremolques
+enganchados (uno o varios, bitrén) con sus posiciones libres y ocupadas por eje, lado y rueda. La configuración de
+ejes por equipo se persiste en `neumatico_armado_ejes` (hasta 10 ejes, cada uno simple o doble); sin configuración
+guardada se ofrece una sugerida. Solo se asignan posiciones libres y la asignación reutiliza `MountNeumatic`, por lo
+que registra la lectura de km de la unidad, mueve la cubierta a la sucursal del equipo y da salida del depósito si
+corresponde. Las posiciones ocupadas enlazan a la ficha del neumático; extraer y reemplazar siguen en la ficha.
 
 ### 5.13 Viajes y costos operativos
 
@@ -963,7 +971,7 @@ Filtros:
 - Padrón de neumáticos con estado, ubicación, equipo y rendimiento.
 - Alta y edición de neumático.
 - Ficha del neumático con historial completo de colocaciones, extracciones y cambios de estado.
-- Mapa de posiciones del equipo: qué neumático ocupa cada lugar, lado y botón.
+- Mapa de posiciones y armado del equipo: la pantalla Neumáticos → Armado muestra el camión (tractor) y sus semis vigentes enganchados, con las posiciones ocupadas y libres por eje, lado y rueda. La configuración de ejes por equipo (`neumatico_armado_ejes`: 1 a 10 ejes, SIMPLE o DOBLE) se guarda o se sugiere si no hay guardada; solo se asignan neumáticos a posiciones libres, registrando la lectura de km de la unidad, y la extracción sigue en la ficha del neumático.
 - Depósito con existencias, ingresos y salidas por planilla.
 - Bandeja de inconsistencias: neumáticos con ciclo de vida incoherente o ubicación duplicada.
 - Rendimiento promedio por marca y modelo.

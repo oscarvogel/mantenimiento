@@ -5,6 +5,11 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es/1.1.0/) y
 el proyecto adhiere a [Semantic Versioning](https://semver.org/lang/es/) para
 la especificación funcional.
 
+## [No publicado]
+
+### Agregado
+- **Armado de neumáticos del camión y sus semis** (`Neumáticos → Armado`): configuración de ejes por equipo (`neumatico_armado_ejes`), grilla de posiciones ocupadas y libres, y asignación en posiciones libres reutilizando `MountNeumatic`; guardar una configuración que deje un neumático afuera se rechaza nombrando el neumático y la posición. Incluye la guía de uso del asistente `neumaticos.armado`.
+
 ## [1.4] - 2026-12-17
 
 ### Agregado
