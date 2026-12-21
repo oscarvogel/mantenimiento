@@ -109,9 +109,9 @@ const assign = (position) => emit('assign', position)
 </script>
 
 <template>
-  <div class="min-w-0 max-w-full space-y-3" role="group" :aria-label="`Esquema de ${unit.label ?? 'la unidad'}`">
+  <div class="mx-auto w-full min-w-0 max-w-md space-y-3" role="group" :aria-label="`Esquema de ${unit.label ?? 'la unidad'}`">
     <div
-      class="grid grid-cols-[minmax(0,1fr)_3.5rem_minmax(0,1fr)] items-end gap-1 text-xs font-semibold text-ink-muted sm:grid-cols-[minmax(0,1fr)_5rem_minmax(0,1fr)] sm:gap-3"
+      class="grid grid-cols-[minmax(0,1fr)_4.5rem_minmax(0,1fr)] items-end gap-1 text-xs font-semibold text-ink-muted sm:grid-cols-[minmax(0,1fr)_6rem_minmax(0,1fr)] sm:gap-3"
     >
       <span class="min-w-0 break-words text-center">Izquierdo</span>
       <span class="flex min-w-0 flex-col items-center gap-0.5 text-center text-ink">
@@ -127,7 +127,7 @@ const assign = (position) => emit('assign', position)
 
       <div
         v-if="!unit.isTrailer"
-        class="relative mb-3 grid grid-cols-[minmax(0,1fr)_3.5rem_minmax(0,1fr)] gap-1 sm:grid-cols-[minmax(0,1fr)_5rem_minmax(0,1fr)] sm:gap-3"
+        class="relative mb-3 grid grid-cols-[minmax(0,1fr)_4.5rem_minmax(0,1fr)] gap-1 sm:grid-cols-[minmax(0,1fr)_6rem_minmax(0,1fr)] sm:gap-3"
       >
         <div aria-hidden="true"></div>
         <div class="flex min-h-10 min-w-0 items-center justify-center rounded-t-lg border border-b-0 border-border-strong bg-surface-raised px-1 text-center text-xs font-semibold text-ink">
@@ -140,7 +140,7 @@ const assign = (position) => emit('assign', position)
         <div
           v-for="row in axleRows"
           :key="row.axle"
-          class="grid grid-cols-[minmax(0,1fr)_3.5rem_minmax(0,1fr)] items-stretch gap-1 sm:grid-cols-[minmax(0,1fr)_5rem_minmax(0,1fr)] sm:gap-3"
+          class="grid grid-cols-[minmax(0,1fr)_4.5rem_minmax(0,1fr)] items-stretch gap-1 sm:grid-cols-[minmax(0,1fr)_6rem_minmax(0,1fr)] sm:gap-3"
           :data-axle="row.axle"
         >
           <div class="flex min-w-0 items-center justify-end gap-1 sm:gap-2" :data-axle="row.axle" data-side="I">
@@ -325,7 +325,7 @@ const assign = (position) => emit('assign', position)
     </section>
 
     <p class="text-xs text-ink-muted">
-      Vista desde arriba · el frente está arriba · izquierdo y derecho son los del vehículo
+      Vista desde arriba · el frente está arriba · izquierdo y derecho son los del vehículo · Ext. = exterior · Int. = interior
     </p>
   </div>
 </template>

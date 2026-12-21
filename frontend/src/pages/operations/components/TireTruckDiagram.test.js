@@ -194,4 +194,12 @@ describe('TireTruckDiagram', () => {
 
     expect(wrapper.find('.grid').classes().join(' ')).toContain('minmax(0,1fr)')
   })
+
+  it('centra el esquema con ancho máximo y aclara las abreviaturas de la leyenda', () => {
+    const wrapper = mountDiagram()
+    const root = wrapper.find('[role="group"]')
+
+    expect(root.classes()).toEqual(expect.arrayContaining(['mx-auto', 'w-full', 'max-w-md']))
+    expect(wrapper.text()).toContain('· Ext. = exterior · Int. = interior')
+  })
 })
