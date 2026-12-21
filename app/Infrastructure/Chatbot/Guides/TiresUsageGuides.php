@@ -117,17 +117,17 @@ final class TiresUsageGuides implements UsageGuideProvider
             module: 'tires',
             title: 'Armar el camión con sus neumáticos por posición',
             whenToUse: 'Cuando hay que ver qué neumático ocupa cada eje, lado y rueda del camión o de sus semis vigentes y asignar una cubierta a una posición libre. No usar para extraer o reemplazar en la ficha, ni para dar de alta una cubierta nueva.',
-            summary: 'La pantalla de Armado muestra el camión y sus semirremolques vigentes con sus posiciones ocupadas y libres, permite configurar por unidad la cantidad de ejes y si cada eje es simple o doble, y asigna un neumático disponible registrando la lectura de km de esa unidad.',
+            summary: 'La pantalla de Armado muestra el camión y sus semirremolques vigentes con sus posiciones ocupadas y libres, permite configurar por unidad la cantidad de ejes y si cada eje es simple o doble, y asigna un neumático disponible registrando la lectura de km en la unidad o, si el semi no controla km, en el camión.',
             steps: [
                 'Entrá a Neumáticos → Armado, elegí el camión y presioná «Ver armado».',
                 'Revisá la tarjeta del camión y, debajo, la de cada semi vigente enganchado; si no hay semi, la pantalla lo avisa.',
                 'Si hace falta, configurá los ejes de la unidad: cantidad de ejes (1 a 10) y si cada uno es simple o doble. Sin configuración guardada se muestra una sugerida.',
-                'Cargá el km de la unidad (viene con su último km conocido) y, en una posición libre, presioná «Asignar», elegí el neumático disponible por su número y confirmá.',
+                'Cargá el km de la unidad —o el km del camión si el semi no controla km— (viene con su último km conocido) y, en una posición libre, presioná «Asignar», elegí el neumático disponible por su número y confirmá.',
                 'Para extraer, reemplazar o ver el ciclo completo, abrí la ficha del neumático con «Ver ficha».',
             ],
             requiredData: [
                 'El camión a revisar',
-                'El km de la unidad al asignar',
+                'El km de la unidad al asignar (o el km del camión si el semirremolque no controla km)',
                 'El neumático disponible (por su número) y la posición libre elegida',
             ],
             preconditions: [
@@ -136,10 +136,10 @@ final class TiresUsageGuides implements UsageGuideProvider
                 'Solo se asigna en posiciones libres de la configuración de ejes del equipo; las ocupadas muestran su neumático y enlace a la ficha.',
             ],
             commonBlocks: [
-                'Una unidad cuyo tipo no controla km muestra el aviso y no ofrece asignar: el sistema no inventa la lectura.',
+                'Si el semi no controla km, se pide el km del camión y la lectura se registra en el camión; solo se bloquea si ni la unidad ni el camión controlan km: el sistema no inventa la lectura.',
                 'Una posición ocupada fuera de la configuración guardada se muestra marcada como fuera de configuración y no permite asignar en ella.',
                 'Si al guardar la configuración alguna posición ocupada quedaría fuera, el sistema rechaza el cambio nombrando el neumático y la posición.',
-                'Al asignar se registra una lectura de km con origen neumático; si la cubierta estaba en depósito se registra su salida y si es de otra sucursal pasa a la del equipo.',
+                'Al asignar se registra una lectura de km con origen neumático en la unidad, o en el camión cuando el semi no controla km; si la cubierta estaba en depósito se registra su salida y si es de otra sucursal pasa a la del equipo destino.',
             ],
             menuPath: 'Neumáticos → Armado',
             routePath: 'neumaticos/armado',

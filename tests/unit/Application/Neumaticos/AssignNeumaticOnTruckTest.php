@@ -136,6 +136,56 @@ final class AssignNeumaticOnTruckTest extends TestCase
         self::assertSame(5_000, $this->readings[0]['km']);
     }
 
+    public function testAssignsOnASemiWithoutKmControlAndRecordsTheReadingOnTheTractor(): void
+    {
+        $this->assembly->equipment[11]['controlsKm'] = false;
+        $this->assembly->trailers[10][0]['controlsKm'] = false;
+        $tireId = $this->addTire('TSA 2B', 1);
+
+        $result = $this->assign->execute($this->operator(), 10, 11, $tireId, 1, 'I', 'E', 126_000);
+
+        self::assertSame('SEM11 · S11', $result['equipment']);
+        self::assertSame('Eje 1 · izquierdo · exterior', $result['position']);
+        self::assertTrue($this->store->neumatics[$tireId]->isMounted());
+        self::assertSame(11, $this->store->neumatics[$tireId]->currentMounting()?->equipmentId);
+        self::assertSame([[
+            'equipment' => 10,
+            'at' => '2026-11-25 12:00:00',
+            'km' => 126_000,
+            'reference' => 'Neumático TSA 2B colocado: Eje 1 · izquierdo · exterior',
+            'user' => 12,
+        ]], $this->readings);
+        self::assertSame(1, $this->store->commits);
+        self::assertSame(0, $this->store->rollbacks);
+    }
+
+    public function testRejectsUnitsWithoutKmControlWhenNoTruckCanRegisterTheReading(): void
+    {
+        $this->assembly->equipment[10]['controlsKm'] = false;
+        $this->assembly->equipment[11]['controlsKm'] = false;
+        $this->assembly->trailers[10][0]['controlsKm'] = false;
+        $semiTireId = $this->addTire('TSA 2C', 1);
+        $tractorTireId = $this->addTire('TSA 2D', 1);
+
+        foreach ([[11, 1, 'I', 'E', $semiTireId], [10, 1, 'I', 'S', $tractorTireId]] as [$equipmentId, $axle, $side, $slot, $tireId]) {
+            try {
+                $this->assign->execute($this->operator(), 10, $equipmentId, $tireId, $axle, $side, $slot, 126_000);
+                self::fail(sprintf('Aceptó asignar en el equipo %d sin control de km en ninguna unidad.', $equipmentId));
+            } catch (DomainException $exception) {
+                self::assertSame(
+                    'La unidad no controla kilometraje y no hay un camión que pueda registrar la lectura.',
+                    $exception->getMessage(),
+                );
+            }
+        }
+
+        self::assertSame(0, $this->store->commits);
+        self::assertSame(0, $this->store->rollbacks);
+        self::assertSame([], $this->readings);
+        self::assertFalse($this->store->neumatics[$semiTireId]->isMounted());
+        self::assertFalse($this->store->neumatics[$tractorTireId]->isMounted());
+    }
+
     public function testSavedConfigurationOverridesTheSuggestedLayout(): void
     {
         $tireId = $this->addTire('TSA 3', 1);

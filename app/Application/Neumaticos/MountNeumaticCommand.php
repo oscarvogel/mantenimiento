@@ -17,6 +17,7 @@ final readonly class MountNeumaticCommand
         public int $kilometers,
         public ?string $button = null,
         public ?DateTimeImmutable $at = null,
+        public ?int $readingEquipmentId = null,
     ) {
     }
 }

@@ -27,6 +27,9 @@ const data = (overrides = {}) => ({
       branchName: 'Oberá',
       kmActual: 125000,
       controlsKm: true,
+      canRegisterReading: true,
+      readingFromTractor: false,
+      readingKm: 125000,
       isTrailer: false,
       configured: false,
       layout: { 1: 'SIMPLE', 2: 'DOBLE', 3: 'DOBLE' },
@@ -51,6 +54,9 @@ const data = (overrides = {}) => ({
       branchName: 'Oberá',
       kmActual: null,
       controlsKm: true,
+      canRegisterReading: true,
+      readingFromTractor: false,
+      readingKm: null,
       isTrailer: true,
       configured: true,
       layout: { 1: 'DOBLE', 2: 'DOBLE', 3: 'DOBLE' },
@@ -245,13 +251,52 @@ describe('TireAssemblyPage', () => {
   it('una unidad cuyo tipo no controla km avisa y no ofrece asignar', () => {
     const payload = data()
     payload.unidades[0].controlsKm = false
+    payload.unidades[0].canRegisterReading = false
+    payload.unidades[0].readingFromTractor = false
+    payload.unidades[0].readingKm = null
     const wrapper = mount(TireAssemblyPage, { props: { data: payload }, attachTo: document.body })
 
     const truck = unitCard(wrapper, 10)
-    expect(truck.text()).toContain('no controla km')
+    expect(truck.text()).toContain('Esta unidad no controla km y no hay un camión donde registrar la lectura: no se puede asignar.')
     expect(truck.find('#tire-unit-km-10').attributes('disabled')).toBeDefined()
     expect(truck.findAll('article').some((article) => article.text().includes('Asignar'))).toBe(false)
     expect(unitCard(wrapper, 11).find('article button').text()).toBe('Asignar')
+  })
+
+  it('un semi con readingFromTractor y readingKm nulo deja vacío el km aunque tenga kmActual', () => {
+    const payload = data()
+    payload.unidades[1].kmActual = 50000
+    payload.unidades[1].readingFromTractor = true
+    payload.unidades[1].readingKm = null
+    const wrapper = mount(TireAssemblyPage, { props: { data: payload }, attachTo: document.body })
+
+    expect(unitCard(wrapper, 11).find('#tire-unit-km-11').element.value).toBe('')
+  })
+
+  it('un semi sin control de km usa el km del camión, precargado, y el modal explica la lectura en el camión', async () => {
+    const payload = data()
+    payload.unidades[1].controlsKm = false
+    payload.unidades[1].canRegisterReading = true
+    payload.unidades[1].readingFromTractor = true
+    payload.unidades[1].readingKm = 125000
+    const wrapper = mount(TireAssemblyPage, { props: { data: payload }, attachTo: document.body })
+
+    const semi = unitCard(wrapper, 11)
+    expect(semi.text()).toContain('Km del camión')
+    expect(semi.text()).toContain('El semi no tiene odómetro propio: la lectura se registra en el camión al asignar.')
+    expect(semi.text()).not.toContain('no hay un camión donde registrar la lectura')
+    const kmInput = semi.find('#tire-unit-km-11')
+    expect(kmInput.element.value).toBe('125000')
+    expect(kmInput.attributes('disabled')).toBeUndefined()
+
+    const free = positionCard(wrapper, 'Eje 1 · izquierdo · exterior')
+    expect(free.find('button').text()).toBe('Asignar')
+    await free.find('button').trigger('click')
+
+    expect(dialog()).not.toBeNull()
+    expect(dialog().textContent).toContain('la lectura de km se registra en el camión')
+    expect(dialog().querySelector('#tire-assign-km').value).toBe('125000')
+    expect(hidden('equipo_id')).toBe('11')
   })
 
   it('reabre el modal con los valores rechazados por el servidor', () => {

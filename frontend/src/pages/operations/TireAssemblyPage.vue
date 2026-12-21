@@ -46,9 +46,12 @@ const configEditors = reactive({})
 for (const unit of unidades.value) {
   const hasOldKm = String(old.value.equipo_id ?? '') === String(unit.id)
     && old.value.km !== undefined && old.value.km !== ''
+  const preloadKm = unit.readingFromTractor
+    ? unit.readingKm
+    : (unit.readingKm ?? unit.kmActual)
   unitKm[unit.id] = hasOldKm
     ? String(old.value.km)
-    : (unit.kmActual !== null && unit.kmActual !== undefined ? String(unit.kmActual) : '')
+    : (preloadKm !== null && preloadKm !== undefined ? String(preloadKm) : '')
   configEditors[unit.id] = newEditor(unit)
   configOpen[unit.id] = false
 }
@@ -114,9 +117,12 @@ const setAxleCount = (unit, editor, value) => {
 const openAssign = (unit, position) => {
   assignTarget.value = { unit, position }
   assignTire.value = ''
+  const fallbackKm = unit.readingFromTractor
+    ? unit.readingKm
+    : (unit.readingKm ?? unit.kmActual)
   assignKm.value = unitKm[unit.id] !== undefined && unitKm[unit.id] !== ''
     ? String(unitKm[unit.id])
-    : (unit.kmActual !== null && unit.kmActual !== undefined ? String(unit.kmActual) : '')
+    : (fallbackKm !== null && fallbackKm !== undefined ? String(fallbackKm) : '')
 }
 
 const closeAssign = () => {
@@ -124,7 +130,7 @@ const closeAssign = () => {
 }
 
 const canAssign = (unit, position) => canOperate.value
-  && unit.controlsKm
+  && Boolean(unit.canRegisterReading)
   && position.withinLayout
   && !position.occupied
 </script>
@@ -222,7 +228,11 @@ const canAssign = (unit, position) => canOperate.value
         </div>
 
         <div class="mt-4 grid gap-4 sm:grid-cols-[minmax(0,16rem)_auto] sm:items-end">
-          <FormField label="Km de la unidad" :for-id="`tire-unit-km-${unit.id}`" hint="Se usa al asignar en esta unidad.">
+          <FormField
+            :label="unit.readingFromTractor ? 'Km del camión' : 'Km de la unidad'"
+            :for-id="`tire-unit-km-${unit.id}`"
+            :hint="unit.readingFromTractor ? 'El semi no tiene odómetro propio: la lectura se registra en el camión al asignar.' : 'Se usa al asignar en esta unidad.'"
+          >
             <input
               :id="`tire-unit-km-${unit.id}`"
               v-model="unitKm[unit.id]"
@@ -230,7 +240,7 @@ const canAssign = (unit, position) => canOperate.value
               inputmode="numeric"
               min="0"
               step="1"
-              :disabled="!unit.controlsKm"
+              :disabled="!unit.canRegisterReading"
               :class="fieldClass"
             />
           </FormField>
@@ -245,8 +255,8 @@ const canAssign = (unit, position) => canOperate.value
           </button>
         </div>
 
-        <p v-if="!unit.controlsKm" class="mt-3 rounded-md bg-warning-subtle px-3 py-2 text-sm text-warning-strong">
-          El tipo de equipo de esta unidad no controla km: no se puede asignar neumáticos acá.
+        <p v-if="!unit.canRegisterReading" class="mt-3 rounded-md bg-warning-subtle px-3 py-2 text-sm text-warning-strong">
+          Esta unidad no controla km y no hay un camión donde registrar la lectura: no se puede asignar.
         </p>
 
         <form
@@ -334,8 +344,8 @@ const canAssign = (unit, position) => canOperate.value
               >
                 Asignar
               </button>
-              <p v-else-if="!unit.controlsKm" class="mt-1 text-xs text-ink-muted">
-                La unidad no controla km: no se puede asignar.
+              <p v-else-if="!unit.canRegisterReading" class="mt-1 text-xs text-ink-muted">
+                Esta unidad no controla km y no hay un camión donde registrar la lectura: no se puede asignar.
               </p>
             </template>
           </article>
@@ -391,7 +401,11 @@ const canAssign = (unit, position) => canOperate.value
                 />
               </div>
 
-              <FormField label="Km de la unidad" for-id="tire-assign-km" hint="Se registra como lectura de la unidad al asignar.">
+              <FormField
+                :label="assignTarget.unit.readingFromTractor ? 'Km del camión' : 'Km de la unidad'"
+                for-id="tire-assign-km"
+                :hint="assignTarget.unit.readingFromTractor ? 'Se registra como lectura del camión al asignar.' : 'Se registra como lectura de la unidad al asignar.'"
+              >
                 <input
                   id="tire-assign-km"
                   v-model="assignKm"
@@ -406,7 +420,13 @@ const canAssign = (unit, position) => canOperate.value
               </FormField>
 
               <p class="text-sm text-ink-muted">
-                Al asignar se registra una lectura de km de la unidad. Si el neumático está en un depósito, se registra su salida;
+                <template v-if="assignTarget.unit.readingFromTractor">
+                  El semi no tiene odómetro propio: la lectura de km se registra en el camión al asignar.
+                </template>
+                <template v-else>
+                  Al asignar se registra una lectura de km de la unidad.
+                </template>
+                Si el neumático está en un depósito, se registra su salida;
                 si es de otra sucursal, pasa a la de la unidad. La fecha y hora las toma el sistema.
               </p>
 

@@ -171,3 +171,71 @@ actualizaron encabezado, tabla de cobertura y filas §4.14:
 - Filas nuevas: NEU-16 (ver armado, `REQUIRES_ADAPTER`), NEU-17 (configurar ejes,
   `REUSABLE_USE_CASE`), NEU-18 (asignar desde armado, `REUSABLE_USE_CASE`, reutiliza
   `MountNeumatic`).
+
+---
+
+## 7. Ronda 2 — Asignar neumáticos al semi cuando el semi no controla km
+
+**Contexto real:** en staging (y producción) el tipo `Semirremolque` tiene
+`controla_km = 0` y `controla_horas = 0`. La ronda 1 delegaba en `MountNeumatic`, que
+registraba la lectura de km en el equipo destino (el semi); Medición la rechazaba con
+«El tipo de equipo no controla kilometraje», la transacción revertía y la pantalla
+bloqueaba la asignación al semi —justo el caso principal del Armado—.
+
+**Decisión (Oscar, 21/12/2026):** cuando el semi no controla km, la colocación se
+registra en el semi con el km del camión y la lectura de km se registra en el camión
+(tractor). Si el semi sí controla km, la lectura sigue siendo del semi. Si el equipo
+destino no controla km y el tractor tampoco, se rechaza con un mensaje claro y no se
+persiste nada. No se cambia el tipo de equipo, no se toca Medición y no se duplica la
+lógica de colocación.
+
+**Cambios:**
+
+- `MountNeumaticCommand`: parámetro opcional al final `?int $readingEquipmentId = null`
+  (las llamadas existentes no lo pasan y quedan idénticas).
+- `MountNeumatic`: resuelve el equipo de la lectura (`readingEquipmentId` o el destino);
+  si difiere, valida con `EquipmentFleetCatalog::activeEquipmentById` que exista, esté
+  activo y cubierto por la sucursal del actor («El equipo de la lectura no existe, no
+  está activo o no está autorizado.»). La lectura se registra en ese equipo; el resto
+  de la colocación (equipo, posición, depósito, sucursal, transacción) no cambia.
+- `AssignNeumaticOnTruck`: resuelve la unidad destino (tractor o el semi de
+  `$trailers`); si controla km, `readingEquipmentId = null`; si es semi sin control de
+  km y el tractor controla, `readingEquipmentId = $tractorId`; si no hay quién registre
+  la lectura, rechaza («La unidad no controla kilometraje y no hay un camión que pueda
+  registrar la lectura.») sin tocar el neumático.
+- `GetNeumaticAssembly`: cada unidad expone además `canRegisterReading` (controla km, o
+  es semi y el tractor controla), `readingFromTractor` (semi sin km con tractor con km)
+  y `readingKm` (km del tractor si `readingFromTractor`; si no, el km de la unidad
+  cuando puede registrar; `null` cuando no puede). `kmActual`/`controlsKm` quedan como
+  datos del equipo.
+- `TireAssemblyPage.vue`: habilita km y «Asignar» según `canRegisterReading`; precarga
+  desde `readingKm ?? kmActual`; en semis sin odómetro propio la tarjeta pide «Km del
+  camión» con el hint «El semi no tiene odómetro propio: la lectura se registra en el
+  camión al asignar.» y el modal lo explica; si `!canRegisterReading`, aviso visible y
+  sin ofrecer asignar.
+- Documentación: esta sección, especificación §5.12 y §6.11, guía `neumaticos.armado`
+  (reemplazado el bloqueo genérico por la regla nueva), contrato
+  `NeumaticReadingRecorder` en `docs/CONTRATOS_ENTRE_CONTEXTOS.md` y la línea del
+  `CHANGELOG.md`.
+
+**Pruebas:** casos nuevos en `AssignNeumaticOnTruckTest` (semi sin km → colocación en
+el semi y lectura en el tractor; sin control en ninguna unidad → rechazo sin colocación
+ni lectura), `GetNeumaticAssemblyTest` (flags del semi y del tractor sin control),
+`NeumaticAssemblyParityTest` (`MountNeumatic` directo con `readingEquipmentId` del
+tractor contra `AssignNeumaticOnTruck`, mismo resultado y mismos efectos),
+`NeumaticAssemblyHttpTest` (tipo 2 con `controla_km = 0`, payload con flags y POST al
+semi equipo 11 con neumático 102 y km 126000 verificando colocación en el semi y
+lectura en el tractor 10) y `NeumaticAssemblyPersistenceTest` (semi `controla_km=0` y
+tractor `1` con adaptadores reales). En frontend, `TireAssemblyPage.test.js` cubre el
+semi con lectura en el camión y la unidad sin lectura posible. Corrida de validación
+(WSL/Windows, sin staging): PHPUnit completo `Tests: 3591, Assertions: 15159,
+Skipped: 53` OK (+7 sobre los 3584 de la ronda 1); `php -l` sin errores en los PHP
+tocados; Vitest completo `144 archivos, 1010 tests OK` (+1, `TireAssemblyPage.test.js`
+13 tests); `npm run build` con `ENCODING_QA=OK`; `npm run verify:build-sync` con
+`BUILD_SYNC=OK` (assets stageados temporalmente y desstageados después; no quedó
+nada staged, sin commit ni push).
+
+**Limitación:** extraer un neumático de un semi desde la ficha sigue pasando por la
+regla actual de Medición (fuera de esta pantalla): si el semi no controla km, esa
+extracción registra la lectura en el semi y Medición la puede rechazar. Esta ronda
+solo resuelve la asignación desde el Armado; la extracción desde la ficha no se tocó.

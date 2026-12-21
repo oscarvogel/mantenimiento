@@ -108,6 +108,10 @@ final class NeumaticAssemblyHttpTest extends CIUnitTestCase
         self::assertSame([10, 11], array_column($data['unidades'], 'id'));
 
         $truck = $data['unidades'][0];
+        self::assertTrue($truck['controlsKm']);
+        self::assertTrue($truck['canRegisterReading']);
+        self::assertFalse($truck['readingFromTractor']);
+        self::assertSame(125_000, $truck['readingKm']);
         self::assertFalse($truck['configured']);
         self::assertSame([1 => 'SIMPLE', 2 => 'DOBLE', 3 => 'DOBLE'], $truck['layout']);
         $occupied = $this->position($truck['positions'], 1, 'I', 'S');
@@ -121,6 +125,11 @@ final class NeumaticAssemblyHttpTest extends CIUnitTestCase
         $semi = $data['unidades'][1];
         self::assertTrue($semi['isTrailer']);
         self::assertSame('SEM11 · S11', $semi['label']);
+        self::assertFalse($semi['controlsKm'], 'el tipo Semirremolque del esquema no controla km, como en la realidad');
+        self::assertTrue($semi['canRegisterReading']);
+        self::assertTrue($semi['readingFromTractor']);
+        self::assertSame(125_000, $semi['readingKm'], 'el km de lectura es el actual del camión');
+        self::assertNull($semi['kmActual']);
         self::assertSame([1 => 'DOBLE', 2 => 'DOBLE', 3 => 'DOBLE'], $semi['layout']);
     }
 
@@ -202,6 +211,37 @@ final class NeumaticAssemblyHttpTest extends CIUnitTestCase
         self::assertCount(1, $this->readings);
         self::assertSame(10, $this->readings[0]['equipment']);
         self::assertSame(126_000, $this->readings[0]['km']);
+    }
+
+    public function testAnOperatorAssignsATireToASemiWithoutKmControlAndTheReadingGoesToTheTruck(): void
+    {
+        // El semi usa la configuración sugerida (3 ejes dobles); eje 1 izquierdo exterior está libre.
+        $response = $this->actingAs(12)->post('neumaticos/armado/asignar', $this->form([
+            'camion_id' => '10', 'equipo_id' => '11', 'neumatico_id' => '102',
+            'eje' => '1', 'lado' => 'I', 'lugar' => 'E', 'km' => '126000',
+        ]));
+
+        $response->assertRedirectTo(base_url('neumaticos/armado') . '?camion=10');
+        self::assertSame(
+            'Quedó colocado en SEM11 · S11, Eje 1 · izquierdo · exterior.',
+            (string) session()->getFlashdata('success'),
+        );
+
+        $placement = $this->database->table('neumatico_colocaciones')
+            ->where(['empresa_id' => 7, 'neumatico_id' => 102, 'activa' => 1])->get()->getRowArray();
+        self::assertSame(11, (int) $placement['equipo_id'], 'la colocación queda en el semi');
+        self::assertSame('1', (string) $placement['lugar']);
+        self::assertSame('I', $placement['lado']);
+        self::assertSame('E', $placement['posicion']);
+        self::assertSame(126_000, (int) $placement['km_colocacion']);
+
+        self::assertCount(1, $this->readings);
+        self::assertSame(10, $this->readings[0]['equipment'], 'la lectura se registra en el camión, no en el semi');
+        self::assertSame(126_000, $this->readings[0]['km']);
+        self::assertSame(
+            'Neumático TSA 102 colocado: Eje 1 · izquierdo · exterior',
+            $this->readings[0]['reference'],
+        );
     }
 
     public function testAssigningToAPositionOutsideTheConfigurationRedirectsWithTheDomainMessage(): void
@@ -445,7 +485,7 @@ final class NeumaticAssemblyHttpTest extends CIUnitTestCase
         );
         $this->database->table('tipos_equipo')->insertBatch([
             ['id' => 1, 'nombre' => 'Tractor', 'controla_km' => 1],
-            ['id' => 2, 'nombre' => 'Semirremolque', 'controla_km' => 1],
+            ['id' => 2, 'nombre' => 'Semirremolque', 'controla_km' => 0],
         ]);
         $this->database->table('equipos')->insertBatch([
             ['id' => 10, 'empresa_id' => 7, 'sucursal_id' => 1, 'tipo_equipo_id' => 1, 'codigo' => 'M10', 'patente' => 'AB123CD', 'km_actual' => 125_000, 'estado' => 'ACTIVO'],

@@ -90,18 +90,28 @@ final class GetNeumaticAssembly
             ];
         }, $this->assembly->available($access->companyId, $access->branchIds));
 
+        $tractorControlsKm = (bool) $selected['controlsKm'];
         $units = [];
         foreach ($unitCandidates as $unit) {
             $configuredLayout = $this->configurations->forEquipment($access->companyId, (int) $unit['id']);
             $layout = $configuredLayout ?? NeumaticAxleLayout::suggested((bool) $unit['isTrailer']);
+            $controlsKm = (bool) $unit['controlsKm'];
+            $isTrailer = (bool) $unit['isTrailer'];
+            $readingFromTractor = $isTrailer && ! $controlsKm && $tractorControlsKm;
+            $canRegisterReading = $controlsKm || $readingFromTractor;
             $units[] = [
                 'id' => (int) $unit['id'],
                 'label' => (string) $unit['label'],
                 'branchId' => (int) $unit['branchId'],
                 'branchName' => $branchNames[(int) $unit['branchId']] ?? null,
                 'kmActual' => $unit['kmActual'],
-                'controlsKm' => (bool) $unit['controlsKm'],
-                'isTrailer' => (bool) $unit['isTrailer'],
+                'controlsKm' => $controlsKm,
+                'canRegisterReading' => $canRegisterReading,
+                'readingFromTractor' => $readingFromTractor,
+                'readingKm' => $readingFromTractor
+                    ? $selected['kmActual']
+                    : ($canRegisterReading ? $unit['kmActual'] : null),
+                'isTrailer' => $isTrailer,
                 'configured' => $configuredLayout !== null,
                 'layout' => $layout->axles(),
                 'positions' => $this->positions($layout, $placementsByEquipment[(int) $unit['id']] ?? []),

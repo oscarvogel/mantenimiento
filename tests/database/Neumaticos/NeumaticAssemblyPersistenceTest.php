@@ -520,6 +520,48 @@ final class NeumaticAssemblyPersistenceTest extends TestCase
         self::assertSame('TSA 100', $occupied['tire']['number']);
     }
 
+    public function testSemiWithoutKmControlPlacesOnTheSemiAndRecordsTheReadingOnTheTractor(): void
+    {
+        // Como en staging: el tipo Semirremolque no controla km y el tractor sí.
+        $this->database->table('tipos_equipo')->where('id', 2)->update(['controla_km' => 0]);
+        $operator = $this->operatorScoped();
+
+        $result = $this->assign()->execute($operator, 10, 11, 101, 1, 'I', 'E', 126_000);
+
+        self::assertSame('SEM11 · S11', $result['equipment']);
+        self::assertSame('Eje 1 · izquierdo · exterior', $result['position']);
+
+        $placement = $this->database->table('neumatico_colocaciones')
+            ->where(['empresa_id' => 7, 'neumatico_id' => 101, 'activa' => 1])->get()->getRowArray();
+        self::assertSame(11, (int) $placement['equipo_id'], 'la colocación queda en el semi');
+        self::assertSame(126_000, (int) $placement['km_colocacion']);
+
+        self::assertCount(1, $this->readings);
+        self::assertSame(10, $this->readings[0]['equipment'], 'la lectura se registra en el camión');
+        self::assertSame(126_000, $this->readings[0]['km']);
+        self::assertSame(
+            'Neumático TSA 101 colocado: Eje 1 · izquierdo · exterior',
+            $this->readings[0]['reference'],
+        );
+
+        $viewer = new ActorContext(13, 7, false, false, [], ['neumaticos.ver'], [1, 2]);
+        $assembly = $this->getAssembly()->execute($viewer, 10);
+        $byId = [];
+        foreach ($assembly['unidades'] as $unit) {
+            $byId[(int) $unit['id']] = $unit;
+        }
+
+        self::assertTrue($byId[10]['canRegisterReading']);
+        self::assertFalse($byId[10]['readingFromTractor']);
+        self::assertSame(125_000, $byId[10]['readingKm']);
+
+        self::assertFalse($byId[11]['controlsKm']);
+        self::assertTrue($byId[11]['canRegisterReading']);
+        self::assertTrue($byId[11]['readingFromTractor']);
+        self::assertSame(125_000, $byId[11]['readingKm'], 'el km de lectura del semi es el actual del camión');
+        self::assertNull($byId[11]['kmActual']);
+    }
+
     public function recordReading(ActorContext $actor, int $equipmentId, DateTimeImmutable $at, int $kilometers, string $reference): void
     {
         $this->readings[] = [

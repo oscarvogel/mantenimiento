@@ -183,6 +183,49 @@ final class GetNeumaticAssemblyTest extends TestCase
         self::assertSame('1/2 uso', $result['disponibles'][1]['statusLabel']);
     }
 
+    public function testSemiWithoutKmControlRegistersTheReadingFromTheTruck(): void
+    {
+        $this->assembly->trailers[10][0] = $this->trailer(11, 1, 'SEM11 · S11', false);
+
+        $result = $this->useCase->execute($this->viewer(), 10);
+
+        $truck = $result['unidades'][0];
+        self::assertTrue($truck['controlsKm']);
+        self::assertTrue($truck['canRegisterReading']);
+        self::assertFalse($truck['readingFromTractor']);
+        self::assertSame(125_000, $truck['readingKm']);
+
+        $semi = $result['unidades'][1];
+        self::assertSame(11, $semi['id']);
+        self::assertFalse($semi['controlsKm']);
+        self::assertNull($semi['kmActual']);
+        self::assertTrue($semi['canRegisterReading']);
+        self::assertTrue($semi['readingFromTractor']);
+        self::assertSame(125_000, $semi['readingKm'], 'el km precargado es el actual del camión');
+    }
+
+    public function testTractorWithoutKmControlCannotRegisterReadings(): void
+    {
+        $this->assembly->tractors[0]['controlsKm'] = false;
+        $this->assembly->tractors[0]['kmActual'] = null;
+        $this->assembly->trailers[10][0] = $this->trailer(11, 1, 'SEM11 · S11', false);
+
+        $result = $this->useCase->execute($this->viewer(), 10);
+
+        $truck = $result['unidades'][0];
+        self::assertSame(10, $truck['id']);
+        self::assertFalse($truck['controlsKm']);
+        self::assertFalse($truck['canRegisterReading']);
+        self::assertFalse($truck['readingFromTractor']);
+        self::assertNull($truck['readingKm']);
+
+        $semi = $result['unidades'][1];
+        self::assertFalse($semi['controlsKm']);
+        self::assertFalse($semi['canRegisterReading']);
+        self::assertFalse($semi['readingFromTractor']);
+        self::assertNull($semi['readingKm']);
+    }
+
     public function testScopedActorOnlySeesItsBranchesTiresAndTrailers(): void
     {
         $scoped = new ActorContext(12, 7, false, false, [], ['neumaticos.ver'], [1]);
@@ -243,9 +286,9 @@ final class GetNeumaticAssemblyTest extends TestCase
     }
 
     /** @return array<string, mixed> */
-    private function trailer(int $id, int $branchId, string $label): array
+    private function trailer(int $id, int $branchId, string $label, bool $controlsKm = true): array
     {
-        return $this->tractor($id, $branchId, $label, null, true);
+        return $this->tractor($id, $branchId, $label, null, $controlsKm);
     }
 
     private function viewer(): ActorContext

@@ -8,7 +8,7 @@ la especificación funcional.
 ## [No publicado]
 
 ### Agregado
-- **Armado de neumáticos del camión y sus semis** (`Neumáticos → Armado`): configuración de ejes por equipo (`neumatico_armado_ejes`), grilla de posiciones ocupadas y libres, y asignación en posiciones libres reutilizando `MountNeumatic`; guardar una configuración que deje un neumático afuera se rechaza nombrando el neumático y la posición. Incluye la guía de uso del asistente `neumaticos.armado`.
+- **Armado de neumáticos del camión y sus semis** (`Neumáticos → Armado`): configuración de ejes por equipo (`neumatico_armado_ejes`), grilla de posiciones ocupadas y libres, y asignación en posiciones libres reutilizando `MountNeumatic`; cuando el semirremolque no controla km, la lectura se registra en el camión/tractor; guardar una configuración que deje un neumático afuera se rechaza nombrando el neumático y la posición. Incluye la guía de uso del asistente `neumaticos.armado`.
 
 ## [1.4] - 2026-12-17
 

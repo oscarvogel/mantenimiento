@@ -43,7 +43,7 @@ seguir.
 | `EquipoPorPatenteQuery` | `EquipmentFleetLookup` | `app/Application/Assets/Port/EquipmentFleetLookup.php` | Assets | **Implementado.** Resuelve por id y por patente. |
 | — (nuevo) | `EmployeeDirectoryLookup` | `app/Application/Employees/Port/EmployeeDirectoryLookup.php` | Employees | **Implementado.** Resuelve el chofer. |
 | `RegistrarLecturaCommand` (Viajes) | `TripReadingRecorder` | `app/Application/Trips/Port/TripReadingRecorder.php` | Measurement | **Implementado y en uso.** |
-| `RegistrarLecturaCommand` (Neumáticos) | `NeumaticReadingRecorder` | `app/Application/Neumaticos/Port/NeumaticReadingRecorder.php` | Measurement | **Implementado** (`MeasurementNeumaticReadingRecorder`). Colocar y extraer registran la lectura con origen `NEUMATICO` dentro de la misma transacción. |
+| `RegistrarLecturaCommand` (Neumáticos) | `NeumaticReadingRecorder` | `app/Application/Neumaticos/Port/NeumaticReadingRecorder.php` | Measurement | **Implementado** (`MeasurementNeumaticReadingRecorder`). Colocar y extraer registran la lectura con origen `NEUMATICO` dentro de la misma transacción. `MountNeumatic` puede registrar la lectura en el equipo destino o en el tractor cuando el semi no controla km (`MountNeumaticCommand.readingEquipmentId`, opcional). |
 | — (nuevo) | `EquipmentFleetCatalog` | `app/Application/Assets/Port/EquipmentFleetCatalog.php` | Assets (lectura) | **Implementado** por `CodeIgniterEquipmentFleetLookup`. Equipos activos (`estado = 'ACTIVO'`, sin baja) con el scope de sucursal, para elegir dónde colocar un neumático. Separado de `EquipmentFleetLookup` para no obligar a Viajes a implementar métodos que no usa. |
 | — (nuevo, 21/12/2026) | `EquipmentAssemblyCatalog` | `app/Application/Assets/Port/EquipmentAssemblyCatalog.php` | Assets (lectura) | **Implementado** por `CodeIgniterEquipmentFleetLookup`. Compone el camión (tractores activos) y sus semis vigentes (`equipo_relaciones` `TRACTOR_ACOPLADO`, `hasta IS NULL`, en ambas direcciones y bitrén) con `km_actual`, `controla_km` y scope de sucursal. El rol tractor/semi sigue deduciéndose del nombre del tipo de equipo (deuda anotada en §4.1). |
 | — (nuevo) | `NeumaticBranchScope` | `app/Application/Neumaticos/Port/NeumaticBranchScope.php` | Organización (lectura) | **Implementado.** Neumáticos confirma que la sucursal es de la empresa y está activa (`CodeIgniterNeumaticBranchScope`). No escribe en `sucursales`. |
@@ -182,6 +182,13 @@ acepta ese origen con `neumaticos.operar` (sin `lecturas.cargar`), y lo trata co
 km menor al actual del equipo, cubierto por una lectura posterior, queda como lectura histórica
 y no baja el odómetro (decisión del usuario: las planillas atrasadas se pueden cargar). El
 permiso de neumáticos no habilita ningún otro origen.
+
+**Lectura en el tractor (21/12/2026, ronda 2 del armado):** `MountNeumaticCommand.readingEquipmentId`
+(opcional, `null` por defecto) permite que la lectura de la colocación se registre en un equipo
+distinto del destino. Desde el Armado se usa cuando el semirremolque destino no controla km y el
+camión sí: la colocación queda en el semi y la lectura, en el tractor. `MountNeumatic` valida que
+ese equipo exista, esté activo y dentro del alcance del actor; si no coincide con el destino y no
+cumple, rechaza sin persistir. Sin el parámetro, la lectura sigue siendo del equipo destino.
 
 ### 4.4 `OperationalCostByEquipmentQuery` — responde Viajes
 

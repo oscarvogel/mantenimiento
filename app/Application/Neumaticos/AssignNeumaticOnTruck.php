@@ -19,7 +19,8 @@ use DomainException;
  * posición contra la configuración de ejes del equipo destino y delega la
  * asignación real en `MountNeumatic` (estado, ocupación, sucursal, depósito,
  * lectura y transacción). El km lo informa el operador desde la unidad; la
- * fecha la toma el reloj de `MountNeumatic`.
+ * fecha la toma el reloj de `MountNeumatic`. Si el semi destino no controla
+ * km y el camión sí, la lectura se registra en el camión.
  */
 final class AssignNeumaticOnTruck
 {
@@ -56,10 +57,26 @@ final class AssignNeumaticOnTruck
         }
 
         $trailers = $this->fleet->activeTrailersByTractor($access->companyId, [$tractorId], $access->branchIds)[$tractorId] ?? [];
-        $trailerIds = array_map(static fn (array $trailer): int => (int) $trailer['id'], $trailers);
-        $isTrailer = in_array($equipmentId, $trailerIds, true);
+        $destinationTrailer = null;
+        foreach ($trailers as $trailer) {
+            if ((int) $trailer['id'] === $equipmentId) {
+                $destinationTrailer = $trailer;
+                break;
+            }
+        }
+        $isTrailer = $destinationTrailer !== null;
         if ($equipmentId !== $tractorId && ! $isTrailer) {
             throw new DomainException('El equipo elegido no pertenece al camión seleccionado.');
+        }
+
+        $destination = $equipmentId === $tractorId ? $tractor : $destinationTrailer;
+        $readingEquipmentId = null;
+        if (! (bool) $destination['controlsKm']) {
+            if ($isTrailer && (bool) $tractor['controlsKm']) {
+                $readingEquipmentId = $tractorId;
+            } else {
+                throw new DomainException('La unidad no controla kilometraje y no hay un camión que pueda registrar la lectura.');
+            }
         }
 
         $position = new NeumaticPosition($axle, $side, $slot);
@@ -76,6 +93,7 @@ final class AssignNeumaticOnTruck
             $side,
             $slot,
             $kilometers,
+            readingEquipmentId: $readingEquipmentId,
         ));
     }
 }

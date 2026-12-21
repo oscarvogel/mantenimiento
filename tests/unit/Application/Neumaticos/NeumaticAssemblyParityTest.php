@@ -117,6 +117,40 @@ final class NeumaticAssemblyParityTest extends TestCase
         self::assertSame($directStore->movements[1]->sheetNumber, $assignStore->movements[1]->sheetNumber);
     }
 
+    public function testSemiWithoutKmControlAssignHasSameEffectsAsMountNeumaticWithReadingOnTractor(): void
+    {
+        [$directStore, $directAssembly, $directReadings, $directMount, , $directIds] = $this->scenario(['TSA 1']);
+        [$assignStore, $assignAssembly, $assignReadings, , $assign, $assignIds] = $this->scenario(['TSA 1']);
+        foreach ([$directAssembly, $assignAssembly] as $assembly) {
+            $assembly->equipment[11]['controlsKm'] = false;
+            $assembly->trailers[10][0]['controlsKm'] = false;
+            // El tractor (10) conserva controlsKm = true.
+        }
+
+        $direct = $directMount->execute(
+            $this->operator(),
+            new MountNeumaticCommand($directIds[0], 11, 1, 'D', 'E', 20000, readingEquipmentId: 10),
+        );
+        $assigned = $assign->execute($this->operator(), 10, 11, $assignIds[0], 1, 'D', 'E', 20000);
+
+        self::assertSame($direct, $assigned);
+        self::assertSame('CC789DD · SEM-1', $assigned['equipment']);
+        self::assertSame($directReadings->readings, $assignReadings->readings);
+        self::assertSame([[
+            'equipment' => 10,
+            'at' => '2026-11-25 12:00:00',
+            'km' => 20000,
+            'reference' => 'Neumático TSA 1 colocado: Eje 1 · derecho · exterior',
+        ]], $assignReadings->readings, 'ambas rutas registran la lectura en el camión');
+
+        self::assertSame(11, $directStore->neumatics[$directIds[0]]->currentMounting()?->equipmentId);
+        self::assertSame(11, $assignStore->neumatics[$assignIds[0]]->currentMounting()?->equipmentId);
+        self::assertSame(
+            $directStore->neumatics[$directIds[0]]->currentMounting()?->position->label(),
+            $assignStore->neumatics[$assignIds[0]]->currentMounting()?->position->label(),
+        );
+    }
+
     /**
      * @param list<string> $numbers
      * @return array{0: InMemoryNeumatics, 1: InMemoryNeumaticAssembly, 2: RecordingNeumaticReadings, 3: MountNeumatic, 4: AssignNeumaticOnTruck, 5: list<int>}

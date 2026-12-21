@@ -668,8 +668,10 @@ informa en la ficha del neumático y del equipo. Si las fechas o los kilometraje
 enganchados (uno o varios, bitrén) con sus posiciones libres y ocupadas por eje, lado y rueda. La configuración de
 ejes por equipo se persiste en `neumatico_armado_ejes` (hasta 10 ejes, cada uno simple o doble); sin configuración
 guardada se ofrece una sugerida. Solo se asignan posiciones libres y la asignación reutiliza `MountNeumatic`, por lo
-que registra la lectura de km de la unidad, mueve la cubierta a la sucursal del equipo y da salida del depósito si
-corresponde. Las posiciones ocupadas enlazan a la ficha del neumático; extraer y reemplazar siguen en la ficha.
+que registra la lectura de km en la unidad y, si el semirremolque no controla km, en el camión/tractor (con el km
+informado para la unidad); si ni la unidad ni el camión controlan km, no se asigna. Mueve la cubierta a la sucursal
+del equipo y da salida del depósito si corresponde. Las posiciones ocupadas enlazan a la ficha del neumático;
+extraer y reemplazar siguen en la ficha.
 
 ### 5.13 Viajes y costos operativos
 
@@ -971,7 +973,7 @@ Filtros:
 - Padrón de neumáticos con estado, ubicación, equipo y rendimiento.
 - Alta y edición de neumático.
 - Ficha del neumático con historial completo de colocaciones, extracciones y cambios de estado.
-- Mapa de posiciones y armado del equipo: la pantalla Neumáticos → Armado muestra el camión (tractor) y sus semis vigentes enganchados, con las posiciones ocupadas y libres por eje, lado y rueda. La configuración de ejes por equipo (`neumatico_armado_ejes`: 1 a 10 ejes, SIMPLE o DOBLE) se guarda o se sugiere si no hay guardada; solo se asignan neumáticos a posiciones libres, registrando la lectura de km de la unidad, y la extracción sigue en la ficha del neumático.
+- Mapa de posiciones y armado del equipo: la pantalla Neumáticos → Armado muestra el camión (tractor) y sus semis vigentes enganchados, con las posiciones ocupadas y libres por eje, lado y rueda. La configuración de ejes por equipo (`neumatico_armado_ejes`: 1 a 10 ejes, SIMPLE o DOBLE) se guarda o se sugiere si no hay guardada; solo se asignan neumáticos a posiciones libres, registrando la lectura de km en la unidad y, si el semirremolque no controla km, en el camión/tractor, y la extracción sigue en la ficha del neumático.
 - Depósito con existencias, ingresos y salidas por planilla.
 - Bandeja de inconsistencias: neumáticos con ciclo de vida incoherente o ubicación duplicada.
 - Rendimiento promedio por marca y modelo.

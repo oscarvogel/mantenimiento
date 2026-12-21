@@ -24,7 +24,9 @@ use DomainException;
  * - si el neumático es de otra sucursal, pasa a la del equipo (decisión del
  *   25/11/2026: el neumático acompaña al equipo);
  * - si está en un depósito, se le da salida automática;
- * - la colocación genera una lectura de km del equipo con origen NEUMATICO.
+ * - la colocación genera una lectura de km del equipo con origen NEUMATICO;
+ * - si `readingEquipmentId` difiere del equipo destino (semi que no controla
+ *   km), la lectura se registra en ese equipo (el camión) y se valida su scope.
  */
 final class MountNeumatic
 {
@@ -64,6 +66,13 @@ final class MountNeumatic
             if ($equipment === null || ! $access->coversBranch($equipment['branchId'])) {
                 throw new DomainException('El equipo no existe, no está activo o no está autorizado.');
             }
+            $readingEquipmentId = $command->readingEquipmentId ?? (int) $equipment['id'];
+            if ($readingEquipmentId !== (int) $equipment['id']) {
+                $reading = $this->equipment->activeEquipmentById($access->companyId, $readingEquipmentId);
+                if ($reading === null || ! $access->coversBranch($reading['branchId'])) {
+                    throw new DomainException('El equipo de la lectura no existe, no está activo o no está autorizado.');
+                }
+            }
             $occupant = $this->neumatics->occupant($access->companyId, $equipment['id'], $position);
             if ($occupant !== null) {
                 throw new DomainException(sprintf('La posición %s de %s ya la ocupa el neumático %s.', $position->spotLabel(), $equipment['label'], $occupant));
@@ -95,7 +104,7 @@ final class MountNeumatic
             $this->neumatics->save($neumatic, $actor->userId());
             $this->readings->record(
                 $actor,
-                $equipment['id'],
+                $readingEquipmentId,
                 $at,
                 $command->kilometers,
                 mb_substr(sprintf('Neumático %s colocado: %s', $neumatic->number()->value, $position->label()), 0, 100),
