@@ -239,3 +239,60 @@ nada staged, sin commit ni push).
 regla actual de Medición (fuera de esta pantalla): si el semi no controla km, esa
 extracción registra la lectura en el semi y Medición la puede rechazar. Esta ronda
 solo resuelve la asignación desde el Armado; la extracción desde la ficha no se tocó.
+
+---
+
+## 8. Ronda 4 — esquema visual
+
+**Contexto:** la grilla de tarjetas con texto («Eje 1 · izquierdo · simple», «Libre»,
+«Asignar») no se entendía de un vistazo; Oscar pidió un esquema visual del camión y del
+semi. Se cambiaron solo la presentación y los tests; no se tocaron lógica de negocio,
+datos, endpoints, permisos, backend, modal de asignación ni `MountNeumatic`.
+
+**Cambios:**
+
+- Nuevo componente presentacional `frontend/src/pages/operations/components/TireTruckDiagram.vue`:
+  dibuja la unidad **vista desde arriba con el frente hacia arriba** (para el semi rotula
+  «Enganche»), con «Izquierdo» a la izquierda y «Derecho» a la derecha (lados del
+  vehículo), cabina arriba solo en el camión, franja central de chasis y una fila por eje
+  1..N con «Eje N».
+  - Eje `SIMPLE`: una rueda por lado («Simple»). Eje `DOBLE`: dos ruedas por lado, en orden
+    exterior→interior a la izquierda e interior→exterior a la derecha («Ext.» / «Int.»).
+  - Rueda libre y asignable (`canAssign = canOperate && unit.canRegisterReading`): `<button>`
+    con «Libre» + «Asignar», `data-position="eje-lado-lugar"`, `aria-label` completo y
+    `min-h-11`; emite `assign` con la posición y la página sigue abriendo el mismo modal.
+  - Rueda libre bloqueada (`!canOperate` o `!unit.canRegisterReading`): `<div>` no clickeable
+    con «Libre», sin ofrecer asignar y conservando el aviso de la unidad.
+  - Rueda ocupada: `<a :href="tire.url">` con el número de fuego (`break-words`), estado y
+    «Ver ficha», o `<div>` si no hay URL; nunca es botón ni contiene botones anidados.
+  - Posiciones `outsideLayout`: bloque inferior «Fuera de la configuración de ejes» con
+    etiqueta y enlace «Ver ficha» si está ocupada; no se dibujan como ruedas asignables.
+  - Leyenda al pie y layout fluido (`grid-cols-[minmax(0,1fr)_3.5rem_minmax(0,1fr)]`, que
+    crece en `sm:`, `min-w-0` y `break-words`) con tokens semánticos de Tailwind para tema
+    claro y oscuro; sin colores fijos, imágenes externas ni `v-html`.
+- `TireAssemblyPage.vue`: reemplazada la grilla de `article` por `TireTruckDiagram`; la
+  tarjeta conserva cabecera, badge, chips de ejes, campo de km, «Configurar ejes», editor,
+  avisos de lectura y el modal; la página mantiene `canAssign(unit)`, `openAssign` y `data`.
+- Nuevo `TireTruckDiagram.test.js` (10 tests): frente/enganche, lados, cabina, ejes,
+  orden espacial simple/doble, libre/ocupada/bloqueada, `data-position`, `aria-label`,
+  enlace a ficha, contenedor sin URL, número largo con `break-words`, bloque fuera de
+  configuración y grid fluido. `TireAssemblyPage.test.js` adaptado (15 tests) con helpers
+  por `data-position` y casos del esquema integrado y del semi.
+- `TiresUsageGuides.php`: actualizada la guía `neumaticos.armado` para describir el esquema
+  (vista desde arriba, frente/enganche arriba, ejes simples/dobles, ruedas libres se tocan
+  para asignar, ocupadas muestran número y enlazan a la ficha, fuera de configuración debajo).
+
+**Validación ejecutada (real):**
+
+- `npx vitest run src/pages/operations/TireAssemblyPage.test.js src/pages/operations/components/TireTruckDiagram.test.js`:
+  2 archivos, 25 tests OK.
+- `npm test`: 145 archivos, 1022 tests OK.
+- `npm run build`: `ENCODING_QA=OK` en source y build; Vite construyó 1209 módulos.
+- `npm run verify:build-sync`: `BUILD_SYNC=OK los bundles versionados coinciden con el source`
+  (assets stageados temporalmente y desestageados después; nada staged).
+- `php -l app/Infrastructure/Chatbot/Guides/TiresUsageGuides.php`: sin errores de sintaxis.
+- PHPUnit completo (WSL): `Tests: 3591, Assertions: 15159, Skipped: 53` OK (2:40.481).
+
+**Limitación:** no se hizo verificación visual en navegador real a 375 px ni captura en
+tema oscuro; el responsive se resolvió por diseño fluido y se cubrió con tests de DOM y
+build, sin servidor/staging en esta tarea. No se hizo commit ni push.

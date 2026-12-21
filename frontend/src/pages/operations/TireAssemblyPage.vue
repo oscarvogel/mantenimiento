@@ -1,12 +1,12 @@
 <script setup>
 import { computed, reactive, ref } from 'vue'
-import { ArrowTopRightOnSquareIcon, WrenchScrewdriverIcon } from '@heroicons/vue/20/solid'
+import { WrenchScrewdriverIcon } from '@heroicons/vue/20/solid'
 import AutocompleteSelect from './components/AutocompleteSelect.vue'
 import CsrfInput from './components/CsrfInput.vue'
 import FormField from './components/FormField.vue'
 import PageHeading from './components/PageHeading.vue'
+import TireTruckDiagram from './components/TireTruckDiagram.vue'
 import { fieldClass, formatKilometers, primaryButton, secondaryButton } from './helpers.js'
-import { tireStatusTone } from './tireStatus.js'
 
 const props = defineProps({ data: { type: Object, required: true } })
 
@@ -129,10 +129,7 @@ const closeAssign = () => {
   assignTarget.value = null
 }
 
-const canAssign = (unit, position) => canOperate.value
-  && Boolean(unit.canRegisterReading)
-  && position.withinLayout
-  && !position.occupied
+const canAssign = (unit) => canOperate.value && Boolean(unit.canRegisterReading)
 </script>
 
 <template>
@@ -304,51 +301,12 @@ const canAssign = (unit, position) => canOperate.value
           </div>
         </form>
 
-        <div class="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-3" :aria-label="`Posiciones de ${unit.label}`">
-          <article
-            v-for="position in unit.positions"
-            :key="`${position.eje}-${position.lado}-${position.lugar}`"
-            class="rounded-card border border-border-subtle p-3"
-            :class="position.outsideLayout ? 'bg-warning-subtle/40' : 'bg-surface-muted/40'"
-          >
-            <h3 class="text-sm font-semibold text-ink">{{ position.label }}</h3>
-            <p v-if="position.outsideLayout" class="mt-1 text-xs font-semibold text-warning-strong">
-              Fuera de la configuración de ejes
-            </p>
-
-            <template v-if="position.occupied && position.tire">
-              <p class="mt-2 font-semibold text-ink">{{ position.tire.number }}</p>
-              <div class="mt-1 flex flex-wrap items-center gap-2">
-                <span :class="tireStatusTone(position.tire.status)" class="rounded-full px-2 py-0.5 text-xs font-semibold">
-                  {{ position.tire.statusLabel }}
-                </span>
-                <a
-                  v-if="position.tire.url"
-                  :href="position.tire.url"
-                  class="inline-flex min-h-9 items-center gap-1 text-sm font-semibold text-primary hover:text-primary-hover"
-                >
-                  Ver ficha
-                  <ArrowTopRightOnSquareIcon class="size-4" aria-hidden="true" />
-                </a>
-              </div>
-            </template>
-
-            <template v-else>
-              <p class="mt-2 text-xs text-ink-muted">Libre</p>
-              <button
-                v-if="canAssign(unit, position)"
-                type="button"
-                class="mt-2"
-                :class="primaryButton"
-                @click="openAssign(unit, position)"
-              >
-                Asignar
-              </button>
-              <p v-else-if="!unit.canRegisterReading" class="mt-1 text-xs text-ink-muted">
-                Esta unidad no controla km y no hay un camión donde registrar la lectura: no se puede asignar.
-              </p>
-            </template>
-          </article>
+        <div class="mt-5 min-w-0">
+          <TireTruckDiagram
+            :unit="unit"
+            :can-assign="canAssign(unit)"
+            @assign="(position) => openAssign(unit, position)"
+          />
         </div>
       </section>
     </template>

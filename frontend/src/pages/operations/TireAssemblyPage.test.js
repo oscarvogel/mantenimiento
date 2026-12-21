@@ -79,7 +79,8 @@ const data = (overrides = {}) => ({
 })
 
 const mountPage = (overrides = {}) => mount(TireAssemblyPage, { props: { data: data(overrides) }, attachTo: document.body })
-const positionCard = (wrapper, label) => wrapper.findAll('article').find((card) => card.find('h3').text() === label)
+const positionCell = (wrapper, key) => wrapper.find(`[data-position="${key}"]`)
+const outsideBlock = (wrapper, unitId) => unitCard(wrapper, unitId).find('section[aria-label="Fuera de la configuración de ejes"]')
 const unitCard = (wrapper, id) => wrapper.find(`section[aria-labelledby="tire-unit-${id}"]`)
 const dialog = () => document.querySelector('[role="dialog"]')
 const hidden = (name) => dialog().querySelector(`input[type="hidden"][name="${name}"]`)?.value
@@ -132,15 +133,43 @@ describe('TireAssemblyPage', () => {
     expect(semi.text()).toContain('Configuración guardada')
     expect(semi.text()).toContain('sin datos')
 
-    expect(positionCard(wrapper, 'Eje 1 · izquierdo · simple').text()).toContain('TSA 100')
-    expect(positionCard(wrapper, 'Eje 1 · izquierdo · simple').text()).toContain('Nueva')
-    expect(positionCard(wrapper, 'Eje 1 · izquierdo · simple').find('a[href="/neumaticos/50"]').text()).toContain('Ver ficha')
-    expect(positionCard(wrapper, 'Eje 1 · derecho · simple').text()).toContain('Libre')
-    expect(positionCard(wrapper, 'Eje 1 · derecho · simple').find('button').text()).toBe('Asignar')
-    expect(positionCard(wrapper, 'Eje 4 · izquierdo · exterior').text()).toContain('Fuera de la configuración de ejes')
-    expect(positionCard(wrapper, 'Eje 4 · izquierdo · exterior').find('button').exists()).toBe(false)
-    expect(positionCard(wrapper, 'Eje 4 · izquierdo · exterior').find('a[href="/neumaticos/51"]').exists()).toBe(true)
+    expect(positionCell(truck, '1-I-S').text()).toContain('TSA 100')
+    expect(positionCell(truck, '1-I-S').text()).toContain('Nueva')
+    expect(positionCell(truck, '1-I-S').element.tagName).toBe('A')
+    expect(positionCell(truck, '1-I-S').find('a').exists()).toBe(false)
+    expect(positionCell(truck, '1-I-S').attributes('href')).toBe('/neumaticos/50')
+    expect(positionCell(truck, '1-I-S').text()).toContain('Ver ficha')
+    expect(positionCell(truck, '1-I-S').find('button').exists()).toBe(false)
+    expect(positionCell(truck, '1-D-S').text()).toContain('Libre')
+    expect(positionCell(truck, '1-D-S').element.tagName).toBe('BUTTON')
+    expect(positionCell(truck, '1-D-S').text()).toContain('Asignar')
+    expect(positionCell(truck, '4-I-E').exists()).toBe(false)
+    const outside = outsideBlock(wrapper, 10)
+    expect(outside.text()).toContain('Fuera de la configuración de ejes')
+    expect(outside.text()).toContain('Eje 4 · izquierdo · exterior')
+    expect(outside.find('button').exists()).toBe(false)
+    expect(outside.find('a[href="/neumaticos/51"]').exists()).toBe(true)
+    expect(wrapper.text()).toContain('Frente')
+    expect(wrapper.text()).toContain('Izquierdo')
+    expect(wrapper.text()).toContain('Derecho')
+    expect(wrapper.text()).toContain('Eje 3')
+    expect(wrapper.text()).toContain('Vista desde arriba · el frente está arriba · izquierdo y derecho son los del vehículo')
     expect(wrapper.text()).not.toContain('Extraer')
+  })
+
+  it('dibuja el esquema del semi con sus propios ejes y el frente en el enganche', () => {
+    const wrapper = mountPage()
+    const semi = unitCard(wrapper, 11)
+
+    expect(semi.text()).toContain('Frente')
+    expect(semi.text()).toContain('Enganche')
+    expect(semi.text()).not.toContain('Cabina')
+    expect(semi.text()).toContain('Eje 1')
+    expect(semi.text()).toContain('Eje 3')
+    expect(semi.text()).not.toContain('Eje 4')
+    expect(positionCell(semi, '1-I-E').element.tagName).toBe('BUTTON')
+    expect(positionCell(semi, '1-D-E').element.tagName).toBe('A')
+    expect(positionCell(semi, '1-D-E').attributes('href')).toBe('/neumaticos/52')
   })
 
   it('avisa cuando el camión no tiene semirremolque enganchado y no muestra el aviso si hay un semi', () => {
@@ -160,8 +189,10 @@ describe('TireAssemblyPage', () => {
     expect(wrapper.text()).not.toContain('Asignar')
     expect(wrapper.text()).toContain('Eje 1: Simple')
     expect(wrapper.text()).toContain('Eje 2: Doble')
-    expect(positionCard(wrapper, 'Eje 1 · izquierdo · simple').text()).toContain('TSA 100')
-    expect(positionCard(wrapper, 'Eje 1 · derecho · simple').text()).toContain('Libre')
+    expect(positionCell(wrapper, '1-I-S').text()).toContain('TSA 100')
+    expect(positionCell(wrapper, '1-D-S').text()).toContain('Libre')
+    expect(positionCell(wrapper, '1-D-S').element.tagName).not.toBe('BUTTON')
+    expect(wrapper.findAll('button').some((button) => button.text().includes('Asignar'))).toBe(false)
   })
 
   it('despliega el editor de ejes por unidad y arma el POST con CSRF', async () => {
@@ -193,9 +224,9 @@ describe('TireAssemblyPage', () => {
 
   it('abre el modal de asignación con los datos de la posición y el formulario nativo', async () => {
     const wrapper = mountPage()
-    const free = positionCard(wrapper, 'Eje 1 · derecho · simple')
+    const free = positionCell(wrapper, '1-D-S')
 
-    await free.find('button').trigger('click')
+    await free.trigger('click')
 
     expect(dialog()).not.toBeNull()
     expect(dialog().textContent).toContain('Asignar en AB123CD · M10 · Eje 1 · derecho · simple')
@@ -232,7 +263,7 @@ describe('TireAssemblyPage', () => {
     kmInput.element.dispatchEvent(new Event('input', { bubbles: true }))
     await nextTick()
 
-    await positionCard(wrapper, 'Eje 1 · derecho · simple').find('button').trigger('click')
+    await positionCell(wrapper, '1-D-S').trigger('click')
 
     expect(dialog().querySelector('#tire-assign-km').value).toBe('130500')
   })
@@ -241,7 +272,7 @@ describe('TireAssemblyPage', () => {
     const wrapper = mountPage({ disponibles: [] })
 
     expect(wrapper.text()).toContain('No hay neumáticos disponibles para asignar en tus sucursales.')
-    await positionCard(wrapper, 'Eje 1 · derecho · simple').find('button').trigger('click')
+    await positionCell(wrapper, '1-D-S').trigger('click')
 
     expect(dialog().textContent).toContain('No hay neumáticos disponibles para asignar en tus sucursales.')
     expect(dialog().querySelector('input[role="combobox"]')).toBeNull()
@@ -259,8 +290,11 @@ describe('TireAssemblyPage', () => {
     const truck = unitCard(wrapper, 10)
     expect(truck.text()).toContain('Esta unidad no controla km y no hay un camión donde registrar la lectura: no se puede asignar.')
     expect(truck.find('#tire-unit-km-10').attributes('disabled')).toBeDefined()
-    expect(truck.findAll('article').some((article) => article.text().includes('Asignar'))).toBe(false)
-    expect(unitCard(wrapper, 11).find('article button').text()).toBe('Asignar')
+    expect(truck.findAll('button').some((button) => button.text().includes('Asignar'))).toBe(false)
+    expect(positionCell(truck, '1-D-S').text()).toContain('Libre')
+    expect(positionCell(truck, '1-D-S').element.tagName).not.toBe('BUTTON')
+    expect(positionCell(unitCard(wrapper, 11), '1-I-E').element.tagName).toBe('BUTTON')
+    expect(positionCell(unitCard(wrapper, 11), '1-I-E').text()).toContain('Asignar')
   })
 
   it('un semi con readingFromTractor y readingKm nulo deja vacío el km aunque tenga kmActual', () => {
@@ -289,9 +323,10 @@ describe('TireAssemblyPage', () => {
     expect(kmInput.element.value).toBe('125000')
     expect(kmInput.attributes('disabled')).toBeUndefined()
 
-    const free = positionCard(wrapper, 'Eje 1 · izquierdo · exterior')
-    expect(free.find('button').text()).toBe('Asignar')
-    await free.find('button').trigger('click')
+    const free = positionCell(semi, '1-I-E')
+    expect(free.element.tagName).toBe('BUTTON')
+    expect(free.text()).toContain('Asignar')
+    await free.trigger('click')
 
     expect(dialog()).not.toBeNull()
     expect(dialog().textContent).toContain('la lectura de km se registra en el camión')
