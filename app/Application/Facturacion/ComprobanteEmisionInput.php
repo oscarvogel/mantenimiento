@@ -29,6 +29,7 @@ final readonly class ComprobanteEmisionInput
         public ?DateTimeImmutable $fechaServicioDesde = null,
         public ?DateTimeImmutable $fechaServicioHasta = null,
         public ?DateTimeImmutable $fechaVencimientoPago = null,
+        public ?string $observaciones = null,
     ) {
     }
 }

@@ -351,6 +351,89 @@ final class FpdfComprobantePdfGeneratorTest extends TestCase
         (new FpdfComprobantePdfGenerator())->render($datos);
     }
 
+    public function testLaDescripcionConFormatoSeImprimeSinEtiquetasHtml(): void
+    {
+        $datos = $this->datos();
+        $datos['comprobante']['renglones'][0]['descripcion'] =
+            '<strong>Negrita</strong> <em>cursiva</em> <u>sub</u> <span style="font-size:24px">grande</span><br>segunda línea';
+
+        $pdf = (new FpdfComprobantePdfGenerator())->render($datos);
+        $texto = $this->texto($pdf);
+
+        self::assertStringContainsString('Negrita', $texto);
+        self::assertStringContainsString('cursiva', $texto);
+        self::assertStringContainsString('sub', $texto);
+        self::assertStringContainsString('grande', $texto);
+        self::assertStringContainsString('segunda línea', $texto);
+        self::assertStringNotContainsString('<strong>', $texto);
+        self::assertStringNotContainsString('<span', $texto);
+    }
+
+    public function testLaDescripcionConScriptSeImprimeSinElContenidoDelScript(): void
+    {
+        $datos = $this->datos();
+        $datos['comprobante']['renglones'][0]['descripcion'] = '<script>alert(1)</script>Hola';
+
+        $texto = $this->texto((new FpdfComprobantePdfGenerator())->render($datos));
+
+        self::assertStringContainsString('Hola', $texto);
+        self::assertStringNotContainsString('alert(1)', $texto);
+    }
+
+    public function testUnRenglonMuyLargoSeImprimeEnVariasPaginasRepitiendoElEncabezadoDeTabla(): void
+    {
+        $datos = $this->datos();
+        $datos['comprobante']['renglones'][0]['descripcion'] = str_repeat('palabra ', 560);
+
+        $pdf = (new FpdfComprobantePdfGenerator())->render($datos);
+        $texto = $this->texto($pdf);
+
+        preg_match_all('~\/Type\s*\/Page\b~', $pdf, $paginas);
+        self::assertGreaterThanOrEqual(2, count($paginas[0]), 'El renglón largo debe ocupar más de una página.');
+
+        self::assertGreaterThanOrEqual(
+            2,
+            substr_count($texto, 'Descripción'),
+            'El encabezado de tabla se repite en cada página que continúa el renglón.',
+        );
+    }
+
+    public function testConDescripcionEnriquecidaLosTotalesSiguenUnaSolaVezYLaCotizacionSeMuestra(): void
+    {
+        $datos = $this->datos([
+            'moneda' => 'DOL',
+            'cotizacion' => '1180.5000',
+        ]);
+        $datos['comprobante']['renglones'][0]['descripcion'] = '<strong>Servicio</strong> en dólares';
+
+        $pdf = (new FpdfComprobantePdfGenerator())->render($datos);
+        $texto = $this->texto($pdf);
+        $stream = $this->contenido($pdf);
+
+        self::assertSame(
+            1,
+            preg_match_all('/BT\s+[\d.]+\s+[\d.]+\s+Td\s+\(Total\)\s+Tj/', $stream),
+            'Los totales se dibujan una sola vez, al final.',
+        );
+        self::assertStringContainsString('Cotización:', $texto);
+        self::assertStringContainsString('1.180,5000', $texto);
+    }
+
+    public function testLasObservacionesEnriquecidasAparecenEnElPdf(): void
+    {
+        $datos = $this->datos([
+            'observaciones' => '<strong>Nota</strong> <em>importante</em><br>segunda línea de observaciones',
+        ]);
+
+        $texto = $this->texto((new FpdfComprobantePdfGenerator())->render($datos));
+
+        self::assertStringContainsString('Observaciones:', $texto);
+        self::assertStringContainsString('Nota', $texto);
+        self::assertStringContainsString('importante', $texto);
+        self::assertStringContainsString('segunda línea de observaciones', $texto);
+        self::assertStringNotContainsString('<strong>', $texto);
+    }
+
     private function texto(string $pdf): string
     {
         $texto = iconv('windows-1252', 'UTF-8//IGNORE', $pdf);

@@ -298,7 +298,7 @@ final class CodeIgniterComprobanteRepositoryTest extends CIUnitTestCase
         $this->database->query(
             'CREATE TABLE comprobantes_venta_detalle ('
             . 'id INTEGER PRIMARY KEY AUTOINCREMENT, comprobante_id INTEGER NOT NULL, secuencia INT NOT NULL,'
-            . 'descripcion VARCHAR(255) NOT NULL, cantidad DECIMAL(18,4) NOT NULL,'
+            . 'descripcion TEXT NOT NULL, cantidad DECIMAL(18,4) NOT NULL,'
             . 'precio_unitario DECIMAL(18,4) NOT NULL, importe DECIMAL(18,2) NOT NULL,'
             . 'alicuota_iva_id INT NULL, alicuota_porcentaje DECIMAL(6,3) NULL, equipo_id INT NULL)'
         );

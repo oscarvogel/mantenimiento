@@ -107,6 +107,20 @@ final class EmitirComprobanteTest extends TestCase
         self::assertSame('100', $persistido?->ultimoEstado()?->codigo());
     }
 
+    public function testLasObservacionesDelUsuarioSobrevivenAlRechazoYSuMensajeEsElDetalleDeArca(): void
+    {
+        [$caso, $repositorio, $arca] = $this->armar();
+        $arca->encolarAutorizacion($this->rechazado('ref-1'));
+
+        $resultado = $caso->execute($this->actor(), $this->comando(observaciones: '<u>Conforme</u>'));
+
+        self::assertSame('Importe inválido', $resultado->mensaje, 'El mensaje del resultado es el detalle de ARCA, no las observaciones.');
+
+        $persistido = $repositorio->findForUpdate(7, $resultado->comprobanteId);
+        self::assertSame('<u>Conforme</u>', $persistido?->observaciones());
+        self::assertSame('Importe inválido', $persistido?->ultimoEstado()?->detalle());
+    }
+
     public function testUnPendienteSeGuardaComoPendiente(): void
     {
         [$caso, $repositorio, $arca] = $this->armar();
@@ -446,6 +460,7 @@ final class EmitirComprobanteTest extends TestCase
         ?DateTimeImmutable $vencimientoPago = null,
         int $alicuotaId = 5,
         ?int $alicuotaCodigoArca = 5,
+        ?string $observaciones = null,
     ): EmitirComprobanteCommand {
         return new EmitirComprobanteCommand(
             clienteId: $clienteId,
@@ -467,6 +482,7 @@ final class EmitirComprobanteTest extends TestCase
             fechaServicioDesde: $desde,
             fechaServicioHasta: $hasta,
             fechaVencimientoPago: $vencimientoPago,
+            observaciones: $observaciones,
         );
     }
 

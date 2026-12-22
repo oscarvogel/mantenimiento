@@ -9,6 +9,7 @@ use App\Application\Identity\ActorContext;
 use App\Domain\Facturacion\Cantidad;
 use App\Domain\Facturacion\Decimal;
 use App\Domain\Facturacion\PrecioUnitario;
+use App\Domain\Facturacion\TextoEnriquecido;
 use DomainException;
 
 /**
@@ -54,11 +55,17 @@ final class PrepararEmisionComprobante
         $renglones = [];
         foreach (array_values($input->renglones) as $indice => $linea) {
             $numero = $indice + 1;
-            $descripcion = trim($linea->descripcion);
+            $textoDescripcion = TextoEnriquecido::desde($linea->descripcion);
 
-            if ($descripcion === '') {
+            if ($textoDescripcion->esVacio()) {
                 throw new DomainException('El renglón ' . $numero . ' necesita una descripción.');
             }
+
+            if ($textoDescripcion->longitud() > TextoEnriquecido::MAX_CARACTERES) {
+                throw new DomainException('La descripción del renglón ' . $numero . ' admite hasta 5000 caracteres.');
+            }
+
+            $descripcion = $textoDescripcion->html();
 
             if (trim($linea->cantidad) === '') {
                 throw new DomainException('El renglón ' . $numero . ' necesita una cantidad.');
@@ -105,6 +112,15 @@ final class PrepararEmisionComprobante
             );
         }
 
+        $observaciones = null;
+        if ($input->observaciones !== null) {
+            $textoObservaciones = TextoEnriquecido::desde($input->observaciones);
+            if ($textoObservaciones->longitud() > TextoEnriquecido::MAX_CARACTERES) {
+                throw new DomainException('Las observaciones admiten hasta 5000 caracteres.');
+            }
+            $observaciones = $textoObservaciones->esVacio() ? null : $textoObservaciones->html();
+        }
+
         $moneda = strtoupper(trim($input->moneda));
         if (! in_array($moneda, ['PES', 'DOL', 'EUR'], true)) {
             throw new DomainException('Elegí una moneda válida para el comprobante.');
@@ -113,13 +129,18 @@ final class PrepararEmisionComprobante
         $cotizacion = trim($input->cotizacion);
         if ($cotizacion === '') {
             if ($moneda !== 'PES') {
-                throw new DomainException('Ingresá la cotización del comprobante.');
+                throw new DomainException('Ingresá el tipo de cambio (cotización) del comprobante.');
             }
             $cotizacion = '1.0000';
         } else {
             $cotizacion = NormalizadorDecimal::normalizar($cotizacion, 4, 'cotización');
             if (Decimal::parse($cotizacion, 4, 'cotización') <= 0) {
                 throw new DomainException('La cotización del comprobante debe ser mayor que cero.');
+            }
+            if ($moneda !== 'PES' && $cotizacion === '1.0000') {
+                throw new DomainException(
+                    'El tipo de cambio (cotización) no puede quedar en 1,0000 para moneda extranjera: ingresá el valor real.'
+                );
             }
         }
 
@@ -138,6 +159,7 @@ final class PrepararEmisionComprobante
             fechaServicioDesde: $fechaServicioDesde,
             fechaServicioHasta: $fechaServicioHasta,
             fechaVencimientoPago: $fechaVencimientoPago,
+            observaciones: $observaciones,
         );
     }
 

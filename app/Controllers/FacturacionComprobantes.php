@@ -106,6 +106,11 @@ final class FacturacionComprobantes extends BaseController
     public function store(): RedirectResponse
     {
         try {
+            // Sin `trim`: el HTML del editor debe llegar tal cual al caso de
+            // uso, que lo sanea y valida.
+            $observacionesPost = $this->request->getPost('observaciones');
+            $observaciones = is_string($observacionesPost) ? $observacionesPost : null;
+
             $input = new ComprobanteEmisionInput(
                 clienteId: (int) $this->request->getPost('cliente_id'),
                 tipoComprobante: (int) $this->request->getPost('tipo_comprobante'),
@@ -119,6 +124,7 @@ final class FacturacionComprobantes extends BaseController
                 fechaServicioDesde: $this->optionalDate('fecha_servicio_desde'),
                 fechaServicioHasta: $this->optionalDate('fecha_servicio_hasta'),
                 fechaVencimientoPago: $this->optionalDate('fecha_vencimiento_pago'),
+                observaciones: $observaciones,
             );
             $actor = $this->actor();
 
@@ -256,7 +262,7 @@ final class FacturacionComprobantes extends BaseController
             }
 
             $renglones[] = new ComprobanteLineaInput(
-                descripcion: trim((string) ($row['descripcion'] ?? '')),
+                descripcion: (string) ($row['descripcion'] ?? ''),
                 cantidad: trim((string) ($row['cantidad'] ?? '')),
                 precioUnitario: trim((string) ($row['precio_unitario'] ?? '')),
                 alicuotaIvaId: (int) ($row['alicuota_iva_id'] ?? 0),
@@ -357,6 +363,7 @@ final class FacturacionComprobantes extends BaseController
             'fecha_vencimiento_pago' => (string) (old('fecha_vencimiento_pago', null, 'raw') ?? ''),
             'moneda' => (string) (old('moneda', null, 'raw') ?? ''),
             'cotizacion' => (string) (old('cotizacion', null, 'raw') ?? ''),
+            'observaciones' => (string) (old('observaciones', null, 'raw') ?? ''),
             'referencia_externa' => (string) (old('referencia_externa', null, 'raw') ?? ''),
             'viaje' => (string) (old('viaje', null, 'raw') ?? ''),
             'tramos' => array_values(array_map(

@@ -253,6 +253,55 @@ final class PrepararEmisionComprobanteTest extends TestCase
         self::assertNull($command->fechaVencimientoPago);
     }
 
+    public function testSaneaLaDescripcionHtmlYLasObservaciones(): void
+    {
+        $command = $this->preparer()->execute($this->actor(), $this->input([
+            new ComprobanteLineaInput('<strong>Servicio</strong><br><em>detalle</em>', '1', '100', 2),
+        ], tipo: 6, observaciones: '<script>alert(1)</script><u>Conforme</u>'));
+
+        self::assertSame('<strong>Servicio</strong><br><em>detalle</em>', $command->renglones[0]->descripcion);
+        self::assertSame('<u>Conforme</u>', $command->observaciones);
+    }
+
+    public function testRechazaDescripcionSoloConFormatoVacio(): void
+    {
+        $this->expectException(DomainException::class);
+        $this->expectExceptionMessage('El renglón 1 necesita una descripción.');
+
+        $this->preparer()->execute($this->actor(), $this->input([
+            new ComprobanteLineaInput('<br><strong> </strong>', '1', '100', 2),
+        ], tipo: 6));
+    }
+
+    public function testRechazaDescripcionYObservacionesDeMasDe5000CaracteresVisibles(): void
+    {
+        try {
+            $this->preparer()->execute($this->actor(), $this->input([
+                new ComprobanteLineaInput(str_repeat('a', 5001), '1', '100', 2),
+            ], tipo: 6));
+            self::fail('La descripción de más de 5000 caracteres debe rechazarse.');
+        } catch (DomainException $exception) {
+            self::assertSame('La descripción del renglón 1 admite hasta 5000 caracteres.', $exception->getMessage());
+        }
+
+        $this->expectException(DomainException::class);
+        $this->expectExceptionMessage('Las observaciones admiten hasta 5000 caracteres.');
+
+        $this->preparer()->execute($this->actor(), $this->input([
+            new ComprobanteLineaInput('Servicio', '1', '100', 2),
+        ], tipo: 6, observaciones: str_repeat('a', 5001)));
+    }
+
+    public function testRechazaCotizacion10000EnMonedaExtranjera(): void
+    {
+        $this->expectException(DomainException::class);
+        $this->expectExceptionMessage('no puede quedar en 1,0000 para moneda extranjera');
+
+        $this->preparer()->execute($this->actor(), $this->input([
+            new ComprobanteLineaInput('Servicio', '1', '100', 2),
+        ], tipo: 6, moneda: 'EUR', cotizacion: '1'));
+    }
+
     private function preparer(): PrepararEmisionComprobante
     {
         return new PrepararEmisionComprobante(new FacturacionReadModelStub());
@@ -273,6 +322,7 @@ final class PrepararEmisionComprobanteTest extends TestCase
         ?DateTimeImmutable $vencimiento = null,
         string $moneda = 'PES',
         string $cotizacion = '1.0000',
+        ?string $observaciones = null,
     ): ComprobanteEmisionInput {
         return new ComprobanteEmisionInput(
             clienteId: 10,
@@ -287,6 +337,7 @@ final class PrepararEmisionComprobanteTest extends TestCase
             fechaServicioDesde: $desde,
             fechaServicioHasta: $hasta,
             fechaVencimientoPago: $vencimiento,
+            observaciones: $observaciones,
         );
     }
 }

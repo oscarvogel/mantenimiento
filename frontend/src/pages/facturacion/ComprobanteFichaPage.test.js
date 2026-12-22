@@ -96,6 +96,101 @@ describe('ficha de comprobante', () => {
     expect(wrapper.text()).toContain('Pesos')
   })
 
+  it('renderiza la descripción y las observaciones con formato como DOM seguro', () => {
+    const wrapper = mount(ComprobanteFichaPage, {
+      props: {
+        data: data({
+          observaciones: '<strong>Conforme</strong> <em>nota</em>',
+          renglones: [{
+            id: 1,
+            secuencia: 1,
+            descripcion: '<strong>Servicio</strong> <span style="font-size:18px">grande</span><br>segunda línea',
+            cantidad: '1.0000',
+            precio_unitario: '100.0000',
+            alicuota_nombre: 'IVA 0%',
+            alicuota_porcentaje: '0.000',
+            importe: '100.00',
+          }],
+        }),
+      },
+    })
+
+    const strongs = wrapper.findAll('strong')
+    expect(strongs.some((el) => el.text() === 'Servicio')).toBe(true)
+    expect(strongs.some((el) => el.text() === 'Conforme')).toBe(true)
+    expect(wrapper.find('em').text()).toBe('nota')
+    expect(wrapper.find('span[style*="font-size"]').exists()).toBe(true)
+    expect(wrapper.text()).toContain('segunda línea')
+  })
+
+  it('neutraliza script e img con onerror en descripción y observaciones', () => {
+    const wrapper = mount(ComprobanteFichaPage, {
+      props: {
+        data: data({
+          observaciones: '<script>alert(1)</script><img src=x onerror=alert(1)>Visible',
+          renglones: [{
+            id: 1,
+            secuencia: 1,
+            descripcion: '<script>alert(2)</script><a href="javascript:alert(3)" onclick="x()">Texto</a>',
+            cantidad: '1.0000',
+            precio_unitario: '100.0000',
+            alicuota_nombre: 'IVA 0%',
+            alicuota_porcentaje: '0.000',
+            importe: '100.00',
+          }],
+        }),
+      },
+    })
+
+    expect(wrapper.find('script').exists()).toBe(false)
+    expect(wrapper.find('img').exists()).toBe(false)
+    expect(wrapper.find('a[href*="javascript"]').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('alert')
+    expect(wrapper.text()).toContain('Visible')
+    expect(wrapper.text()).toContain('Texto')
+  })
+
+  it('muestra las observaciones junto con un resultado de ARCA', () => {
+    const wrapper = mount(ComprobanteFichaPage, {
+      props: {
+        data: data({
+          estado: 'RECHAZADO',
+          cae: null,
+          reimpresionDisponible: false,
+          observaciones: '<u>Nota del usuario</u>',
+          resultado: { titulo: 'ARCA rechazó el comprobante', detalle: 'Detalle de ARCA', codigo: '10016' },
+          historial: [{ id: 1, estado: 'RECHAZADO', codigo: '10016', detalle: 'Detalle de ARCA', fecha: '2026-12-11 10:00:00' }],
+        }),
+      },
+    })
+
+    expect(wrapper.text()).toContain('Nota del usuario')
+    expect(wrapper.text()).toContain('Detalle de ARCA')
+    expect(wrapper.find('u').text()).toBe('Nota del usuario')
+  })
+
+  it('los renglones vacíos no rompen la ficha', () => {
+    const wrapper = mount(ComprobanteFichaPage, {
+      props: {
+        data: data({
+          observaciones: '<br><strong> </strong>',
+          renglones: [{
+            id: 1,
+            secuencia: 1,
+            descripcion: '',
+            cantidad: '1.0000',
+            precio_unitario: '100.0000',
+            alicuota_nombre: 'IVA 0%',
+            alicuota_porcentaje: '0.000',
+            importe: '100.00',
+          }],
+        }),
+      },
+    })
+
+    expect(wrapper.text()).toContain('Renglones')
+  })
+
   it('no repite el detalle del rechazo en el historial', () => {
     const wrapper = mount(ComprobanteFichaPage, {
       props: {

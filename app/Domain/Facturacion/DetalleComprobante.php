@@ -16,7 +16,7 @@ use DomainException;
  */
 final class DetalleComprobante
 {
-    private readonly string $descripcion;
+    private readonly TextoEnriquecido $descripcion;
 
     private readonly Importe $importe;
 
@@ -33,13 +33,13 @@ final class DetalleComprobante
             throw new DomainException('La secuencia del renglón debe ser mayor que cero.');
         }
 
-        $descripcion = trim($descripcion);
-        if ($descripcion === '') {
+        $texto = TextoEnriquecido::desde($descripcion);
+        if ($texto->esVacio()) {
             throw new DomainException('La descripción del renglón es obligatoria.');
         }
 
-        if (mb_strlen($descripcion) > 255) {
-            throw new DomainException('La descripción del renglón admite hasta 255 caracteres.');
+        if ($texto->longitud() > TextoEnriquecido::MAX_CARACTERES) {
+            throw new DomainException('La descripción del renglón admite hasta 5000 caracteres.');
         }
 
         if ($equipoId !== null && $equipoId <= 0) {
@@ -50,7 +50,7 @@ final class DetalleComprobante
             throw new DomainException('El renglón no tiene una identidad válida.');
         }
 
-        $this->descripcion = $descripcion;
+        $this->descripcion = $texto;
         $this->importe = Importe::desdeCentavos(Decimal::rescale($this->importeCuatroDecimales(), 4, 2));
     }
 
@@ -77,9 +77,10 @@ final class DetalleComprobante
         return $this->secuencia;
     }
 
+    /** HTML canónico saneado del texto enriquecido. */
     public function descripcion(): string
     {
-        return $this->descripcion;
+        return $this->descripcion->html();
     }
 
     public function cantidad(): Cantidad

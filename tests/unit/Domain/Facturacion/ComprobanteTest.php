@@ -136,7 +136,8 @@ final class ComprobanteTest extends TestCase
         self::assertEquals($vencimiento, $comprobante->caeVencimiento());
         self::assertCount(1, $comprobante->historial());
         self::assertSame(Comprobante::AUTORIZADO, $comprobante->ultimoEstado()?->estado());
-        self::assertSame('Comprobante autorizado por ARCA', $comprobante->observaciones());
+        self::assertSame('Comprobante autorizado por ARCA', $comprobante->ultimoEstado()?->detalle());
+        self::assertNull($comprobante->observaciones(), 'El detalle de ARCA no pisa las observaciones del usuario.');
     }
 
     public function testUnComprobanteAutorizadoNoCambiaDeEstado(): void
@@ -172,7 +173,8 @@ final class ComprobanteTest extends TestCase
         self::assertNull($comprobante->cae());
         self::assertCount(1, $comprobante->historial());
         self::assertSame('100', $comprobante->ultimoEstado()?->codigo());
-        self::assertSame('Importe inválido', $comprobante->observaciones());
+        self::assertSame('Importe inválido', $comprobante->ultimoEstado()?->detalle());
+        self::assertNull($comprobante->observaciones(), 'El detalle de ARCA no pisa las observaciones del usuario.');
     }
 
     public function testUnComprobanteDeServiciosExigeLasTresFechas(): void
@@ -306,7 +308,67 @@ final class ComprobanteTest extends TestCase
         self::assertSame(2, $comprobante->concepto());
     }
 
-    private function borrador(): Comprobante
+    public function testCreacionConObservacionesHtmlSeSanean(): void
+    {
+        $comprobante = $this->borrador('<script>alert(1)</script><u>Conforme</u>');
+
+        self::assertSame('<u>Conforme</u>', $comprobante->observaciones());
+    }
+
+    public function testObservacionesVaciasQuedanNull(): void
+    {
+        self::assertNull($this->borrador('<br><strong> </strong>')->observaciones());
+        self::assertNull($this->borrador()->observaciones());
+    }
+
+    public function testObservacionesDeMasDe5000CaracteresEnCreacionLanzan(): void
+    {
+        $this->expectException(DomainException::class);
+        $this->expectExceptionMessage('Las observaciones admiten hasta 5000 caracteres.');
+
+        $this->borrador(str_repeat('a', 5001));
+    }
+
+    public function testLaObservacionDelUsuarioSobreviveAAutorizarRechazarPendienteYError(): void
+    {
+        $ahora = new DateTimeImmutable(self::AHORA);
+        $observacion = '<strong>Nota del usuario</strong>';
+
+        $autorizado = $this->borrador($observacion);
+        $autorizado->autorizar(42, '74123456789012', null, $ahora, null, 'Autorizado por ARCA');
+        self::assertSame($observacion, $autorizado->observaciones());
+        self::assertSame('Autorizado por ARCA', $autorizado->ultimoEstado()?->detalle());
+
+        $rechazado = $this->borrador($observacion);
+        $rechazado->rechazar('100', 'Rechazado por ARCA', $ahora);
+        self::assertSame($observacion, $rechazado->observaciones());
+        self::assertSame('Rechazado por ARCA', $rechazado->ultimoEstado()?->detalle());
+
+        $pendiente = $this->borrador($observacion);
+        $pendiente->marcarPendiente(null, 'Pendiente en ARCA', $ahora);
+        self::assertSame($observacion, $pendiente->observaciones());
+        self::assertSame('Pendiente en ARCA', $pendiente->ultimoEstado()?->detalle());
+
+        $conError = $this->borrador($observacion);
+        $conError->marcarError(null, 'Error de ARCA', $ahora);
+        self::assertSame($observacion, $conError->observaciones());
+        self::assertSame('Error de ARCA', $conError->ultimoEstado()?->detalle());
+    }
+
+    public function testDescripcionDeRenglonConHtmlSeSaneaYSeLimitaA5000(): void
+    {
+        $renglon = new DetalleComprobante(
+            1,
+            '<b>Servicio</b><br><script>alert(1)</script><em>detalle</em>',
+            Cantidad::desdeString('1.0000'),
+            PrecioUnitario::desdeString('100.0000'),
+            new AlicuotaIva(5, '21.000'),
+        );
+
+        self::assertSame('<strong>Servicio</strong><br><em>detalle</em>', $renglon->descripcion());
+    }
+
+    private function borrador(?string $observaciones = null): Comprobante
     {
         return Comprobante::crearBorrador(
             empresaId: 7,
@@ -317,6 +379,7 @@ final class ComprobanteTest extends TestCase
             fecha: new DateTimeImmutable('2026-12-11'),
             concepto: 1,
             renglones: [$this->renglon()],
+            observaciones: $observaciones,
         );
     }
 
