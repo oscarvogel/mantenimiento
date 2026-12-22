@@ -4,6 +4,7 @@ import { computed, nextTick, reactive, ref } from 'vue'
 import { BeakerIcon, HomeIcon } from '@heroicons/vue/24/outline'
 import FuelReconciliationTable from '../../components/FuelReconciliationTable.vue'
 import AutocompleteSelect from './components/AutocompleteSelect.vue'
+import DateTimeDmyInput from './components/DateTimeDmyInput.vue'
 import { fieldClass, nowLocal, primaryButton, secondaryButton } from './helpers.js'
 
 const props = defineProps({
@@ -70,6 +71,8 @@ const pestana = ref('combustible')
 // --- Cargar combustible ----------------------------------------------------
 const cargarDialog = ref(null)
 const cargarViaje = ref(null)
+const cargarFecha = ref(null)
+const cargarFechaKey = ref(0)
 const cargarForm = reactive({ fecha: nowLocal(), litros: '', destino: 'TRACTOR', importe: '', moneda: 'ARS', cotizacion: '1', kilometraje: '', estacion: '', comprobante: '', observaciones: '' })
 
 const monedas = computed(() => (opciones.value.monedas ?? []).length
@@ -84,6 +87,7 @@ const cotizacionDe = (code) => {
 const abrirCargar = (viaje) => {
   cargarViaje.value = viaje
   cargarForm.fecha = nowLocal()
+  cargarFechaKey.value += 1
   cargarForm.litros = ''
   cargarForm.destino = 'TRACTOR'
   cargarForm.importe = ''
@@ -98,6 +102,10 @@ const abrirCargar = (viaje) => {
 
 const cambiarMonedaCarga = () => {
   cargarForm.cotizacion = cargarForm.moneda === 'ARS' ? '1' : cotizacionDe(cargarForm.moneda)
+}
+
+const onCargarSubmit = (event) => {
+  if (!cargarFecha.value?.validate()) event.preventDefault()
 }
 
 // --- Completar importes ----------------------------------------------------
@@ -412,16 +420,16 @@ const hayFiltros = computed(() => Boolean(filtros.value.desde || filtros.value.h
           </div>
           <button type="button" aria-label="Cerrar" @click="cargarDialog?.close()" class="grid size-9 shrink-0 place-items-center rounded-lg text-ink-muted hover:bg-surface-subtle hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">×</button>
         </div>
-        <form method="post" :action="cargarViaje.url_cargar" data-fuel-cargar-form>
+        <form method="post" :action="cargarViaje.url_cargar" data-fuel-cargar-form @submit="onCargarSubmit">
           <input type="hidden" :name="csrf.name" :value="csrf.hash" />
           <input type="hidden" name="desde" :value="filtros.desde ?? ''" />
           <input type="hidden" name="hasta" :value="filtros.hasta ?? ''" />
           <input type="hidden" name="camion" :value="filtros.camion ?? ''" />
           <div class="grid gap-4 sm:grid-cols-2">
-            <label class="block">
-              <span class="mb-1.5 block text-sm font-semibold text-ink">Fecha de la carga</span>
-              <input v-model="cargarForm.fecha" type="datetime-local" name="fecha" :class="fieldClass" required />
-            </label>
+            <div class="block">
+              <label for="fuel-cargar-fecha" class="mb-1.5 block text-sm font-semibold text-ink">Fecha de la carga</label>
+              <DateTimeDmyInput id="fuel-cargar-fecha" :key="cargarFechaKey" ref="cargarFecha" v-model="cargarForm.fecha" />
+            </div>
             <label class="block">
               <span class="mb-1.5 block text-sm font-semibold text-ink">Litros</span>
               <input v-model="cargarForm.litros" type="number" min="0.01" step="0.01" inputmode="decimal" name="litros" :class="fieldClass" required />
