@@ -60,12 +60,9 @@ final class GetComprobanteFicha
         $ficha['resultado'] = $this->resultado($ficha);
         $ficha['viajes'] = $this->viajes($companyId, $comprobanteId);
 
-        // El detalle de ARCA se muestra una sola vez, en el bloque de
-        // resultado. Repetirlo en Observaciones confunde y alarga la ficha.
-        if ($ficha['resultado'] !== null) {
-            $ficha['observaciones'] = null;
-        }
-
+        // Las observaciones del usuario se muestran siempre: el detalle de
+        // ARCA vive en el bloque de resultado (desde el historial) y no las
+        // reemplaza.
         return $ficha;
     }
 
@@ -145,9 +142,12 @@ final class GetComprobanteFicha
             return null;
         }
 
+        $historial = is_array($ficha['historial'] ?? null) ? $ficha['historial'] : [];
+        $ultimo = $historial === [] ? null : $historial[array_key_last($historial)];
+
         return [
             'titulo' => $titulos[$estado],
-            'detalle' => (string) ($ficha['observaciones'] ?? ''),
+            'detalle' => (string) (($ultimo['detalle'] ?? null) ?? ''),
             'codigo' => (string) ($ficha['codigo_resultado'] ?? ''),
         ];
     }

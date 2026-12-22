@@ -121,6 +121,7 @@ final class EmitirComprobante
                 $command->fechaServicioDesde,
                 $command->fechaServicioHasta,
                 $command->fechaVencimientoPago,
+                $command->observaciones,
             );
 
             try {

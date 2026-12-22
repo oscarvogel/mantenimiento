@@ -831,6 +831,200 @@ final class FacturacionComprobantesHttpTest extends CIUnitTestCase
         ]));
     }
 
+    public function testEmiteConDescripcionYObservacionesEnriquecidasSaneadas(): void
+    {
+        $response = $this->actingAs(12)->post('mantenimiento/facturacion', $this->form($this->formPayload([
+            'referencia_externa' => 'fact-enriquecido',
+            'observaciones' => '<script>alert(1)</script><u>Conforme</u>',
+            'renglones' => [[
+                'descripcion' => '<strong>Servicio</strong><br><em>detalle</em>',
+                'cantidad' => '2',
+                'precio_unitario' => '100',
+                'alicuota_iva_id' => '1',
+            ]],
+        ])));
+
+        $row = $this->database->table('comprobantes_venta')
+            ->where('external_reference', 'fact-enriquecido')
+            ->get()->getRowArray();
+        self::assertNotNull($row);
+        $response->assertRedirectTo(base_url('mantenimiento/facturacion/' . $row['id']));
+        self::assertSame('AUTORIZADO', $row['estado']);
+        self::assertSame('<u>Conforme</u>', $row['observaciones']);
+
+        $detalle = $this->database->table('comprobantes_venta_detalle')
+            ->where('comprobante_id', $row['id'])
+            ->get()->getRowArray();
+        self::assertSame('<strong>Servicio</strong><br><em>detalle</em>', $detalle['descripcion']);
+
+        $this->actingAs(12)->get('mantenimiento/facturacion/' . $row['id'])->assertStatus(200);
+        $ficha = $this->payload()['data'];
+        self::assertSame('<u>Conforme</u>', $ficha['observaciones']);
+        self::assertSame('<strong>Servicio</strong><br><em>detalle</em>', $ficha['renglones'][0]['descripcion']);
+    }
+
+    public function testLasObservacionesSobrevivenAlRechazoYElDetalleQuedaEnElHistorialYElResultado(): void
+    {
+        $this->gateway->mode = 'rechazado';
+
+        $this->actingAs(12)->post('mantenimiento/facturacion', $this->form($this->formPayload([
+            'referencia_externa' => 'fact-enriquecido-rechazo',
+            'observaciones' => '<u>Conforme del usuario</u>',
+        ])))->assertRedirect();
+
+        $row = $this->database->table('comprobantes_venta')
+            ->where('external_reference', 'fact-enriquecido-rechazo')
+            ->get()->getRowArray();
+        self::assertNotNull($row);
+        self::assertSame('RECHAZADO', $row['estado']);
+        self::assertSame('<u>Conforme del usuario</u>', $row['observaciones'], 'Las observaciones del usuario no se pisan con el detalle de ARCA.');
+
+        $historial = $this->database->table('comprobantes_venta_estados')
+            ->where('comprobante_id', $row['id'])
+            ->orderBy('id', 'ASC')
+            ->get()->getResultArray();
+        self::assertSame('El comprobante no cumple con los requisitos.', $historial[0]['detalle']);
+
+        $this->actingAs(12)->get('mantenimiento/facturacion/' . $row['id'])->assertStatus(200);
+        $ficha = $this->payload()['data'];
+        self::assertSame('<u>Conforme del usuario</u>', $ficha['observaciones']);
+        self::assertSame('El comprobante no cumple con los requisitos.', $ficha['resultado']['detalle']);
+    }
+
+    public function testObservacionesDeMasDe5000CaracteresVisiblesSonRechazadasSinComprobante(): void
+    {
+        $response = $this->actingAs(12)->post('mantenimiento/facturacion', $this->form($this->formPayload([
+            'referencia_externa' => 'fact-obs-larga',
+            'observaciones' => str_repeat('a', 5001),
+        ])));
+
+        $response->assertRedirectTo(base_url('mantenimiento/facturacion/emitir'));
+        self::assertStringContainsString('Las observaciones admiten hasta 5000 caracteres.', (string) session()->getFlashdata('error'));
+        self::assertCount(0, $this->gateway->authorized);
+        self::assertSame(0, $this->database->table('comprobantes_venta')->countAllResults());
+    }
+
+    public function testDescripcionVaciaOSoloFormatoEsRechazadaSinLlamarAArca(): void
+    {
+        foreach (['', '<br><strong> </strong>'] as $index => $descripcion) {
+            $response = $this->actingAs(12)->post('mantenimiento/facturacion', $this->form($this->formPayload([
+                'referencia_externa' => 'fact-desc-vacia-' . $index,
+                'renglones' => [[
+                    'descripcion' => $descripcion,
+                    'cantidad' => '1',
+                    'precio_unitario' => '100',
+                    'alicuota_iva_id' => '1',
+                ]],
+            ])));
+
+            $response->assertRedirectTo(base_url('mantenimiento/facturacion/emitir'));
+            self::assertStringContainsString('El renglón 1 necesita una descripción.', (string) session()->getFlashdata('error'));
+        }
+
+        self::assertCount(0, $this->gateway->authorized);
+        self::assertSame(0, $this->database->table('comprobantes_venta')->countAllResults());
+    }
+
+    public function testMonedaExtranjeraExigeTipoDeCambioReal(): void
+    {
+        $vacia = $this->actingAs(12)->post('mantenimiento/facturacion', $this->form($this->formPayload([
+            'referencia_externa' => 'fact-dol-vacia',
+            'moneda' => 'DOL',
+            'cotizacion' => '',
+        ])));
+        $vacia->assertRedirectTo(base_url('mantenimiento/facturacion/emitir'));
+        self::assertStringContainsString('tipo de cambio (cotización)', (string) session()->getFlashdata('error'));
+
+        $uno = $this->actingAs(12)->post('mantenimiento/facturacion', $this->form($this->formPayload([
+            'referencia_externa' => 'fact-dol-uno',
+            'moneda' => 'DOL',
+            'cotizacion' => '1.0000',
+        ])));
+        $uno->assertRedirectTo(base_url('mantenimiento/facturacion/emitir'));
+        self::assertStringContainsString('no puede quedar en 1,0000 para moneda extranjera', (string) session()->getFlashdata('error'));
+
+        self::assertCount(0, $this->gateway->authorized);
+        self::assertSame(0, $this->database->table('comprobantes_venta')->countAllResults());
+
+        $valida = $this->actingAs(12)->post('mantenimiento/facturacion', $this->form($this->formPayload([
+            'referencia_externa' => 'fact-dol-valida',
+            'moneda' => 'DOL',
+            'cotizacion' => '1180,50',
+        ])));
+
+        $row = $this->database->table('comprobantes_venta')
+            ->where('external_reference', 'fact-dol-valida')
+            ->get()->getRowArray();
+        self::assertNotNull($row);
+        $valida->assertRedirectTo(base_url('mantenimiento/facturacion/' . $row['id']));
+        self::assertSame('1180.5000', number_format((float) $row['cotizacion'], 4, '.', ''));
+        self::assertSame('1180.5000', $this->gateway->authorized[0]->cotizacion);
+    }
+
+    public function testTrasUnErrorElOldConservaObservacionesYDescripcionesHtml(): void
+    {
+        $this->actingAs(12)->post('mantenimiento/facturacion', $this->form($this->formPayload([
+            'referencia_externa' => 'fact-old-enriquecido',
+            'observaciones' => '<u>Conforme</u>',
+            'renglones' => [[
+                'descripcion' => '<strong>Servicio</strong>',
+                'cantidad' => '-1',
+                'precio_unitario' => '100',
+                'alicuota_iva_id' => '1',
+            ]],
+        ])))->assertRedirectTo(base_url('mantenimiento/facturacion/emitir'));
+
+        // El FeatureTest no arrastra el flash entre requests: se siembra el
+        // `_ci_old_input` capturado del POST como flashdata de la sesión del GET.
+        $oldInput = session()->getFlashdata('_ci_old_input');
+        self::assertIsArray($oldInput);
+        self::assertSame('<u>Conforme</u>', $oldInput['post']['observaciones'] ?? null);
+        self::assertSame('<strong>Servicio</strong>', $oldInput['post']['renglones'][0]['descripcion'] ?? null);
+
+        $this->withSession([
+            'usuario_id' => 12,
+            '_ci_old_input' => $oldInput,
+            '__ci_vars' => ['_ci_old_input' => 'new'],
+        ]);
+        $this->get('mantenimiento/facturacion/emitir')->assertStatus(200);
+        $old = $this->payload()['data']['old'];
+
+        self::assertSame('<u>Conforme</u>', $old['observaciones']);
+        self::assertSame('<strong>Servicio</strong>', $old['renglones'][0]['descripcion']);
+    }
+
+    public function testElTextoEnriquecidoFuncionaParaLosTresTiposEmitibles(): void
+    {
+        foreach ([1, 6, 11] as $tipo) {
+            $referencia = 'fact-enriquecido-tipo-' . $tipo;
+
+            $this->actingAs(12)->post('mantenimiento/facturacion', $this->form($this->formPayload([
+                'referencia_externa' => $referencia,
+                'tipo_comprobante' => (string) $tipo,
+                'observaciones' => '<u>Conforme tipo ' . $tipo . '</u>',
+                'renglones' => [[
+                    'descripcion' => '<strong>Servicio</strong> tipo ' . $tipo,
+                    'cantidad' => '1',
+                    'precio_unitario' => '100',
+                    'alicuota_iva_id' => '1',
+                ]],
+            ])))->assertRedirect();
+
+            $row = $this->database->table('comprobantes_venta')
+                ->where('external_reference', $referencia)
+                ->get()->getRowArray();
+            self::assertNotNull($row, 'Tipo ' . $tipo . ': el comprobante debe crearse.');
+            self::assertSame('<u>Conforme tipo ' . $tipo . '</u>', $row['observaciones']);
+
+            $detalle = $this->database->table('comprobantes_venta_detalle')
+                ->where('comprobante_id', $row['id'])
+                ->get()->getRowArray();
+            self::assertSame('<strong>Servicio</strong> tipo ' . $tipo, $detalle['descripcion']);
+        }
+
+        self::assertCount(3, $this->gateway->authorized);
+    }
+
     private function actingAs(int $userId): self
     {
         $this->withSession(['usuario_id' => $userId]);
@@ -1043,7 +1237,7 @@ final class FacturacionComprobantesHttpTest extends CIUnitTestCase
         $this->database->query(
             'CREATE TABLE comprobantes_venta_detalle ('
             . 'id INTEGER PRIMARY KEY AUTOINCREMENT, comprobante_id INTEGER NOT NULL, secuencia INT NOT NULL, '
-            . 'descripcion VARCHAR(255) NOT NULL, cantidad DECIMAL(18,4) NOT NULL, '
+            . 'descripcion TEXT NOT NULL, cantidad DECIMAL(18,4) NOT NULL, '
             . 'precio_unitario DECIMAL(18,4) NOT NULL, importe DECIMAL(18,2) NOT NULL, '
             . 'alicuota_iva_id INT NULL, alicuota_porcentaje DECIMAL(6,3) NULL, equipo_id INT NULL)'
         );

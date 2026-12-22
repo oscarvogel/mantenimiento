@@ -13,6 +13,8 @@ import PanelCard from '../operations/components/PanelCard.vue'
 import AutocompleteSelect from '../operations/components/AutocompleteSelect.vue'
 import { fieldClass, primaryButton, secondaryButton } from '../operations/helpers.js'
 import { calculateTotals, formatCents, lineImporteCents, multiplyPriceByRate, parseScaled } from './netos.js'
+import RichTextEditor from './components/RichTextEditor.vue'
+import { RICHTEXT_MAX, richTextLength, richTextToPlain } from './richText.js'
 
 const props = defineProps({ data: { type: Object, required: true } })
 
@@ -63,6 +65,17 @@ const servicioDesdeInicial = old.fecha_servicio_desde || prefill?.fecha_servicio
 const servicioHastaInicial = old.fecha_servicio_hasta || prefill?.fecha_servicio_hasta || ''
 const vencimientoInicial = old.fecha_vencimiento_pago || prefill?.fecha_vencimiento_pago || ''
 
+// Moneda y cotización iniciales: tras un error de validación (`old`) se
+// conservan tal cual vinieron, incluso la cotización vacía en moneda
+// extranjera; sin reenvío, el prellenado manda y en pesos la cotización es
+// 1.0000, pero en moneda extranjera el campo arranca vacío para que el
+// operador ingrese el tipo de cambio real.
+const hayReenvioMoneda = String(old.moneda ?? '') !== ''
+const monedaInicial = hayReenvioMoneda ? old.moneda : (prefill?.moneda || 'PES')
+const cotizacionInicial = hayReenvioMoneda
+  ? String(old.cotizacion ?? '')
+  : (prefill?.cotizacion || (monedaInicial === 'PES' ? '1.0000' : ''))
+
 const form = reactive({
   clienteId: old.cliente_id || prefill?.cliente_id || '',
   clienteNombre: old.cliente_nombre || prefill?.cliente_nombre || '',
@@ -72,8 +85,9 @@ const form = reactive({
   puntoVenta: String(old.punto_venta || prefill?.punto_venta || props.data.defaultPuntoVenta || 1),
   concepto: Number(old.concepto || prefill?.concepto || 1),
   fecha: fechaInicial,
-  moneda: old.moneda || prefill?.moneda || 'PES',
-  cotizacion: old.cotizacion || prefill?.cotizacion || '1.0000',
+  moneda: monedaInicial,
+  cotizacion: cotizacionInicial,
+  observaciones: old.observaciones ?? '',
   referenciaExterna: old.referencia_externa || props.data.referenciaExterna || '',
   // Fechas de servicio (ARCA 10049). Con concepto 2 o 3 son obligatorias.
   fechaServicioDesde: servicioDesdeInicial || firstDayOfMonth(fechaInicial),
@@ -139,35 +153,52 @@ const validRate = (value) => {
   return parsed !== null && parsed > 0n
 }
 
-// Cambio de moneda en un formulario prellenado desde viaje. Si el prefill vino
-// en dólares o euros y se pasa a pesos, los precios se convierten con la
-// cotización vigente (BigInt, half-up a 4 decimales). Si vuelve a la moneda
-// prellenada, se restauran los precios originales. El camino de `old` tras un
-// error de validación no se toca.
+// Cambio de moneda. Primero, en un formulario prellenado desde viaje en
+// moneda extranjera, los precios se convierten con la cotización vigente
+// (BigInt, half-up a 4 decimales) o se restauran al volver a la moneda
+// prellenada; el camino de `old` tras un error no convierte. Después se
+// ajusta el tipo de cambio: en pesos queda 1.0000; en moneda extranjera, si
+// el campo está vacío o quedó en 1.0000, se vacía para exigir una tasa real
+// (salvo que sea la cotización real del prellenado, que se conserva).
 const onMonedaChange = (event) => {
-  if (!prefilled || !prefillLines || oldLines) return
-
-  const prefillCurrency = prefill?.moneda ?? ''
-  if (prefillCurrency !== 'DOL' && prefillCurrency !== 'EUR') return
-
   const next = String(event.target.value ?? '')
 
-  if (next === 'PES') {
-    const rate = validRate(form.cotizacion) ? form.cotizacion : (prefill?.cotizacion ?? '')
-    lines.value.forEach((line) => {
-      const converted = multiplyPriceByRate(line.precioUnitario, rate)
-      if (converted !== null) line.precioUnitario = converted
-    })
+  if (prefilled && prefillLines && !oldLines) {
+    const prefillCurrency = prefill?.moneda ?? ''
 
+    if ((prefillCurrency === 'DOL' || prefillCurrency === 'EUR')) {
+      if (next === 'PES') {
+        const rate = validRate(form.cotizacion) ? form.cotizacion : (prefill?.cotizacion ?? '')
+        lines.value.forEach((line) => {
+          const converted = multiplyPriceByRate(line.precioUnitario, rate)
+          if (converted !== null) line.precioUnitario = converted
+        })
+      } else if (next === prefillCurrency) {
+        lines.value.forEach((line, index) => {
+          if (index < originalPrefillPrices.length) {
+            line.precioUnitario = originalPrefillPrices[index]
+          }
+        })
+      }
+    }
+  }
+
+  if (next === 'PES') {
+    form.cotizacion = '1.0000'
     return
   }
 
-  if (next === prefillCurrency) {
-    lines.value.forEach((line, index) => {
-      if (index < originalPrefillPrices.length) {
-        line.precioUnitario = originalPrefillPrices[index]
-      }
-    })
+  if (next !== '') {
+    const parsed = parseScaled(form.cotizacion, 4)
+    if (String(form.cotizacion ?? '').trim() === '' || parsed === 10000n) {
+      const prefillRate = parseScaled(prefill?.cotizacion, 4)
+      const conservarPrefill = next === (prefill?.moneda ?? '')
+        && prefillRate !== null
+        && prefillRate > 0n
+        && prefillRate !== 10000n
+
+      form.cotizacion = conservarPrefill ? String(prefill.cotizacion) : ''
+    }
   }
 }
 
@@ -249,17 +280,28 @@ const lineImporte = (line) => formatCents(lineImporteCents({
 
 const sinAlicuotas = computed(() => alicuotas.value.length === 0)
 const clienteBloqueado = computed(() => form.puedeFacturar === false)
+const cotizacionValida = computed(() => {
+  if (form.moneda === 'PES') return true
+
+  const parsed = parseScaled(form.cotizacion, 4)
+
+  return parsed !== null && parsed > 0n && parsed !== 10000n
+})
+const observacionesValidas = computed(() => richTextLength(form.observaciones ?? '') <= RICHTEXT_MAX)
 const lineasValidas = computed(() => lines.value.length > 0 && lines.value.every((line) => {
   const cantidad = parseScaled(line.cantidad, 4)
   const precio = parseScaled(line.precioUnitario, 4)
 
-  return String(line.descripcion ?? '').trim() !== ''
+  return richTextToPlain(line.descripcion ?? '').trim() !== ''
+    && richTextLength(line.descripcion ?? '') <= RICHTEXT_MAX
     && line.alicuotaIvaId !== '' && line.alicuotaIvaId !== null
     && cantidad !== null && cantidad >= 0n
     && precio !== null && precio >= 0n
 }))
 const canSubmit = computed(() => Boolean(form.clienteId)
   && lineasValidas.value
+  && cotizacionValida.value
+  && observacionesValidas.value
   && !sinAlicuotas.value
   && !clienteBloqueado.value)
 </script>
@@ -388,8 +430,10 @@ const canSubmit = computed(() => Boolean(form.clienteId)
           </label>
 
           <label v-if="form.moneda !== 'PES'" class="block">
-            <span class="mb-1 block text-xs font-semibold text-ink-muted">Cotización</span>
-            <input v-model="form.cotizacion" type="text" inputmode="decimal" name="cotizacion" required :class="fieldClass" />
+            <span class="mb-1 block text-xs font-semibold text-ink-muted">Tipo de cambio</span>
+            <input v-model="form.cotizacion" type="text" inputmode="decimal" name="cotizacion" required placeholder="Ej. 1180,50" :class="fieldClass" data-testid="comprobante-cotizacion" />
+            <span class="mt-1.5 block text-xs text-ink-muted">Cotización en pesos de la moneda extranjera. Obligatoria cuando la moneda no es pesos.</span>
+            <span v-if="!cotizacionValida" class="mt-1.5 block text-xs font-semibold text-danger-strong" data-testid="cotizacion-invalida">Ingresá el tipo de cambio real del comprobante para continuar.</span>
           </label>
           <input v-else type="hidden" name="cotizacion" value="1.0000" />
         </div>
@@ -408,6 +452,7 @@ const canSubmit = computed(() => Boolean(form.clienteId)
       </PanelCard>
 
       <div class="mt-4 grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_22rem]">
+        <div class="space-y-4">
         <PanelCard title="Renglones" :count="lines.length">
           <template #header-actions>
             <button type="button" :class="secondaryButton" data-testid="agregar-renglon" @click="addLine">Agregar renglón</button>
@@ -420,10 +465,18 @@ const canSubmit = computed(() => Boolean(form.clienteId)
                 <button v-if="lines.length > 1" type="button" class="text-xs font-semibold text-danger-strong hover:underline" @click="removeLine(index)">Quitar</button>
               </div>
               <div class="mt-2 grid gap-3 sm:grid-cols-2 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.2fr)]">
-                <label class="block lg:col-span-4">
+                <div class="block lg:col-span-4">
                   <span class="mb-1 block text-xs font-semibold text-ink-muted">Descripción</span>
-                  <input v-model="line.descripcion" :name="`renglones[${index}][descripcion]`" maxlength="255" required :class="fieldClass" />
-                </label>
+                  <RichTextEditor
+                    v-model="line.descripcion"
+                    :name="`renglones[${index}][descripcion]`"
+                    :id="`renglon-${index}-descripcion`"
+                    :test-id="`renglon-${index}-descripcion`"
+                    placeholder="Describí el servicio o el producto"
+                    aria-label="Descripción del renglón"
+                  />
+                  <span class="mt-1.5 block text-xs text-ink-muted">Podés escribir varias líneas. Usá negrita, cursiva, subrayado o tamaño de letra.</span>
+                </div>
                 <label class="block">
                   <span class="mb-1 block text-xs font-semibold text-ink-muted">Cantidad</span>
                   <input v-model="line.cantidad" type="text" inputmode="decimal" :name="`renglones[${index}][cantidad]`" required placeholder="1" :class="fieldClass" />
@@ -448,6 +501,22 @@ const canSubmit = computed(() => Boolean(form.clienteId)
             </article>
           </div>
         </PanelCard>
+
+        <PanelCard title="Observaciones">
+          <div>
+            <span class="mb-1 block text-xs font-semibold text-ink-muted">Observaciones</span>
+            <RichTextEditor
+              v-model="form.observaciones"
+              name="observaciones"
+              data-testid="comprobante-observaciones"
+              test-id="comprobante-observaciones"
+              placeholder="Agregá observaciones para el cliente (opcional)"
+              aria-label="Observaciones"
+            />
+            <span class="mt-1.5 block text-xs text-ink-muted">Opcional. Se muestra en la ficha y en el PDF del comprobante.</span>
+          </div>
+        </PanelCard>
+        </div>
 
         <aside class="space-y-4">
           <PanelCard title="Netos" data-testid="netos-panel">

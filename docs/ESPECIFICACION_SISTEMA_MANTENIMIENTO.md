@@ -813,8 +813,8 @@ Incluye camiones con mantenimiento y sin viajes cerrados.
 | `facturacion_numeraciones` | Numeración vigente por empresa, tipo y punto de venta. **Dejó de ser obligatoria:** la numeración la asigna ARCA al autorizar (ver abajo); la fila se conserva como referencia histórica del diseño anterior. | id, empresa_id, tipo_comprobante, punto_venta, ultimo_numero, version, actualizado_at |
 | `facturacion_conexiones` | Conexión de cada empresa con la API de facturación del Portal Vogel: URL base, ambiente y API key cifrada. Una fila por empresa. | id, empresa_id (único), base_url, ambiente, api_key_cifrada, timeout_segundos, activo, created_at, updated_at |
 | `facturacion_clientes` | Clientes del circuito de facturación. | id, empresa_id, codigo, nombre, cuit, email, condicion, limite_credito, saldo, activo |
-| `comprobantes_venta` | Encabezado del comprobante y su estado. | id, empresa_id, cliente_id, tipo_comprobante, punto_venta, numero, fecha, forma_pago_id, bonificacion_id, subtotal, bonificacion, iva, impuestos, dgr, total, estado, cae, cae_vencimiento, fecha_vencimiento_pago, observaciones, anulado, anulacion_motivo, created_at, updated_at |
-| `comprobantes_venta_detalle` | Renglones del comprobante. | id, comprobante_id, secuencia, descripcion, cantidad, precio_unitario, descuento, importe, equipo_id, origen_descripcion |
+| `comprobantes_venta` | Encabezado del comprobante y su estado. `observaciones` es el texto enriquecido del usuario (HTML restringido: negrita, cursiva, subrayado y tamaño de letra, hasta 5000 caracteres visibles; el detalle de respuesta de ARCA vive en `comprobantes_venta_estados.detalle` y nunca la reemplaza). | id, empresa_id, cliente_id, tipo_comprobante, punto_venta, numero, fecha, forma_pago_id, bonificacion_id, subtotal, bonificacion, iva, impuestos, dgr, total, estado, cae, cae_vencimiento, fecha_vencimiento_pago, observaciones, anulado, anulacion_motivo, created_at, updated_at |
+| `comprobantes_venta_detalle` | Renglones del comprobante. `descripcion` es `TEXT`: texto enriquecido multilínea (negrita, cursiva, subrayado y tamaño de letra) de hasta 5000 caracteres visibles por renglón. | id, comprobante_id, secuencia, descripcion, cantidad, precio_unitario, descuento, importe, equipo_id, origen_descripcion |
 | `comprobantes_venta_estados` | Historial de estados y consultas a ARCA. | id, comprobante_id, estado, fecha, detalle |
 
 **Motivo del diseño:** ARCA es la fuente de verdad de la numeración. Mantenimiento no reserva ni envía número:
@@ -829,6 +829,19 @@ externa, y el adaptador (`VogelPortalArcaGateway`) vive en infraestructura y hab
 del Portal Vogel, que a su vez habla con ARCA. Esto permite probar el circuito completo de facturación sin
 llamar a la autoridad de aplicación. No existe una operación de anulación: un comprobante con CAE se revierte
 emitiendo una nota de crédito con el comprobante asociado, que se autoriza con el mismo `authorize()`.
+
+**Detalle y observaciones con texto enriquecido.** La descripción de cada renglón y las observaciones del
+comprobante admiten un subconjunto HTML básico (negrita, cursiva, subrayado, tamaño de letra y saltos de línea),
+saneado por el value object de dominio `TextoEnriquecido` —única fuente de verdad de la allowlist y de la salida
+canónica— y se muestran con formato en la ficha y en el PDF. ARCA (WSFEv1) no recibe descripciones ni
+observaciones por ítem: es almacenamiento local, ficha y PDF. El detalle de respuesta de ARCA se guarda solo en
+el historial `comprobantes_venta_estados.detalle`; ningún resultado de ARCA (autorizado, rechazado, pendiente o
+error) pisa las observaciones del usuario.
+
+**Moneda extranjera: tipo de cambio real obligatorio.** Cuando la moneda no es pesos (USD/EUR), la cotización
+es obligatoria y no puede quedar en 1,0000: el formulario deja el campo vacío al pasar a moneda extranjera y el
+servidor rechaza tanto el valor vacío como el 1,0000, exigiendo la cotización real en pesos. Un prellenado de
+viaje en moneda extranjera conserva la cotización de los tramos.
 
 **Importes en `DECIMAL`, nunca en punto flotante.** En el módulo de facturación el redondeo es parte de la regla: los
 importes se guardan con dos decimales y los cálculos intermedios con cuatro, redondeando una sola vez al resultado.

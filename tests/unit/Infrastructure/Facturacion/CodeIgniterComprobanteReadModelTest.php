@@ -111,6 +111,8 @@ final class CodeIgniterComprobanteReadModelTest extends TestCase
         self::assertSame('21.00', $ficha['imp_iva']);
         self::assertSame('121.00', $ficha['imp_total']);
         self::assertCount(2, $ficha['renglones']);
+        self::assertSame('<strong>Servicio</strong> de transporte', $ficha['renglones'][0]['descripcion'], 'La descripción vuelve como HTML canónico saneado.');
+        self::assertSame('<u>Conforme</u>', $ficha['observaciones'], 'Las observaciones del usuario vuelven saneadas, sin el script almacenado.');
         self::assertSame('21.000', $ficha['renglones'][0]['alicuota_porcentaje']);
         self::assertSame('PAWLUK DUBLIN, MARIELA ELISA', $ficha['emisor']['razon_social']);
         self::assertSame('23280597864', $ficha['emisor']['cuit']);
@@ -143,6 +145,7 @@ final class CodeIgniterComprobanteReadModelTest extends TestCase
         self::assertSame('10016', $ficha['codigo_resultado']);
         self::assertSame('10016', $ficha['historial'][0]['codigo']);
         self::assertSame('El comprobante no cumple con los requisitos.', $ficha['historial'][0]['detalle']);
+        self::assertSame('Nota del usuario al emitir', $ficha['observaciones'], 'La observación del usuario es distinta del detalle de ARCA del historial.');
     }
 
     public function testAutocompleteFiltraPorEmpresaYCalculaPuedeFacturar(): void
@@ -211,7 +214,7 @@ final class CodeIgniterComprobanteReadModelTest extends TestCase
         $this->database->query(
             'CREATE TABLE comprobantes_venta_detalle ('
             . 'id INTEGER PRIMARY KEY, comprobante_id INTEGER NOT NULL, secuencia INT NOT NULL, '
-            . 'descripcion VARCHAR(255) NOT NULL, cantidad DECIMAL(18,4) NOT NULL, '
+            . 'descripcion TEXT NOT NULL, cantidad DECIMAL(18,4) NOT NULL, '
             . 'precio_unitario DECIMAL(18,4) NOT NULL, importe DECIMAL(18,2) NOT NULL, '
             . 'alicuota_iva_id INT NULL, alicuota_porcentaje DECIMAL(6,3) NULL, equipo_id INT NULL)'
         );
@@ -249,7 +252,7 @@ final class CodeIgniterComprobanteReadModelTest extends TestCase
                 'fecha_vencimiento_pago' => '2026-12-11',
                 'imp_neto' => '100.00', 'imp_iva' => '21.00', 'imp_trib' => '0.00', 'imp_tot_conc' => '0.00',
                 'imp_op_ex' => '0.00', 'estado' => 'AUTORIZADO', 'cae' => '74123456789012',
-                'cae_vencimiento' => '2026-12-11', 'observaciones' => null, 'anulado' => 0,
+                'cae_vencimiento' => '2026-12-11', 'observaciones' => '<script>alert(1)</script><u>Conforme</u>', 'anulado' => 0,
                 'anulacion_motivo' => null,
                 'emisor_cuit' => '23280597864', 'emisor_razon_social' => 'PAWLUK DUBLIN, MARIELA ELISA',
                 'emisor_domicilio' => 'Concepción del Uruguay 2064', 'emisor_condicion_iva_id' => 1,
@@ -264,7 +267,7 @@ final class CodeIgniterComprobanteReadModelTest extends TestCase
                 'imp_neto' => '0.00', 'imp_iva' => '0.00', 'imp_trib' => '0.00', 'imp_tot_conc' => '0.00',
                 'imp_op_ex' => '0.00', 'estado' => 'RECHAZADO', 'cae' => null, 'cae_vencimiento' => null,
                 'fecha_servicio_desde' => null, 'fecha_servicio_hasta' => null, 'fecha_vencimiento_pago' => null,
-                'observaciones' => 'El comprobante no cumple con los requisitos.', 'anulado' => 0,
+                'observaciones' => 'Nota del usuario al emitir', 'anulado' => 0,
                 'anulacion_motivo' => null,
                 'emisor_cuit' => null, 'emisor_razon_social' => null, 'emisor_domicilio' => null,
                 'emisor_condicion_iva_id' => null, 'emisor_ingresos_brutos' => null,
@@ -300,7 +303,7 @@ final class CodeIgniterComprobanteReadModelTest extends TestCase
             ],
         ]);
         $this->database->table('comprobantes_venta_detalle')->insertBatch([
-            ['id' => 1, 'comprobante_id' => 100, 'secuencia' => 1, 'descripcion' => 'Servicio de transporte', 'cantidad' => '1.0000', 'precio_unitario' => '100.0000', 'importe' => '100.00', 'alicuota_iva_id' => 2, 'alicuota_porcentaje' => '21.000', 'equipo_id' => null],
+            ['id' => 1, 'comprobante_id' => 100, 'secuencia' => 1, 'descripcion' => '<b>Servicio</b> de transporte', 'cantidad' => '1.0000', 'precio_unitario' => '100.0000', 'importe' => '100.00', 'alicuota_iva_id' => 2, 'alicuota_porcentaje' => '21.000', 'equipo_id' => null],
             ['id' => 2, 'comprobante_id' => 100, 'secuencia' => 2, 'descripcion' => 'Flete adicional', 'cantidad' => '1.0000', 'precio_unitario' => '0.0000', 'importe' => '0.00', 'alicuota_iva_id' => 1, 'alicuota_porcentaje' => '0.000', 'equipo_id' => null],
         ]);
         $this->database->table('comprobantes_venta_estados')->insertBatch([

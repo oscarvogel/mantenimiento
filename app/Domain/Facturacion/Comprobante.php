@@ -60,7 +60,7 @@ final class Comprobante
 
     private ?DateTimeImmutable $fechaVencimientoPago;
 
-    private ?string $observaciones;
+    private ?TextoEnriquecido $observaciones;
 
     /** @var list<DetalleComprobante> */
     private readonly array $renglones;
@@ -212,7 +212,7 @@ final class Comprobante
         $this->fechaServicioDesde = $fechaServicioDesde;
         $this->fechaServicioHasta = $fechaServicioHasta;
         $this->fechaVencimientoPago = $fechaVencimientoPago;
-        $this->observaciones = self::limpiar($observaciones);
+        $this->observaciones = self::textoObservaciones($observaciones);
         $this->renglones = array_values($renglones);
         $this->historial = $historial;
     }
@@ -238,7 +238,15 @@ final class Comprobante
         ?DateTimeImmutable $fechaServicioDesde = null,
         ?DateTimeImmutable $fechaServicioHasta = null,
         ?DateTimeImmutable $fechaVencimientoPago = null,
+        ?string $observaciones = null,
     ): self {
+        if ($observaciones !== null) {
+            $texto = TextoEnriquecido::desde($observaciones);
+            if ($texto->longitud() > TextoEnriquecido::MAX_CARACTERES) {
+                throw new DomainException('Las observaciones admiten hasta 5000 caracteres.');
+            }
+        }
+
         $calculo = (new CalculoDeNetos())->calcular($renglones);
         [$fechaServicioDesde, $fechaServicioHasta, $fechaVencimientoPago] = self::fechasDeServicio(
             $concepto,
@@ -273,7 +281,7 @@ final class Comprobante
             fechaServicioDesde: $fechaServicioDesde,
             fechaServicioHasta: $fechaServicioHasta,
             fechaVencimientoPago: $fechaVencimientoPago,
-            observaciones: null,
+            observaciones: $observaciones,
             historial: [],
         );
     }
@@ -371,7 +379,8 @@ final class Comprobante
         $this->cae = $cae;
         $this->caeVencimiento = $caeVencimiento;
         $this->estado = self::AUTORIZADO;
-        $this->observaciones = self::limpiar($detalle);
+        // El detalle de ARCA vive solo en el historial: las observaciones del
+        // usuario nunca se pisan con el resultado de la autorización.
         $this->historial[] = new EstadoComprobante(self::AUTORIZADO, $ahora, $codigo, $detalle);
     }
 
@@ -508,9 +517,10 @@ final class Comprobante
         return $this->fechaVencimientoPago;
     }
 
+    /** HTML canónico de las observaciones del usuario, o null si no hay. */
     public function observaciones(): ?string
     {
-        return $this->observaciones;
+        return $this->observaciones?->html();
     }
 
     /** @return list<DetalleComprobante> */
@@ -574,15 +584,26 @@ final class Comprobante
         $this->cae = null;
         $this->caeVencimiento = null;
         $this->estado = $estado;
-        $this->observaciones = self::limpiar($detalle);
+        // Igual que en `autorizar()`: el detalle de ARCA queda solo en el
+        // historial y no reemplaza las observaciones del usuario.
         $this->historial[] = new EstadoComprobante($estado, $ahora, $codigo, $detalle);
     }
 
-    private static function limpiar(?string $valor): ?string
+    /**
+     * Observaciones al construir/reconstituir: se sanean sin validar la
+     * longitud, para que un texto legado largo no rompa la lectura de un
+     * comprobante existente. La validación de los 5000 caracteres vive en
+     * `crearBorrador()`.
+     */
+    private static function textoObservaciones(?string $observaciones): ?TextoEnriquecido
     {
-        $valor = $valor === null ? null : trim($valor);
+        if ($observaciones === null) {
+            return null;
+        }
 
-        return $valor === '' ? null : $valor;
+        $texto = TextoEnriquecido::desde($observaciones);
+
+        return $texto->esVacio() ? null : $texto;
     }
 
     /**

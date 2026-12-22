@@ -6,6 +6,7 @@ namespace App\Infrastructure\Facturacion;
 
 use App\Application\Facturacion\Port\ComprobantePdfRenderer;
 use App\Domain\Facturacion\Decimal;
+use App\Domain\Facturacion\TextoEnriquecido;
 use Endroid\QrCode\QrCode;
 use Endroid\QrCode\Writer\PngWriter;
 use FPDF;
@@ -182,12 +183,7 @@ final class FpdfComprobantePdfGenerator implements ComprobantePdfRenderer
         $this->renglones($pdf, $renglones, $header);
 
         if (($header['observaciones'] ?? null) !== null && $header['observaciones'] !== '') {
-            $this->asegurarEspacio($pdf, 16);
-            $pdf->Ln(2);
-            $pdf->SetFont('Arial', 'I', 7.5);
-            $pdf->SetTextColor(80, 90, 100);
-            $pdf->MultiCell(0, 4, $pdf->encode('Observaciones: ' . (string) $header['observaciones']), 0, 'L');
-            $pdf->SetTextColor(30, 30, 30);
+            $this->observaciones($pdf, (string) $header['observaciones']);
         }
 
         // Los totales van una sola vez, anclados al pie de la última página.
@@ -404,25 +400,26 @@ final class FpdfComprobantePdfGenerator implements ComprobantePdfRenderer
     }
 
     /**
+     * Dibuja un renglón con su descripción enriquecida. Si la descripción no
+     * entra en la página, se dibuja en fragmentos: las columnas numéricas van
+     * solo en el primero y cada fragmento cierra con su separador.
+     *
      * @param list<array{0:string,1:float,2:string}> $columnas
      * @param array<string,mixed> $renglon
      */
     private function filaRenglon(FPDF $pdf, array $columnas, array $renglon, bool $discriminaIva): void
     {
         $descripcion = (string) ($renglon['descripcion'] ?? '');
-        $lineHeight = 4.4;
-        $anchoDescripcion = $columnas[1][1] - 2;
-        $alto = max(7, $this->cantidadLineas($pdf, $descripcion, $anchoDescripcion) * $lineHeight + 2.4);
+        $anchoTexto = $columnas[1][1] - 2;
 
-        $pagina = $pdf->PageNo();
-        $this->asegurarEspacio($pdf, $alto + 2);
-
-        if ($pdf->PageNo() !== $pagina) {
-            $this->encabezadoTabla($pdf, $columnas);
+        $lineasLogicas = TextoEnriquecido::desde($descripcion)->lineas();
+        if ($lineasLogicas === []) {
+            $lineasLogicas = [[]];
         }
+        $visuales = $this->envolver($pdf, $lineasLogicas, $anchoTexto, 8.0);
+        $total = count($visuales);
 
         $x = 10;
-        $y = $pdf->GetY();
         $posiciones = [];
         $anchoTabla = 0;
         foreach ($columnas as $columna) {
@@ -430,19 +427,6 @@ final class FpdfComprobantePdfGenerator implements ComprobantePdfRenderer
             $x += $columna[1];
             $anchoTabla += $columna[1];
         }
-
-        $pdf->SetDrawColor(226, 231, 237);
-        $pdf->SetTextColor(30, 40, 52);
-
-        // Código = número de renglón.
-        $pdf->SetFont('Arial', '', 8);
-        $pdf->SetXY($posiciones[0], $y);
-        $pdf->Cell($columnas[0][1], $alto, $pdf->encode((string) ($renglon['secuencia'] ?? '')), 0, 0, 'L');
-
-        // Descripción con salto de línea: la fila crece en alto.
-        $pdf->SetXY($posiciones[1], $y);
-        $pdf->MultiCell($columnas[1][1], $lineHeight, $pdf->encode($descripcion), 0, 'L');
-        $pdf->SetFont('Arial', '', 8);
 
         $valores = [
             $this->cantidad($renglon['cantidad'] ?? 0),
@@ -453,17 +437,382 @@ final class FpdfComprobantePdfGenerator implements ComprobantePdfRenderer
         }
         $valores[] = $this->importe($renglon['importe'] ?? 0);
 
-        $indice = 2;
-        foreach ($valores as $valor) {
-            $pdf->SetXY($posiciones[$indice], $y);
-            $pdf->Cell($columnas[$indice][1], $alto, $pdf->encode($valor), 0, 0, 'R');
-            $indice++;
+        // Espacio útil de una página nueva luego del encabezado fiscal (y=47.5
+        // en `encabezado()`) y del encabezado de tabla (7 mm).
+        $altoPaginaNueva = ($pdf->GetPageHeight() - 44) - 54.5;
+
+        $indice = 0;
+        $primerFragmento = true;
+        $movidoEntero = false;
+
+        while ($indice < $total) {
+            $sumaRestante = 0.0;
+            for ($i = $indice; $i < $total; $i++) {
+                $sumaRestante += $visuales[$i]['alto'];
+            }
+            $altoRestante = $sumaRestante + 2.4;
+            if ($primerFragmento) {
+                $altoRestante = max(7, $altoRestante);
+            }
+
+            $disponible = ($pdf->GetPageHeight() - 44) - $pdf->GetY();
+
+            if ($altoRestante <= $disponible) {
+                $this->dibujarFragmento(
+                    $pdf,
+                    $columnas,
+                    $posiciones,
+                    $anchoTabla,
+                    array_slice($visuales, $indice),
+                    $altoRestante,
+                    $valores,
+                    (string) ($renglon['secuencia'] ?? ''),
+                    $primerFragmento,
+                    $primerFragmento,
+                );
+
+                break;
+            }
+
+            // El renglón entra en una página nueva: se mueve entero, como siempre.
+            if ($primerFragmento && ! $movidoEntero && $altoRestante <= $altoPaginaNueva) {
+                $pdf->AddPage();
+                $this->encabezadoTabla($pdf, $columnas);
+                $movidoEntero = true;
+
+                continue;
+            }
+
+            // Fragmentar: tantas líneas visuales como entren en el espacio útil.
+            $cantidad = 0;
+            $suma = 0.0;
+            while ($indice + $cantidad < $total && $suma + $visuales[$indice + $cantidad]['alto'] + 2.4 <= $disponible) {
+                $suma += $visuales[$indice + $cantidad]['alto'];
+                $cantidad++;
+            }
+
+            if ($cantidad === 0) {
+                $pdf->AddPage();
+                $this->encabezadoTabla($pdf, $columnas);
+
+                continue;
+            }
+
+            $this->dibujarFragmento(
+                $pdf,
+                $columnas,
+                $posiciones,
+                $anchoTabla,
+                array_slice($visuales, $indice, $cantidad),
+                $suma + 2.4,
+                $valores,
+                (string) ($renglon['secuencia'] ?? ''),
+                $primerFragmento,
+                false,
+            );
+
+            $indice += $cantidad;
+            $primerFragmento = false;
+
+            if ($indice < $total) {
+                $pdf->AddPage();
+                $this->encabezadoTabla($pdf, $columnas);
+            }
+        }
+    }
+
+    /**
+     * Dibuja un fragmento del renglón: la descripción con formato, alineada
+     * por línea base, y el separador al cierre del fragmento.
+     *
+     * @param list<array{0:string,1:float,2:string}> $columnas
+     * @param list<float> $posiciones
+     * @param list<array{segmentos:list<array{texto:string,estilo:string,pt:float}>,alto:float,maxPt:float}> $lineasVisuales
+     * @param list<string> $valores
+     */
+    private function dibujarFragmento(
+        FPDF $pdf,
+        array $columnas,
+        array $posiciones,
+        float $anchoTabla,
+        array $lineasVisuales,
+        float $alto,
+        array $valores,
+        string $secuencia,
+        bool $primerFragmento,
+        bool $renglonCompletoEnEsteFragmento,
+    ): void {
+        $y = $pdf->GetY();
+
+        $pdf->SetDrawColor(226, 231, 237);
+        $pdf->SetTextColor(30, 40, 52);
+
+        if ($primerFragmento) {
+            $altoNumerico = $renglonCompletoEnEsteFragmento
+                ? $alto
+                : max(7, $lineasVisuales[0]['alto'] ?? 7);
+
+            // Código = número de renglón.
+            $pdf->SetFont('Arial', '', 8);
+            $pdf->SetXY($posiciones[0], $y);
+            $pdf->Cell($columnas[0][1], $altoNumerico, $pdf->encode($secuencia), 0, 0, 'L');
+
+            $indice = 2;
+            foreach ($valores as $valor) {
+                $pdf->SetFont('Arial', '', 8);
+                $pdf->SetXY($posiciones[$indice], $y);
+                $pdf->Cell($columnas[$indice][1], $altoNumerico, $pdf->encode($valor), 0, 0, 'R');
+                $indice++;
+            }
         }
 
-        // Un único separador por renglón, a la altura del renglón más alto:
-        // la descripción multilínea no dibuja su propia línea a otra altura.
+        $yLinea = $y;
+        foreach ($lineasVisuales as $linea) {
+            $this->dibujarLineaVisual(
+                $pdf,
+                $linea,
+                $posiciones[1] + 1,
+                $yLinea + $linea['alto'] / 2 + ($linea['maxPt'] / 2.835) * 0.35,
+            );
+            $yLinea += $linea['alto'];
+        }
+
+        $pdf->SetFont('Arial', '', 8);
+        $pdf->SetDrawColor(226, 231, 237);
         $pdf->Line(10, $y + $alto, 10 + $anchoTabla, $y + $alto);
         $pdf->SetY($y + $alto);
+    }
+
+    /**
+     * Observaciones del usuario con formato, a ancho completo y antes de los
+     * totales. El encabezado fiscal se repite en cada página por `Header()`.
+     */
+    private function observaciones(FPDF $pdf, string $observaciones): void
+    {
+        $texto = TextoEnriquecido::desde($observaciones);
+        if ($texto->esVacio()) {
+            return;
+        }
+
+        $visuales = $this->envolver($pdf, $texto->lineas(), 190.0, 7.5);
+
+        $this->asegurarEspacio($pdf, 11);
+        $pdf->Ln(2);
+        $pdf->SetFont('Arial', '', 7.5);
+        $pdf->SetTextColor(80, 90, 100);
+        $pdf->Cell(0, 4.5, $pdf->encode('Observaciones:'), 0, 1, 'L');
+        $pdf->SetTextColor(30, 30, 30);
+
+        foreach ($visuales as $linea) {
+            if ($pdf->GetY() + $linea['alto'] > $pdf->GetPageHeight() - 44) {
+                $pdf->AddPage();
+            }
+
+            $y = $pdf->GetY();
+            $this->dibujarLineaVisual(
+                $pdf,
+                $linea,
+                10,
+                $y + $linea['alto'] / 2 + ($linea['maxPt'] / 2.835) * 0.35,
+            );
+            $pdf->SetY($y + $linea['alto']);
+        }
+
+        $pdf->SetFont('Arial', '', 8);
+        $pdf->SetTextColor(30, 30, 30);
+    }
+
+    /**
+     * @param array{segmentos:list<array{texto:string,estilo:string,pt:float}>,alto:float,maxPt:float} $linea
+     */
+    private function dibujarLineaVisual(FPDF $pdf, array $linea, float $xInicio, float $baseline): void
+    {
+        $x = $xInicio;
+        foreach ($linea['segmentos'] as $segmento) {
+            $pdf->SetFont('Arial', $segmento['estilo'], $segmento['pt']);
+            $ancho = $pdf->GetStringWidth($pdf->encode($segmento['texto']));
+            $pdf->Text($x, $baseline, $pdf->encode($segmento['texto']));
+            $x += $ancho;
+        }
+    }
+
+    /**
+     * Envuelve las líneas lógicas del texto enriquecido al ancho dado,
+     * cortando por palabras (y por caracteres una palabra más ancha que la
+     * columna), con la fuente real de cada run.
+     *
+     * @param list<list<array{texto:string,negrita:bool,cursiva:bool,subrayado:bool,tamano:?int}>> $lineasLogicas
+     * @return list<array{segmentos:list<array{texto:string,estilo:string,pt:float}>,alto:float,maxPt:float}>
+     */
+    private function envolver(FPDF $pdf, array $lineasLogicas, float $anchoMax, float $basePt): array
+    {
+        $visuales = [];
+
+        foreach ($lineasLogicas as $lineaLogica) {
+            $segmentos = [];
+            $anchoActual = 0.0;
+            $pendientes = [];
+            $anchoPendiente = 0.0;
+
+            $cerrarLinea = function (bool $forzarVacia = false) use (&$visuales, &$segmentos, &$anchoActual, &$pendientes, &$anchoPendiente, $basePt): void {
+                if ($segmentos === [] && ! $forzarVacia) {
+                    $pendientes = [];
+                    $anchoPendiente = 0.0;
+
+                    return;
+                }
+
+                $maxPt = $basePt;
+                foreach ($segmentos as $segmento) {
+                    $maxPt = max($maxPt, $segmento['pt']);
+                }
+
+                $visuales[] = [
+                    'segmentos' => $segmentos,
+                    'alto' => round(max(4.4, $maxPt * 0.55), 1),
+                    'maxPt' => $maxPt,
+                ];
+                $segmentos = [];
+                $anchoActual = 0.0;
+                $pendientes = [];
+                $anchoPendiente = 0.0;
+            };
+
+            $tokens = [];
+            foreach ($lineaLogica as $run) {
+                [$estilo, $pt] = $this->estiloRun($run, $basePt);
+                $textoRun = str_replace("\t", ' ', $run['texto']);
+                if (preg_match_all('/[^ ]+| +/u', $textoRun, $coincidencias) > 0) {
+                    foreach ($coincidencias[0] as $parte) {
+                        $tokens[] = [
+                            'texto' => $parte,
+                            'espacio' => str_starts_with($parte, ' '),
+                            'estilo' => $estilo,
+                            'pt' => $pt,
+                        ];
+                    }
+                } elseif ($textoRun !== '') {
+                    $tokens[] = ['texto' => $textoRun, 'espacio' => false, 'estilo' => $estilo, 'pt' => $pt];
+                }
+            }
+
+            foreach ($tokens as $token) {
+                if ($token['espacio']) {
+                    if ($segmentos !== []) {
+                        $pendientes[] = ['texto' => $token['texto'], 'estilo' => $token['estilo'], 'pt' => $token['pt']];
+                        $anchoPendiente += $this->anchoSegmento($pdf, $token['texto'], $token['estilo'], $token['pt']);
+                    }
+
+                    continue;
+                }
+
+                $anchoPalabra = $this->anchoSegmento($pdf, $token['texto'], $token['estilo'], $token['pt']);
+
+                if ($segmentos !== [] && $anchoActual + $anchoPendiente + $anchoPalabra > $anchoMax) {
+                    $cerrarLinea();
+                }
+
+                if ($segmentos === []) {
+                    $pendientes = [];
+                    $anchoPendiente = 0.0;
+
+                    $restante = $token['texto'];
+                    while ($restante !== '') {
+                        $anchoRestante = $this->anchoSegmento($pdf, $restante, $token['estilo'], $token['pt']);
+                        if ($anchoRestante <= $anchoMax) {
+                            $this->agregarSegmento($segmentos, $restante, $token['estilo'], $token['pt']);
+                            $anchoActual += $anchoRestante;
+                            break;
+                        }
+
+                        $prefijo = $this->prefijoQueEntra($pdf, $restante, $token['estilo'], $token['pt'], $anchoMax);
+                        $this->agregarSegmento($segmentos, $prefijo, $token['estilo'], $token['pt']);
+                        $anchoActual += $this->anchoSegmento($pdf, $prefijo, $token['estilo'], $token['pt']);
+                        $cerrarLinea();
+                        $restante = mb_substr($restante, mb_strlen($prefijo));
+                    }
+
+                    continue;
+                }
+
+                foreach ($pendientes as $pendiente) {
+                    $this->agregarSegmento($segmentos, $pendiente['texto'], $pendiente['estilo'], $pendiente['pt']);
+                }
+                $anchoActual += $anchoPendiente;
+                $pendientes = [];
+                $anchoPendiente = 0.0;
+
+                $this->agregarSegmento($segmentos, $token['texto'], $token['estilo'], $token['pt']);
+                $anchoActual += $anchoPalabra;
+            }
+
+            $cerrarLinea(true);
+        }
+
+        return $visuales;
+    }
+
+    /**
+     * @param array{negrita:bool,cursiva:bool,subrayado:bool,tamano:?int} $run
+     * @return array{0:string,1:float}
+     */
+    private function estiloRun(array $run, float $basePt): array
+    {
+        $estilo = '';
+        if ($run['negrita']) {
+            $estilo .= 'B';
+        }
+        if ($run['cursiva']) {
+            $estilo .= 'I';
+        }
+        if ($run['subrayado']) {
+            $estilo .= 'U';
+        }
+
+        $pt = $run['tamano'] === null
+            ? $basePt
+            : round($run['tamano'] * $basePt / 14, 1);
+
+        return [$estilo, $pt];
+    }
+
+    private function anchoSegmento(FPDF $pdf, string $texto, string $estilo, float $pt): float
+    {
+        $pdf->SetFont('Arial', $estilo, $pt);
+
+        return $pdf->GetStringWidth($pdf->encode($texto));
+    }
+
+    /** @param list<array{texto:string,estilo:string,pt:float}> $segmentos */
+    private function agregarSegmento(array &$segmentos, string $texto, string $estilo, float $pt): void
+    {
+        if ($texto === '') {
+            return;
+        }
+
+        $ultimo = $segmentos === [] ? null : $segmentos[array_key_last($segmentos)];
+        if ($ultimo !== null && $ultimo['estilo'] === $estilo && $ultimo['pt'] === $pt) {
+            $segmentos[array_key_last($segmentos)]['texto'] .= $texto;
+
+            return;
+        }
+
+        $segmentos[] = ['texto' => $texto, 'estilo' => $estilo, 'pt' => $pt];
+    }
+
+    private function prefijoQueEntra(FPDF $pdf, string $texto, string $estilo, float $pt, float $anchoMax): string
+    {
+        $entra = '';
+        $longitud = mb_strlen($texto);
+        for ($i = 0; $i < $longitud; $i++) {
+            $candidato = $entra . mb_substr($texto, $i, 1);
+            if ($entra !== '' && $this->anchoSegmento($pdf, $candidato, $estilo, $pt) > $anchoMax) {
+                break;
+            }
+            $entra = $candidato;
+        }
+
+        return $entra === '' ? mb_substr($texto, 0, 1) : $entra;
     }
 
     /**
@@ -791,24 +1140,5 @@ final class FpdfComprobantePdfGenerator implements ComprobantePdfRenderer
     private function cotizacion(mixed $value): string
     {
         return number_format((float) $value, 4, ',', '.');
-    }
-
-    private function cantidadLineas(FPDF $pdf, string $texto, float $ancho): int
-    {
-        $palabras = preg_split('/\s+/u', trim($texto)) ?: [];
-        $lineas = 1;
-        $actual = '';
-
-        foreach ($palabras as $palabra) {
-            $prueba = $actual === '' ? $palabra : $actual . ' ' . $palabra;
-            if ($actual !== '' && $pdf->GetStringWidth($pdf->encode($prueba)) > $ancho) {
-                $lineas++;
-                $actual = $palabra;
-                continue;
-            }
-            $actual = $prueba;
-        }
-
-        return $lineas;
     }
 }

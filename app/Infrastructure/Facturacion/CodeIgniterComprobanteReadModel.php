@@ -8,6 +8,7 @@ use App\Application\Facturacion\ComprobanteFilters;
 use App\Application\Facturacion\Port\ComprobanteReadModel;
 use App\Domain\Facturacion\CatalogoFiscal;
 use App\Domain\Facturacion\DocumentoFiscal;
+use App\Domain\Facturacion\TextoEnriquecido;
 use CodeIgniter\Database\BaseConnection;
 use DomainException;
 
@@ -189,7 +190,7 @@ final class CodeIgniterComprobanteReadModel implements ComprobanteReadModel
             'estado_label' => self::ESTADOS[(string) $row['estado']] ?? (string) $row['estado'],
             'cae' => $row['cae'] === null ? null : (string) $row['cae'],
             'cae_vencimiento' => $row['cae_vencimiento'] === null ? null : $this->date($row['cae_vencimiento']),
-            'observaciones' => $row['observaciones'] === null ? null : (string) $row['observaciones'],
+            'observaciones' => $this->observaciones($row['observaciones'] ?? null),
             'referencia_externa' => (string) $row['external_reference'],
             'codigo_resultado' => $ultimo['codigo'] ?? null,
             'emisor' => [
@@ -370,7 +371,7 @@ final class CodeIgniterComprobanteReadModel implements ComprobanteReadModel
         return array_map(fn (array $row): array => [
             'id' => (int) $row['id'],
             'secuencia' => (int) $row['secuencia'],
-            'descripcion' => (string) $row['descripcion'],
+            'descripcion' => TextoEnriquecido::desde((string) $row['descripcion'])->html(),
             'cantidad' => $this->decimal($row['cantidad'], 4, '0.0000'),
             'precio_unitario' => $this->decimal($row['precio_unitario'], 4, '0.0000'),
             'importe' => $this->money($row['importe']),
@@ -400,6 +401,18 @@ final class CodeIgniterComprobanteReadModel implements ComprobanteReadModel
             'codigo' => $row['codigo'] === null ? null : (string) $row['codigo'],
             'detalle' => $row['detalle'] === null ? null : (string) $row['detalle'],
         ], $rows);
+    }
+
+    /** Observaciones del usuario como HTML canónico saneado, o null si están vacías. */
+    private function observaciones(mixed $valor): ?string
+    {
+        if ($valor === null) {
+            return null;
+        }
+
+        $texto = TextoEnriquecido::desde((string) $valor);
+
+        return $texto->esVacio() ? null : $texto->html();
     }
 
     private function puedeFacturar(?int $tipo, ?string $documento, ?int $condicionIva): bool

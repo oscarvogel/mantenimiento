@@ -12,6 +12,7 @@ import PageHeading from '../operations/components/PageHeading.vue'
 import PanelCard from '../operations/components/PanelCard.vue'
 import StatusBadge from '../operations/components/StatusBadge.vue'
 import { formatMoney, primaryButton, secondaryButton } from '../operations/helpers.js'
+import RichTextView from './components/RichTextView.vue'
 
 const props = defineProps({ data: { type: Object, required: true } })
 
@@ -112,7 +113,7 @@ const periodoServicio = computed(() => {
             <div v-if="data.fecha_vencimiento_pago"><dt class="text-xs font-semibold text-ink-muted">Vencimiento del pago</dt><dd class="mt-0.5 font-semibold text-ink" data-testid="ficha-vencimiento-pago">{{ fmtDate(data.fecha_vencimiento_pago) }}</dd></div>
             <div><dt class="text-xs font-semibold text-ink-muted">Estado</dt><dd class="mt-1"><StatusBadge :status="data.estado" /></dd></div>
             <div class="sm:col-span-2 lg:col-span-3"><dt class="text-xs font-semibold text-ink-muted">Referencia externa</dt><dd class="mt-0.5 break-all font-mono text-xs text-ink-muted">{{ data.referencia_externa }}</dd></div>
-            <div v-if="data.observaciones" class="sm:col-span-2 lg:col-span-3"><dt class="text-xs font-semibold text-ink-muted">Observaciones</dt><dd class="mt-0.5 whitespace-pre-line text-sm text-ink">{{ data.observaciones }}</dd></div>
+            <div v-if="data.observaciones" class="sm:col-span-2 lg:col-span-3"><dt class="text-xs font-semibold text-ink-muted">Observaciones</dt><dd class="mt-0.5 text-sm text-ink"><RichTextView :html="data.observaciones" /></dd></div>
           </dl>
           <p v-if="data.estado === 'AUTORIZADO'" class="mt-4 rounded-lg border border-success/30 bg-success-subtle px-3 py-2 text-xs text-success-strong">
             Un comprobante autorizado no se reemite. Si necesitás revertirlo, se emite una nota de crédito asociada.
@@ -139,7 +140,7 @@ const periodoServicio = computed(() => {
           <p v-if="renglones.length === 0" class="text-sm text-ink-muted">El comprobante no tiene renglones.</p>
           <ul v-else class="divide-y divide-border-subtle sm:hidden">
             <li v-for="line in renglones" :key="line.id" class="space-y-1 py-3 text-sm">
-              <p class="font-semibold text-ink">{{ line.descripcion }}</p>
+              <p class="font-semibold text-ink"><RichTextView :html="line.descripcion" /></p>
               <p class="text-xs text-ink-muted">{{ line.cantidad }} × {{ money(line.precio_unitario) }} · {{ line.alicuota_nombre || `IVA ${line.alicuota_porcentaje} %` }}</p>
               <p class="font-semibold text-ink">{{ money(line.importe) }}</p>
             </li>
@@ -150,9 +151,9 @@ const periodoServicio = computed(() => {
                 <tr><th class="px-3 py-2">#</th><th class="px-3 py-2">Descripción</th><th class="px-3 py-2 text-right">Cantidad</th><th class="px-3 py-2 text-right">Precio unitario</th><th class="px-3 py-2">Alícuota</th><th class="px-3 py-2 text-right">Importe</th></tr>
               </thead>
               <tbody class="divide-y divide-border-subtle">
-                <tr v-for="line in renglones" :key="line.id">
+                <tr v-for="line in renglones" :key="line.id" class="align-top">
                   <td class="px-3 py-2 text-ink-muted">{{ line.secuencia }}</td>
-                  <td class="px-3 py-2 font-semibold text-ink">{{ line.descripcion }}</td>
+                  <td class="whitespace-normal px-3 py-2 font-semibold text-ink"><RichTextView :html="line.descripcion" /></td>
                   <td class="px-3 py-2 text-right text-ink-muted">{{ line.cantidad }}</td>
                   <td class="px-3 py-2 text-right text-ink-muted">{{ money(line.precio_unitario) }}</td>
                   <td class="px-3 py-2 text-ink-muted">{{ line.alicuota_nombre || `${line.alicuota_porcentaje} %` }}</td>

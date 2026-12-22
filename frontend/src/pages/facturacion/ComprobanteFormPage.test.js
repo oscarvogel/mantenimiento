@@ -375,4 +375,110 @@ describe('página de emisión de comprobantes', () => {
     expect(wrapper.get('[data-testid="comprobante-servicio-hasta"]').element.value).toBe('2026-12-10')
     expect(wrapper.get('[data-testid="comprobante-vencimiento-pago"]').element.value).toBe('2026-12-12')
   })
+
+  const conCliente = (oldOverrides = {}) => data({
+    old: {
+      referencia_externa: 'fact-formulario-1',
+      cliente_id: '10',
+      cliente_nombre: 'Acme S.A.',
+      cliente_documento: '30-71234567-8',
+      renglones: [{ descripcion: 'Servicio de transporte', cantidad: '1', precio_unitario: '100', alicuota_iva_id: '1' }],
+      ...oldOverrides,
+    },
+  })
+
+  it('al elegir dólares el tipo de cambio queda vacío y bloquea hasta ingresar una tasa real', async () => {
+    const wrapper = mount(ComprobanteFormPage, { props: { data: conCliente() } })
+
+    expect(wrapper.get('[data-testid="autorizar-comprobante"]').attributes('disabled')).toBeUndefined()
+
+    await wrapper.get('select[name="moneda"]').setValue('DOL')
+
+    expect(wrapper.get('[data-testid="comprobante-cotizacion"]').element.value).toBe('')
+    expect(wrapper.find('[data-testid="cotizacion-invalida"]').exists()).toBe(true)
+    expect(wrapper.get('[data-testid="autorizar-comprobante"]').attributes('disabled')).toBeDefined()
+
+    await wrapper.get('[data-testid="comprobante-cotizacion"]').setValue('1.0000')
+
+    expect(wrapper.find('[data-testid="cotizacion-invalida"]').exists()).toBe(true)
+    expect(wrapper.get('[data-testid="autorizar-comprobante"]').attributes('disabled')).toBeDefined()
+
+    await wrapper.get('[data-testid="comprobante-cotizacion"]').setValue('1180,50')
+
+    expect(wrapper.find('[data-testid="cotizacion-invalida"]').exists()).toBe(false)
+    expect(wrapper.get('[data-testid="autorizar-comprobante"]').attributes('disabled')).toBeUndefined()
+  })
+
+  it('el reenvío tras un error conserva la cotización vacía en moneda extranjera y bloquea', () => {
+    const wrapper = mount(ComprobanteFormPage, {
+      props: { data: conCliente({ moneda: 'DOL', cotizacion: '' }) },
+    })
+
+    expect(wrapper.get('select[name="moneda"]').element.value).toBe('DOL')
+    expect(wrapper.get('[data-testid="comprobante-cotizacion"]').element.value).toBe('')
+    expect(wrapper.find('[data-testid="cotizacion-invalida"]').exists()).toBe(true)
+    expect(wrapper.get('[data-testid="autorizar-comprobante"]').attributes('disabled')).toBeDefined()
+  })
+
+  it('el editor enriquecido viaja en los hidden de descripción y observaciones', async () => {
+    const wrapper = mount(ComprobanteFormPage, {
+      props: {
+        data: conCliente({
+          observaciones: '<u>Conforme</u>',
+          renglones: [{ descripcion: '<strong>Servicio</strong>', cantidad: '1', precio_unitario: '100', alicuota_iva_id: '1' }],
+        }),
+      },
+    })
+
+    expect(wrapper.get('input[name="renglones[0][descripcion]"]').element.value).toBe('<strong>Servicio</strong>')
+    expect(wrapper.get('input[name="observaciones"]').element.value).toBe('<u>Conforme</u>')
+
+    const editor = wrapper.get('[data-testid="renglon-0-descripcion-editor"]')
+    editor.element.innerHTML = '<b>Servicio</b><script>alert(1)</script> nuevo'
+    await editor.trigger('input')
+    await wrapper.vm.$nextTick()
+
+    expect(wrapper.get('input[name="renglones[0][descripcion]"]').element.value).toBe('<strong>Servicio</strong> nuevo')
+
+    const observaciones = wrapper.get('[data-testid="comprobante-observaciones-editor"]')
+    observaciones.element.innerHTML = '<i>Nota</i>'
+    await observaciones.trigger('input')
+    await wrapper.vm.$nextTick()
+
+    expect(wrapper.get('input[name="observaciones"]').element.value).toBe('<em>Nota</em>')
+  })
+
+  it('un renglón sin descripción o de más de 5000 caracteres no permite enviar', async () => {
+    const wrapper = mount(ComprobanteFormPage, { props: { data: conCliente() } })
+    const editor = wrapper.get('[data-testid="renglon-0-descripcion-editor"]')
+
+    expect(wrapper.get('[data-testid="autorizar-comprobante"]').attributes('disabled')).toBeUndefined()
+
+    editor.element.innerHTML = '<br><strong> </strong>'
+    await editor.trigger('input')
+    await wrapper.vm.$nextTick()
+
+    expect(wrapper.get('[data-testid="autorizar-comprobante"]').attributes('disabled')).toBeDefined()
+
+    editor.element.innerHTML = 'a'.repeat(5001)
+    await editor.trigger('input')
+    await wrapper.vm.$nextTick()
+
+    expect(wrapper.get('[data-testid="autorizar-comprobante"]').attributes('disabled')).toBeDefined()
+    expect(wrapper.get('[data-testid="renglon-0-descripcion-contador"]').text()).toContain('5001 / 5000')
+  })
+
+  it('la barra de herramientas existe y no rompe sin execCommand (jsdom)', async () => {
+    const wrapper = mount(ComprobanteFormPage, { props: { data: conCliente() } })
+
+    for (const comando of ['negrita', 'cursiva', 'subrayado']) {
+      const button = wrapper.get(`[data-testid="renglon-0-descripcion-${comando}"]`)
+      expect(button.attributes('aria-label')).toBeDefined()
+      await button.trigger('click')
+    }
+
+    await wrapper.get('[data-testid="renglon-0-descripcion-tamano"]').setValue('18')
+
+    expect(wrapper.get('[data-testid="autorizar-comprobante"]').attributes('disabled')).toBeUndefined()
+  })
 })

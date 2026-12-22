@@ -94,7 +94,7 @@ final class AplicadorResultadoArca
             cae: $comprobante->cae(),
             caeVencimiento: $comprobante->caeVencimiento(),
             codigo: $ultimo?->codigo(),
-            mensaje: $comprobante->observaciones(),
+            mensaje: $ultimo?->detalle(),
             existente: $existente,
         );
     }
