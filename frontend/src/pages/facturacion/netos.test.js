@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { calculateTotals, formatCents, lineImporteCents, parseScaled, rescale } from './netos.js'
+import { calculateTotals, formatCents, formatScaled, lineImporteCents, multiplyPriceByRate, parseScaled, rescale } from './netos.js'
 
 describe('cálculo de netos en vivo', () => {
   it('calcula neto, IVA por alícuota y total con la misma regla del dominio', () => {
@@ -49,5 +49,16 @@ describe('cálculo de netos en vivo', () => {
     expect(parseScaled('1.23456', 4)).toBeNull()
     expect(rescale(5n, 1, 0)).toBe(1n)
     expect(rescale(4n, 1, 0)).toBe(0n)
+  })
+
+  it('formatea escalados y convierte precios por cotización con BigInt y half-up', () => {
+    expect(formatScaled(50000000n, 4)).toBe('5000.0000')
+    expect(formatScaled(5n, 2)).toBe('0.05')
+    expect(multiplyPriceByRate('5000.0000', '1000.0000')).toBe('5000000.0000')
+    expect(multiplyPriceByRate('2500.5000', '1000.0000')).toBe('2500500.0000')
+    expect(multiplyPriceByRate('0.0001', '2.5000')).toBe('0.0003')
+    expect(multiplyPriceByRate('0.0001', '2.4999')).toBe('0.0002')
+    expect(multiplyPriceByRate('invalido', '1000.0000')).toBeNull()
+    expect(multiplyPriceByRate('100.0000', 'invalida')).toBeNull()
   })
 })

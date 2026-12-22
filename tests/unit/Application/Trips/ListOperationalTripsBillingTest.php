@@ -167,6 +167,9 @@ final class ListOperationalTripsBillingTest extends TestCase
             documentoTipo: $facturable ? 80 : null,
             condicionIvaId: $facturable ? 1 : null,
             fleteFacturacionArs: $flete,
+            moneda: 'ARS',
+            cotizacion: '1.000000',
+            fleteFacturacion: $flete,
             puedeFacturar: $facturable,
             motivoBloqueo: $motivo,
         );

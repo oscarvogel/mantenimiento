@@ -31,7 +31,7 @@ final class CodeIgniterComprobanteViajeRepository implements ComprobanteViajeRep
     {
     }
 
-    public function vincular(int $companyId, int $comprobanteId, array $tramos): void
+    public function vincular(int $companyId, int $comprobanteId, array $tramos, string $monedaComprobante): void
     {
         if ($companyId <= 0 || $comprobanteId <= 0 || $tramos === []) {
             return;
@@ -83,7 +83,7 @@ final class CodeIgniterComprobanteViajeRepository implements ComprobanteViajeRep
                 'viaje_id' => $tramo->viajeId,
                 'tramo_id' => $tramo->tramoId,
                 'cliente_id' => $tramo->clienteId,
-                'importe_facturado' => $tramo->importeNeto(),
+                'importe_facturado' => $tramo->importeNeto($monedaComprobante),
                 'created_at' => $now,
             ]);
 

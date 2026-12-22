@@ -41,6 +41,8 @@ final class CodeIgniterTramoFacturableReaderTest extends TestCase
                 id INTEGER PRIMARY KEY, viaje_id INTEGER NOT NULL, empresa_id INTEGER NOT NULL,
                 sucursal_id INTEGER NOT NULL, orden INTEGER NOT NULL, cliente_id INTEGER NULL,
                 origen VARCHAR(200) NOT NULL, destino VARCHAR(200) NOT NULL, fecha_fin DATE NULL,
+                moneda CHAR(3) NOT NULL DEFAULT \'ARS\', cotizacion DECIMAL(18,6) NOT NULL DEFAULT 1,
+                flete_facturacion DECIMAL(18,4) NOT NULL DEFAULT 0,
                 flete_facturacion_ars DECIMAL(18,4) NOT NULL DEFAULT 0, anulado_at DATETIME NULL
             )'
         );
@@ -95,6 +97,12 @@ final class CodeIgniterTramoFacturableReaderTest extends TestCase
             ['id' => 30, 'viaje_id' => 2, 'empresa_id' => 5, 'sucursal_id' => 10, 'orden' => 1, 'cliente_id' => 5, 'origen' => 'Rosario', 'destino' => 'Córdoba', 'fecha_fin' => '2026-12-11', 'flete_facturacion_ars' => '1000.0000', 'anulado_at' => null],
             ['id' => 21, 'viaje_id' => 3, 'empresa_id' => 6, 'sucursal_id' => 20, 'orden' => 1, 'cliente_id' => 7, 'origen' => 'Posadas', 'destino' => 'Encarnación', 'fecha_fin' => '2026-12-11', 'flete_facturacion_ars' => '1000.0000', 'anulado_at' => null],
         ]);
+        $this->database->table('viaje_operativo_tramos')->insert([
+            'id' => 19, 'viaje_id' => 1, 'empresa_id' => 5, 'sucursal_id' => 10, 'orden' => 9, 'cliente_id' => 5,
+            'origen' => 'San Juan', 'destino' => 'Mendoza', 'fecha_fin' => '2026-12-11',
+            'moneda' => 'USD', 'cotizacion' => '1000.000000', 'flete_facturacion' => '5000.0000',
+            'flete_facturacion_ars' => '5000000.0000', 'anulado_at' => null,
+        ]);
         $this->database->table('comprobantes_venta_viajes')->insertBatch([
             ['id' => 1, 'empresa_id' => 5, 'comprobante_id' => 100, 'viaje_id' => 1, 'tramo_id' => 14, 'cliente_id' => 5, 'importe_facturado' => '800.00', 'created_at' => '2026-12-11 10:00:00'],
             ['id' => 2, 'empresa_id' => 5, 'comprobante_id' => 101, 'viaje_id' => 1, 'tramo_id' => 15, 'cliente_id' => 5, 'importe_facturado' => '900.00', 'created_at' => '2026-12-11 10:00:00'],
@@ -114,11 +122,26 @@ final class CodeIgniterTramoFacturableReaderTest extends TestCase
     {
         $tramos = $this->reader->tramosDeViaje(5, 1);
 
-        self::assertSame([11, 12, 14, 15, 16, 17, 18], array_keys($tramos));
+        self::assertSame([11, 12, 14, 15, 16, 17, 18, 19], array_keys($tramos));
         self::assertTrue($tramos[11]->puedeFacturar);
         self::assertNull($tramos[11]->motivoBloqueo);
         self::assertSame('1000.0000', $tramos[11]->fleteFacturacionArs);
+        self::assertSame('ARS', $tramos[11]->moneda);
+        self::assertSame('1.000000', $tramos[11]->cotizacion);
+        self::assertSame('0.0000', $tramos[11]->fleteFacturacion);
         self::assertSame(9, $tramos[11]->viajeNumero);
+    }
+
+    public function testMapeaMonedaCotizacionYFleteDeFacturacionEnSuMoneda(): void
+    {
+        $tramo = $this->reader->tramosDeViaje(5, 1)[19];
+
+        self::assertSame('USD', $tramo->moneda);
+        self::assertSame('DOL', $tramo->monedaArca());
+        self::assertSame('1000.000000', $tramo->cotizacion);
+        self::assertSame('5000.0000', $tramo->fleteFacturacion);
+        self::assertSame('5000000.0000', $tramo->fleteFacturacionArs);
+        self::assertTrue($tramo->puedeFacturar);
     }
 
     public function testUnTramoSinFechaDeFinEstaBloqueado(): void
@@ -197,7 +220,7 @@ final class CodeIgniterTramoFacturableReaderTest extends TestCase
     public function testElFiltroDeSucursalSeRespeta(): void
     {
         self::assertSame([], $this->reader->tramosDeViaje(5, 1, [99]));
-        self::assertCount(7, $this->reader->tramosDeViaje(5, 1, [10]));
+        self::assertCount(8, $this->reader->tramosDeViaje(5, 1, [10]));
     }
 
     public function testPorIdsDevuelveSoloLosDeLaEmpresa(): void

@@ -65,7 +65,7 @@ final class CodeIgniterComprobanteViajeRepositoryTest extends TestCase
 
     public function testVinculaCadaTramoConSuFleteNeto(): void
     {
-        $this->repository->vincular(5, 100, [$this->tramo(11), $this->tramo(12, orden: 2)]);
+        $this->repository->vincular(5, 100, [$this->tramo(11), $this->tramo(12, orden: 2)], 'PES');
 
         $rows = $this->database->table('comprobantes_venta_viajes')
             ->where('comprobante_id', 100)
@@ -76,20 +76,39 @@ final class CodeIgniterComprobanteViajeRepositoryTest extends TestCase
         self::assertSame('500.50', number_format((float) $rows[1]['importe_facturado'], 2, '.', ''));
     }
 
+    public function testVinculaUnTramoEnDolaresConSuNetoEnDolares(): void
+    {
+        $tramo = $this->tramo(
+            11,
+            moneda: 'USD',
+            cotizacion: '1000.000000',
+            fleteFacturacion: '5000.0000',
+            fleteFacturacionArs: '5000000.0000',
+        );
+
+        $this->repository->vincular(5, 100, [$tramo], 'DOL');
+
+        $row = $this->database->table('comprobantes_venta_viajes')
+            ->where('comprobante_id', 100)
+            ->get()->getRowArray();
+        self::assertNotNull($row);
+        self::assertSame('5000.00', number_format((float) $row['importe_facturado'], 2, '.', ''));
+    }
+
     public function testVincularElMismoComprobanteEsIdempotente(): void
     {
-        $this->repository->vincular(5, 100, [$this->tramo(11)]);
-        $this->repository->vincular(5, 100, [$this->tramo(11)]);
+        $this->repository->vincular(5, 100, [$this->tramo(11)], 'PES');
+        $this->repository->vincular(5, 100, [$this->tramo(11)], 'PES');
 
         self::assertSame(1, $this->database->table('comprobantes_venta_viajes')->countAllResults());
     }
 
     public function testNoVinculaElMismoTramoADosComprobantes(): void
     {
-        $this->repository->vincular(5, 100, [$this->tramo(11)]);
+        $this->repository->vincular(5, 100, [$this->tramo(11)], 'PES');
 
         try {
-            $this->repository->vincular(5, 101, [$this->tramo(11)]);
+            $this->repository->vincular(5, 101, [$this->tramo(11)], 'PES');
             self::fail('Un tramo no se factura dos veces.');
         } catch (RuntimeException $exception) {
             self::assertStringContainsString('ya está vinculado a otro comprobante', $exception->getMessage());
@@ -99,15 +118,15 @@ final class CodeIgniterComprobanteViajeRepositoryTest extends TestCase
 
     public function testDosEmpresasPuedenTenerElMismoIdDeTramo(): void
     {
-        $this->repository->vincular(5, 100, [$this->tramo(11)]);
-        $this->repository->vincular(6, 200, [$this->tramo(11, clienteId: 9)]);
+        $this->repository->vincular(5, 100, [$this->tramo(11)], 'PES');
+        $this->repository->vincular(6, 200, [$this->tramo(11, clienteId: 9)], 'PES');
 
         self::assertSame(2, $this->database->table('comprobantes_venta_viajes')->countAllResults());
     }
 
     public function testLiberarDevuelveLosTramosYEsIdempotente(): void
     {
-        $this->repository->vincular(5, 101, [$this->tramo(11), $this->tramo(12, orden: 2)]);
+        $this->repository->vincular(5, 101, [$this->tramo(11), $this->tramo(12, orden: 2)], 'PES');
 
         self::assertSame(2, $this->repository->liberarPorComprobante(5, 101));
         self::assertSame(0, $this->repository->liberarPorComprobante(5, 101));
@@ -116,7 +135,7 @@ final class CodeIgniterComprobanteViajeRepositoryTest extends TestCase
 
     public function testEstadoPorTramosDevuelveNumeroYEstado(): void
     {
-        $this->repository->vincular(5, 100, [$this->tramo(11)]);
+        $this->repository->vincular(5, 100, [$this->tramo(11)], 'PES');
 
         $estados = $this->repository->estadoPorTramos(5, [11, 12]);
 
@@ -130,14 +149,14 @@ final class CodeIgniterComprobanteViajeRepositoryTest extends TestCase
 
     public function testEstadoPorTramosNoCruzaDeEmpresa(): void
     {
-        $this->repository->vincular(6, 200, [$this->tramo(11)]);
+        $this->repository->vincular(6, 200, [$this->tramo(11)], 'PES');
 
         self::assertSame([], $this->repository->estadoPorTramos(5, [11]));
     }
 
     public function testPorComprobanteListaLosVinculos(): void
     {
-        $this->repository->vincular(5, 100, [$this->tramo(11), $this->tramo(12, orden: 2)]);
+        $this->repository->vincular(5, 100, [$this->tramo(11), $this->tramo(12, orden: 2)], 'PES');
 
         $links = $this->repository->porComprobante(5, 100);
 
@@ -150,8 +169,8 @@ final class CodeIgniterComprobanteViajeRepositoryTest extends TestCase
 
     public function testElResumenPorViajeCuentaAutorizadosYPendientes(): void
     {
-        $this->repository->vincular(5, 100, [$this->tramo(11)]);
-        $this->repository->vincular(5, 101, [$this->tramo(12, orden: 2)]);
+        $this->repository->vincular(5, 100, [$this->tramo(11)], 'PES');
+        $this->repository->vincular(5, 101, [$this->tramo(12, orden: 2)], 'PES');
 
         $estado = new CodeIgniterEstadoFacturacionDeViaje($this->database, $this->repository);
         $resumen = $estado->resumenPorViajes(5, [1, 2]);
@@ -161,8 +180,17 @@ final class CodeIgniterComprobanteViajeRepositoryTest extends TestCase
         self::assertSame([], $estado->resumenPorViajes(6, [1]));
     }
 
-    private function tramo(int $id, int $orden = 1, int $clienteId = 5): TramoFacturable
-    {
+    private function tramo(
+        int $id,
+        int $orden = 1,
+        int $clienteId = 5,
+        string $moneda = 'ARS',
+        string $cotizacion = '1.000000',
+        ?string $fleteFacturacion = null,
+        ?string $fleteFacturacionArs = null,
+    ): TramoFacturable {
+        $ars = $fleteFacturacionArs ?? ($orden === 1 ? '1000.0000' : '500.5000');
+
         return new TramoFacturable(
             tramoId: $id,
             viajeId: 1,
@@ -177,7 +205,10 @@ final class CodeIgniterComprobanteViajeRepositoryTest extends TestCase
             documento: '30712345678',
             documentoTipo: 80,
             condicionIvaId: 1,
-            fleteFacturacionArs: $orden === 1 ? '1000.0000' : '500.5000',
+            fleteFacturacionArs: $ars,
+            moneda: $moneda,
+            cotizacion: $cotizacion,
+            fleteFacturacion: $fleteFacturacion ?? $ars,
             puedeFacturar: true,
             motivoBloqueo: null,
         );

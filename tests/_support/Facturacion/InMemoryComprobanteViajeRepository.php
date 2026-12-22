@@ -22,7 +22,7 @@ final class InMemoryComprobanteViajeRepository implements ComprobanteViajeReposi
 
     public int $liberaciones = 0;
 
-    public function vincular(int $companyId, int $comprobanteId, array $tramos): void
+    public function vincular(int $companyId, int $comprobanteId, array $tramos, string $monedaComprobante): void
     {
         foreach ($tramos as $tramo) {
             $clave = $companyId . ':' . $tramo->tramoId;
@@ -35,7 +35,7 @@ final class InMemoryComprobanteViajeRepository implements ComprobanteViajeReposi
                 'viaje_id' => $tramo->viajeId,
                 'tramo_id' => $tramo->tramoId,
                 'cliente_id' => (int) $tramo->clienteId,
-                'importe_facturado' => $tramo->importeNeto(),
+                'importe_facturado' => $tramo->importeNeto($monedaComprobante),
             ];
         }
     }
@@ -95,14 +95,18 @@ final class InMemoryComprobanteViajeRepository implements ComprobanteViajeReposi
         $this->estados[$estado->tramoId] = $estado;
     }
 
-    public function vincularTramo(TramoFacturable $tramo, int $comprobanteId, int $companyId = 7): void
-    {
+    public function vincularTramo(
+        TramoFacturable $tramo,
+        int $comprobanteId,
+        int $companyId = 7,
+        string $monedaComprobante = 'PES',
+    ): void {
         $this->links[$companyId . ':' . $tramo->tramoId] = [
             'comprobante_id' => $comprobanteId,
             'viaje_id' => $tramo->viajeId,
             'tramo_id' => $tramo->tramoId,
             'cliente_id' => (int) $tramo->clienteId,
-            'importe_facturado' => $tramo->importeNeto(),
+            'importe_facturado' => $tramo->importeNeto($monedaComprobante),
         ];
     }
 

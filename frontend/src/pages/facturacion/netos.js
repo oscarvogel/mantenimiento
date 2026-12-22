@@ -57,6 +57,31 @@ export function multiply(a, aScale, b, bScale, resultScale) {
   return rescale(a * b, aScale + bScale, resultScale)
 }
 
+/** Formatea un entero escalado con punto decimal a la escala indicada. */
+export function formatScaled(value, scale) {
+  const scaled = typeof value === 'bigint' ? value : BigInt(value)
+  if (scale === 0) return scaled.toString()
+
+  const divisor = pow10(scale)
+  const integer = scaled / divisor
+  const fraction = scaled % divisor
+
+  return `${integer}.${fraction.toString().padStart(scale, '0')}`
+}
+
+/**
+ * Multiplica un precio a escala 4 por una cotización a escala 4 y devuelve el
+ * resultado a escala 4 con redondeo half-up. Null si algún valor no es un
+ * decimal válido.
+ */
+export function multiplyPriceByRate(price, rate) {
+  const priceScaled = parseScaled(price, 4)
+  const rateScaled = parseScaled(rate, 4)
+  if (priceScaled === null || rateScaled === null) return null
+
+  return formatScaled(multiply(priceScaled, 4, rateScaled, 4, 4), 4)
+}
+
 /** Aplica un porcentaje (escala 3) a una base escalada. */
 export function percentage(base, baseScale, porcentaje, resultScale) {
   const porcentajeEscalado = parseScaled(porcentaje, 3)

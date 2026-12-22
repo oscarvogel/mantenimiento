@@ -69,7 +69,7 @@ final class CodeIgniterTramoFacturableReader implements TramoFacturableReader
         $hasVinculos = $this->db->tableExists('comprobantes_venta_viajes');
 
         $builder = $this->db->table('viaje_operativo_tramos t')
-            ->select('t.id AS tramo_id, t.viaje_id, t.sucursal_id, t.orden, t.origen, t.destino, t.fecha_fin, t.flete_facturacion_ars, t.cliente_id, t.anulado_at')
+            ->select('t.id AS tramo_id, t.viaje_id, t.sucursal_id, t.orden, t.origen, t.destino, t.fecha_fin, t.flete_facturacion_ars, t.moneda, t.cotizacion, t.flete_facturacion, t.cliente_id, t.anulado_at')
             ->select('v.numero AS viaje_numero, v.estado AS viaje_estado')
             ->select('c.nombre AS cliente_nombre, c.identificacion_fiscal, c.identificacion_fiscal_tipo, c.condicion_iva_receptor_id')
             ->join('viajes_operativos v', 'v.id = t.viaje_id AND v.empresa_id = t.empresa_id', 'inner')
@@ -109,7 +109,13 @@ final class CodeIgniterTramoFacturableReader implements TramoFacturableReader
             $documentoTipo = $row['identificacion_fiscal_tipo'] === null ? null : (int) $row['identificacion_fiscal_tipo'];
             $documento = $row['identificacion_fiscal'] === null ? null : (string) $row['identificacion_fiscal'];
             $condicionIva = $row['condicion_iva_receptor_id'] === null ? null : (int) $row['condicion_iva_receptor_id'];
-            $flete = $this->decimal($row['flete_facturacion_ars']);
+            $flete = $this->decimal($row['flete_facturacion_ars'] ?? null, 4);
+            $moneda = strtoupper(trim((string) ($row['moneda'] ?? '')));
+            if ($moneda === '') {
+                $moneda = 'ARS';
+            }
+            $cotizacion = $this->decimal($row['cotizacion'] ?? null, 6);
+            $fleteFacturacion = $this->decimal($row['flete_facturacion'] ?? null, 4);
 
             $cerrado = $this->estaCerrado($row['fecha_fin'] ?? null);
             $anulado = ($row['anulado_at'] ?? null) !== null;
@@ -144,6 +150,9 @@ final class CodeIgniterTramoFacturableReader implements TramoFacturableReader
                 documentoTipo: $documentoTipo,
                 condicionIvaId: $condicionIva,
                 fleteFacturacionArs: $flete,
+                moneda: $moneda,
+                cotizacion: $cotizacion,
+                fleteFacturacion: $fleteFacturacion,
                 puedeFacturar: $motivo === null,
                 motivoBloqueo: $motivo,
                 comprobanteId: $vinculado ? (int) $row['comprobante_id'] : null,
@@ -194,23 +203,24 @@ final class CodeIgniterTramoFacturableReader implements TramoFacturableReader
         }
     }
 
-    private function decimal(mixed $valor): string
+    private function decimal(mixed $valor, int $escala): string
     {
+        $cero = '0.' . str_repeat('0', $escala);
         if ($valor === null || trim((string) $valor) === '') {
-            return '0.0000';
+            return $cero;
         }
 
         if (is_float($valor)) {
-            return sprintf('%.4F', $valor);
+            return sprintf('%.' . $escala . 'F', $valor);
         }
 
         $valor = trim((string) $valor);
         if (preg_match('/^\d+(?:\.\d+)?$/', $valor) !== 1) {
-            return '0.0000';
+            return $cero;
         }
 
         [$entero, $fraccion] = array_pad(explode('.', $valor, 2), 2, '');
 
-        return $entero . '.' . str_pad(substr($fraccion, 0, 4), 4, '0', STR_PAD_RIGHT);
+        return $entero . '.' . str_pad(substr($fraccion, 0, $escala), $escala, '0', STR_PAD_RIGHT);
     }
 }

@@ -74,8 +74,8 @@ seguir.
 | Destinatario del resumen diario por usuario | `UserNotificationEmailPolicy` + `NotificationDeliveryQueue::schedule(..., ?string $deliveryEmail = null)` | `app/Application/Notifications/UserNotificationEmailPolicy.php` y `app/Application/Notifications/Port/NotificationDeliveryQueue.php` | Notifications → Organization (lectura directa preexistente de `usuarios.email_notificaciones` bajo `NotificationRecipientResolver`, sin nuevo puerto de Organization) y Presentation (ABM tenant) | **Implementado.** La política resuelve la precedencia `email_notificaciones → email`; el resolver de infraestructura lee esos campos directamente bajo el contrato `NotificationRecipientResolver` (sin nuevo puerto de Organization). La cola guarda el efectivo en `notificacion_entregas.destinatario`. `usuarios.email` sigue siendo exclusivamente la credencial de ingreso. |
 | Resultado de viajes con mantenimiento (#630) | `MaintenanceCostReadModel` | `app/Application/Gerencial/Port/MaintenanceCostReadModel.php` | WorkOrders (lectura) | **Implementado.** Gerencial lee las OT finalizadas por fecha y equipo con sus costos y snapshot histórico; no calcula márgenes ni repuestos. El dominio de WorkOrders clasifica monto, moneda y desglose. No escribe en Viajes ni en OT. |
 | Conceptos de costo del cierre (07/12/2026) | `CostConceptCatalog` | `app/Application/WorkOrders/Port/CostConceptCatalog.php` | WorkOrders (lectura y escritura, mismo contexto) | **Implementado** por `CodeIgniterCostConceptCatalog`. Lo consumen el cierre preventivo (`CodeIgniterPreventiveOrderClosure`, del circuito de mantenimiento), el cierre correctivo y la pantalla de catálogo. Scopeado por empresa: un concepto de otra empresa se responde como inexistente. |
-| Tramos facturables de un viaje (12/12/2026) | `TramoFacturableReader` | `app/Application/Facturacion/Port/TramoFacturableReader.php` | Viajes (lectura) | **Implementado** por `App\Infrastructure\Trips\CodeIgniterTramoFacturableReader`. Facturación lee los tramos con su cliente, datos fiscales, flete ARS y estado de vínculo; la pantalla explica por qué un tramo no se puede facturar. No escribe en Viajes. |
-| Vínculo comprobante ↔ tramo (12/12/2026) | `ComprobanteViajeRepository` | `app/Application/Facturacion/Port/ComprobanteViajeRepository.php` | Facturación (persistencia propia) | **Implementado** por `CodeIgniterComprobanteViajeRepository`. Único (`empresa_id`, `tramo_id`); `liberarPorComprobante` devuelve el tramo a facturable cuando ARCA rechaza un pendiente. |
+| Tramos facturables de un viaje (12/12/2026) | `TramoFacturableReader` | `app/Application/Facturacion/Port/TramoFacturableReader.php` | Viajes (lectura) | **Implementado** por `App\Infrastructure\Trips\CodeIgniterTramoFacturableReader`. Facturación lee los tramos con su cliente, datos fiscales, moneda, cotización, flete en su moneda y en ARS, y estado de vínculo; la pantalla explica por qué un tramo no se puede facturar. No escribe en Viajes. |
+| Vínculo comprobante ↔ tramo (12/12/2026) | `ComprobanteViajeRepository` | `app/Application/Facturacion/Port/ComprobanteViajeRepository.php` | Facturación (persistencia propia) | **Implementado** por `CodeIgniterComprobanteViajeRepository`. Único (`empresa_id`, `tramo_id`); `liberarPorComprobante` devuelve el tramo a facturable cuando ARCA rechaza un pendiente. `vincular` recibe la moneda del comprobante y guarda el neto en esa moneda. |
 | Estado de facturación de un viaje (12/12/2026) | `EstadoFacturacionDeViaje` | `app/Application/Facturacion/Port/EstadoFacturacionDeViaje.php` | Facturación (lectura) | **Implementado** por `CodeIgniterEstadoFacturacionDeViaje`. Viajes lo consume para mostrar, por tramo, el comprobante que lo facturó y para el indicador del listado. El agregado es regla de Viajes (`EstadoFacturacionDeViajeResumen`). |
 
 ---
@@ -581,8 +581,22 @@ public function porIds(int $companyId, array $tramoIds): array;
 
 Puerto del consumidor en `Application/Facturacion/Port`; adaptador
 `App\Infrastructure\Trips\CodeIgniterTramoFacturableReader`. Facturación necesita datos que
-solo conoce Viajes: cliente del tramo, datos fiscales, flete de facturación en pesos, si el tramo
-está cerrado y si ya tiene comprobante.
+solo conoce Viajes: cliente del tramo, datos fiscales, moneda, cotización, flete de facturación en
+su moneda y en pesos, si el tramo está cerrado y si ya tiene comprobante.
+
+`TramoFacturable` expone como string decimal (nunca float):
+
+- `moneda`: código de Viajes (`ARS`, `USD`, `EUR`, etc., mayúsculas).
+- `cotizacion`: escala 6.
+- `fleteFacturacion`: flete de facturación en la moneda del tramo, escala 4.
+- `fleteFacturacionArs`: equivalente en pesos, escala 4.
+- `monedaArca(): ?string`: mapea `ARS → PES`, `USD → DOL`, `EUR → EUR`; cualquier otra devuelve
+  `null`.
+- `montoFacturable(string $monedaComprobante): string`: en `PES` devuelve `fleteFacturacionArs`;
+  si la moneda coincide con `monedaArca()` (no nula) devuelve `fleteFacturacion`; cualquier otro
+  par es error de programación (`DomainException`).
+- `importeNeto(string $monedaComprobante): string`: neto half-up a escala 2 derivado del monto
+  facturable a escala 4 en la moneda del comprobante.
 
 Reglas del contrato:
 
@@ -595,9 +609,13 @@ Reglas del contrato:
 - `puedeFacturar` exige viaje no cancelado, `fecha_fin` cargada, sin vínculo vigente
   (`comprobantes_venta_viajes` con comprobante `AUTORIZADO` o `PENDIENTE`), `flete_facturacion_ars`
   mayor a cero y cliente con `DocumentoFiscal` válido más condición de IVA.
-- `fleteFacturacionArs` es el neto en pesos, como string decimal de cuatro posiciones. El importe
-  del vínculo (`importe_facturado`, escala 2) se deriva de este valor, no del precio editado en la
-  pantalla.
+- Regla de moneda del comprobante: `DOL`/`EUR` solo cuando **todos** los tramos elegidos están
+  cargados en esa moneda (`USD` → `DOL`, `EUR` → `EUR`), tienen flete positivo en ella y comparten
+  la misma cotización normalizada half-up a 4 decimales; si no, se factura en `PES` con
+  `flete_facturacion_ars` y cotización `1.0000`. `EmitirFacturaDeViaje` revalida la regla en
+  servidor porque el formulario es editable.
+- El importe del vínculo (`importe_facturado`, escala 2) se deriva de `importeNeto(moneda)`, no
+  del precio editado en la pantalla.
 - `comprobanteReferencia` permite aceptar el reintento de la misma emisión: si el tramo ya está
   vinculado al comprobante de esa referencia, se reutiliza; con otra referencia se bloquea.
 
@@ -605,13 +623,17 @@ Reglas del contrato:
 
 ```php
 /** @param list<TramoFacturable> $tramos */
-public function vincular(int $companyId, int $comprobanteId, array $tramos): void;
+public function vincular(int $companyId, int $comprobanteId, array $tramos, string $monedaComprobante): void;
 public function liberarPorComprobante(int $companyId, int $comprobanteId): int;
 /** @param list<int> $tramoIds @return array<int, EstadoTramoFacturado> */
 public function estadoPorTramos(int $companyId, array $tramoIds): array;
 /** @return list<array{viaje_id:int,tramo_id:int,cliente_id:int,importe_facturado:string}> */
 public function porComprobante(int $companyId, int $comprobanteId): array;
 ```
+
+`vincular` guarda en `importe_facturado` (escala 2) el neto del flete del tramo en la moneda del
+comprobante: en `PES` el equivalente en pesos (`flete_facturacion_ars`), en `DOL`/`EUR` el flete
+del tramo en su propia moneda. Nunca el importe editado en pantalla.
 
 No cruza de contexto: es la persistencia de `comprobantes_venta_viajes`. La tabla tiene único
 (`empresa_id`, `tramo_id`), que impide facturar dos veces el mismo tramo. `vincular` es idempotente
