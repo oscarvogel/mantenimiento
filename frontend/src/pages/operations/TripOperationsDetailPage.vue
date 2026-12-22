@@ -6,6 +6,7 @@ import { ArrowDownTrayIcon, ArrowUpTrayIcon, BanknotesIcon, BeakerIcon, BookOpen
 import PageHeading from './components/PageHeading.vue'
 import PanelCard from './components/PanelCard.vue'
 import AutocompleteSelect from './components/AutocompleteSelect.vue'
+import DateTimeDmyInput from './components/DateTimeDmyInput.vue'
 import LocalityCreateModal from './components/LocalityCreateModal.vue'
 import TripConceptCreateModal from './components/TripConceptCreateModal.vue'
 import TripExpenseCategoryCreateModal from './components/TripExpenseCategoryCreateModal.vue'
@@ -460,6 +461,7 @@ const earningConceptId = ref('')
 const expenseForm = ref(null)
 const earningForm = ref(null)
 const fuelForm = ref(null)
+const fuelDateInput = ref(null)
 const cashForm = ref(null)
 const otherEarningForm = ref(null)
 const entryMoney = reactive({ currency: 'ARS', rate: '1', amount: '' })
@@ -572,6 +574,10 @@ const monetaryEntryChanged = (form) => {
   return false
 }
 const submitEntryForm = async (event) => {
+  if (activeEntryModal.value === 'fuel' && !fuelDateInput.value?.validate()) {
+    event.preventDefault()
+    return
+  }
   const form = event.currentTarget
   const reasonInput = form?.querySelector('input[name="motivo_cambio"]')
   if (reasonInput) {
@@ -1871,7 +1877,7 @@ const facts = computed(() => {
           <p class="text-sm text-ink-muted">Los litros y el odómetro permiten calcular el consumo del viaje. Si todavía no tenés el precio, dejá el importe vacío: la carga queda en “Combustible sin precio” para completarla después.</p>
           <p class="mt-3 rounded-lg bg-surface-subtle px-3 py-2 text-sm text-ink-muted" data-testid="entry-loaded-summary">{{ loadedSummaryText('fuel') }}</p>
           <div class="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-            <label class="block"><span class="mb-1 block text-xs font-semibold text-ink-muted">Fecha y hora</span><input type="datetime-local" name="fecha" v-model="entryDraft.fechaHora" required :class="fieldClass" /></label>
+            <div class="block"><label for="fuel-entry-fecha" class="mb-1 block text-xs font-semibold text-ink-muted">Fecha y hora</label><DateTimeDmyInput id="fuel-entry-fecha" ref="fuelDateInput" v-model="entryDraft.fechaHora" /></div>
             <label class="block"><span class="mb-1 block text-xs font-semibold text-ink-muted">Litros</span><input type="number" name="litros" min="0.01" step="0.01" v-model="entryDraft.litros" required :class="fieldClass" /></label>
             <label class="block"><span class="mb-1 block text-xs font-semibold text-ink-muted">Destino</span><select name="destino" v-model="entryDraft.destino" :class="fieldClass"><option value="TRACTOR">Camión</option><option value="CAMARA_FRIA">Cámara fría (equipo de frío)</option><option value="UREA">Urea (AdBlue)</option></select><span class="mt-1 block text-xs text-ink-muted">La cámara fría y la urea suman al costo, no al consumo del camión.</span></label>
             <label class="block"><span class="mb-1 block text-xs font-semibold text-ink-muted">Importe (opcional)</span><input type="number" name="importe" min="0.01" step="0.01" :value="entryMoney.amount" placeholder="Sin precio todavía" :class="fieldClass" data-fuel-amount @input="onEntryAmountInput" /></label>

@@ -1,5 +1,6 @@
 import { mount } from '@vue/test-utils'
 import { describe, expect, it, vi } from 'vitest'
+import { nextTick } from 'vue'
 import FuelModulePage from './FuelModulePage.vue'
 
 if (typeof HTMLDialogElement !== 'undefined' && !HTMLDialogElement.prototype.showModal) {
@@ -287,5 +288,60 @@ describe('FuelModulePage', () => {
     expect(wrapper.text()).toContain('Conciliación con el sensor del tanque')
     expect(wrapper.text()).toContain('Declarado por el chofer contra el sensor del tanque')
     expect(wrapper.text()).toContain('el 47% de las lecturas')
+  })
+})
+
+describe('FuelModulePage · fecha de la carga', () => {
+  const openCargar = async () => {
+    const wrapper = mountPage()
+    await wrapper.find('[data-testid="fuel-cargar-22"]').trigger('click')
+    return { wrapper, form: wrapper.find('[data-fuel-cargar-form]') }
+  }
+
+  it('usa un control de texto DD/MM/AAAA HH:MM y no datetime-local', async () => {
+    const { form } = await openCargar()
+    const visible = form.find('[data-datetime-display]')
+
+    expect(form.find('input[type="datetime-local"]').exists()).toBe(false)
+    expect(visible.exists()).toBe(true)
+    expect(visible.attributes('type')).toBe('text')
+    expect(visible.attributes('placeholder')).toBe('DD/MM/AAAA HH:MM')
+    expect(visible.attributes('name')).toBeUndefined()
+    expect(form.find('input[type="hidden"][name="fecha"]').exists()).toBe(true)
+  })
+
+  it('al escribir DD/MM/AAAA HH:MM deja el hidden fecha en ISO', async () => {
+    const { form } = await openCargar()
+
+    await form.find('[data-datetime-display]').setValue('05/12/2026 23:45')
+
+    const hidden = form.find('input[type="hidden"][name="fecha"]')
+    expect(hidden.element.value).toBe('2026-12-05T23:45')
+  })
+
+  it('bloquea el envío con una fecha inexistente y muestra el mensaje', async () => {
+    const { wrapper, form } = await openCargar()
+
+    await form.find('[data-datetime-display]').setValue('31/02/2026 10:00')
+    const submitEvent = new Event('submit', { bubbles: true, cancelable: true })
+    form.element.dispatchEvent(submitEvent)
+    await nextTick()
+
+    expect(submitEvent.defaultPrevented).toBe(true)
+    expect(form.find('input[type="hidden"][name="fecha"]').element.value).toBe('')
+    expect(wrapper.find('[role="alert"]').text()).toContain('no existe')
+  })
+
+  it('el alta abre con la fecha y hora actual en DD/MM/AAAA HH:MM', async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date(2026, 11, 5, 23, 45))
+    try {
+      const { form } = await openCargar()
+
+      expect(form.find('[data-datetime-display]').element.value).toBe('05/12/2026 23:45')
+      expect(form.find('input[type="hidden"][name="fecha"]').element.value).toBe('2026-12-05T23:45')
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

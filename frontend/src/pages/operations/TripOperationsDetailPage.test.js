@@ -278,3 +278,102 @@ describe('TripOperationsDetailPage · pago de liquidación desde el listado', ()
     wrapper.unmount()
   })
 })
+
+describe('TripOperationsDetailPage · fecha de carga de combustible', () => {
+  const fuelLoad = {
+    id: 77,
+    fecha: '2026-12-05 23:45:00',
+    litros: 100,
+    destino: 'TRACTOR',
+    importe: null,
+    moneda: 'ARS',
+    kilometraje: null,
+    tramo_id: null,
+    estacion: '',
+    comprobante: '',
+    observaciones: '',
+  }
+
+  const costData = (overrides = {}) => baseData({
+    canRegisterCosts: true,
+    links: { ...baseData().links, fuel: '/viajes/operativos/55/combustible' },
+    ...overrides,
+  })
+
+  it('al editar una carga existente muestra DD/MM/AAAA HH:MM y el hidden en ISO', async () => {
+    const wrapper = mount(TripOperationsDetailPage, {
+      props: { data: costData({ fuel: [fuelLoad] }) },
+    })
+
+    const editButton = wrapper.findAll('button').find((item) => item.text().trim() === 'Editar')
+    await editButton.trigger('click')
+    await nextTick()
+
+    const form = wrapper.find('form[action="/viajes/operativos/55/combustible/77"]')
+    expect(form.exists()).toBe(true)
+    expect(form.find('[data-datetime-display]').element.value).toBe('05/12/2026 23:45')
+    expect(form.find('input[type="hidden"][name="fecha"]').element.value).toBe('2026-12-05T23:45')
+    expect(form.find('input[type="datetime-local"]').exists()).toBe(false)
+  })
+
+  it('al dar de alta una carga actualiza el hidden con lo escrito en DD/MM/AAAA HH:MM', async () => {
+    const wrapper = mount(TripOperationsDetailPage, {
+      props: { data: costData() },
+    })
+
+    const newButton = wrapper.findAll('button').find((item) => item.text().includes('Cargar combustible'))
+    await newButton.trigger('click')
+    await nextTick()
+
+    const form = wrapper.find('form[action="/viajes/operativos/55/combustible"]')
+    await form.find('[data-datetime-display]').setValue('21/12/2026 08:05')
+
+    expect(form.find('input[type="hidden"][name="fecha"]').element.value).toBe('2026-12-21T08:05')
+  })
+
+  it('bloquea el envío con fecha inválida y muestra el error', async () => {
+    const wrapper = mount(TripOperationsDetailPage, {
+      props: { data: costData() },
+    })
+
+    const newButton = wrapper.findAll('button').find((item) => item.text().includes('Cargar combustible'))
+    await newButton.trigger('click')
+    await nextTick()
+
+    const form = wrapper.find('form[action="/viajes/operativos/55/combustible"]')
+    await form.find('[data-datetime-display]').setValue('31/02/2026 10:00')
+    const submitEvent = new Event('submit', { bubbles: true, cancelable: true })
+    form.element.dispatchEvent(submitEvent)
+    await nextTick()
+
+    expect(submitEvent.defaultPrevented).toBe(true)
+    expect(form.find('input[type="hidden"][name="fecha"]').element.value).toBe('')
+    expect(form.find('[role="alert"]').text()).toContain('no existe')
+  })
+
+  it('deja sin cambios el datetime-local de gastos y los demás formularios', async () => {
+    const wrapper = mount(TripOperationsDetailPage, {
+      props: {
+        data: costData({
+          assignments: [{ rol: 'CHOFER', empleado_id: 5, label: 'Juan Pérez' }],
+        }),
+      },
+    })
+
+    const expenseButton = wrapper.findAll('button').find((item) => item.text().includes('Cargar gasto'))
+    await expenseButton.trigger('click')
+    await nextTick()
+
+    const expenseForm = wrapper.find('form[data-concept-kind="expense"]')
+    expect(expenseForm.find('input[type="datetime-local"][name="fecha"]').exists()).toBe(true)
+    expect(expenseForm.find('[data-datetime-display]').exists()).toBe(false)
+
+    const earningButton = wrapper.findAll('button').find((item) => item.text().includes('Cargar haber'))
+    await earningButton.trigger('click')
+    await nextTick()
+
+    const earningForm = wrapper.find('form[data-concept-kind="earning"]')
+    expect(earningForm.find('input[type="date"][name="fecha"]').exists()).toBe(true)
+    expect(earningForm.find('[data-datetime-display]').exists()).toBe(false)
+  })
+})
