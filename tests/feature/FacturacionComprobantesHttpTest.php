@@ -600,7 +600,7 @@ final class FacturacionComprobantesHttpTest extends CIUnitTestCase
         self::assertSame('2026-12-10', $prefill['fecha_servicio_hasta']);
         self::assertSame(date('Y-m-d'), $prefill['fecha_vencimiento_pago']);
         self::assertCount(2, $prefill['renglones']);
-        self::assertSame('Flete viaje #9 tramo 1: Oberá → Posadas', $prefill['renglones'][0]['descripcion']);
+        self::assertSame('Flete viaje #9 tramo 1: Oberá - Posadas', $prefill['renglones'][0]['descripcion']);
         self::assertSame('1000.0000', $prefill['renglones'][0]['precio_unitario']);
         self::assertSame('1500.00', $prefill['total_neto']);
     }
