@@ -112,6 +112,30 @@ final class TextoEnriquecidoTest extends TestCase
         );
     }
 
+    public function testConservaElTamanoQueElEditorDejaEnEtiquetasConFormato(): void
+    {
+        self::assertSame(
+            '<strong><span style="font-size: 18px">grande</span></strong>',
+            TextoEnriquecido::desde('<b style="font-size: large;">grande</b>')->html(),
+        );
+        self::assertSame(
+            '<em><span style="font-size: 24px">grande</span></em>',
+            TextoEnriquecido::desde('<i style="font-size: x-large;">grande</i>')->html(),
+        );
+        self::assertSame(
+            '<u><span style="font-size: 14px">chico</span></u>',
+            TextoEnriquecido::desde('<u style="font-size: small;">chico</u>')->html(),
+        );
+        self::assertSame(
+            '<strong><span style="font-size: 18px">x</span></strong>',
+            TextoEnriquecido::desde('<b style="color:red;font-size:large">x</b>')->html(),
+        );
+        self::assertSame(
+            '<strong>x</strong>',
+            TextoEnriquecido::desde('<b style="font-size: xxx-large">x</b>')->html(),
+        );
+    }
+
     public function testNbspSeConvierteEnEspacio(): void
     {
         $texto = TextoEnriquecido::desde("uno\u{00A0}dos");
@@ -124,6 +148,7 @@ final class TextoEnriquecidoTest extends TestCase
         $entradas = [
             '<b>uno</b> <i>dos</i>',
             '<div><strong>uno</strong></div><div><span style="color:red;font-size:18px">dos</span></div>',
+            '<b style="font-size: large;">grande</b>',
             'texto plano & suelto',
             '<p>uno</p>texto<br><br><br>dos',
             '<font size="2">chico</font> y <u>sub</u>',

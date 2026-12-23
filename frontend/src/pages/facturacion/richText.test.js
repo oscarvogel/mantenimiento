@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   RICHTEXT_MAX,
+  RICHTEXT_SIZE_COMMANDS,
   RICHTEXT_SIZES,
   richTextLength,
   richTextToPlain,
@@ -32,6 +33,22 @@ describe('richText', () => {
   it('mapea font size heredado y keywords CSS a px', () => {
     expect(sanitizeRichHtml('<font size="5">g</font>')).toBe('<span style="font-size: 18px">g</span>')
     expect(sanitizeRichHtml('<span style="font-size: x-large">g</span>')).toBe('<span style="font-size: 24px">g</span>')
+  })
+
+  it('conserva el tamaño que el editor deja en una etiqueta con formato', () => {
+    expect(sanitizeRichHtml('<b style="font-size: large;">grande</b>'))
+      .toBe('<strong><span style="font-size: 18px">grande</span></strong>')
+    expect(sanitizeRichHtml('<i style="font-size: x-large;">grande</i>'))
+      .toBe('<em><span style="font-size: 24px">grande</span></em>')
+    expect(sanitizeRichHtml('<u style="font-size: small;">chico</u>'))
+      .toBe('<u><span style="font-size: 14px">chico</span></u>')
+    expect(sanitizeRichHtml('<b style="color:red;font-size:large">x</b>'))
+      .toBe('<strong><span style="font-size: 18px">x</span></strong>')
+    expect(sanitizeRichHtml('<b style="font-size: xxx-large">x</b>')).toBe('<strong>x</strong>')
+  })
+
+  it('mapea los tamaños ofrecidos a comandos cuyo keyword está en la allowlist', () => {
+    expect(RICHTEXT_SIZE_COMMANDS).toEqual({ 12: '1', 14: '2', 18: '4', 24: '5' })
   })
 
   it('traduce bloques a saltos', () => {

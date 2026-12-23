@@ -18,6 +18,17 @@ export const RICHTEXT_SIZE_OPTIONS = [
   { value: 24, label: 'Muy grande' },
 ]
 
+// `execCommand('fontSize')` en modo CSS asigna a los valores 1..7 las keywords
+// x-small, small, medium, large, x-large, xx-large y xxx-large. La escala del
+// editor solo ofrece tamaños equivalentes a 1, 2, 4 y 5 para que el keyword
+// resultante esté en `KEYWORD_SIZES` y ambos sanitizadores lo conserven.
+export const RICHTEXT_SIZE_COMMANDS = {
+  12: '1',
+  14: '2',
+  18: '4',
+  24: '5',
+}
+
 const DROP_WITH_CONTENT = new Set([
   'script', 'style', 'iframe', 'object', 'embed', 'svg', 'math',
   'template', 'noscript', 'head', 'title',
@@ -118,13 +129,16 @@ function walkNode(node, style, lines) {
     childStyle.cursiva = true
   } else if (tag === 'u') {
     childStyle.subrayado = true
-  } else if (tag === 'span') {
-    const size = sizeFromStyle(node.getAttribute('style'))
-    if (size !== null) childStyle.tamano = size
   } else if (tag === 'font') {
     const size = FONT_SIZES[String(node.getAttribute('size') ?? '').trim()]
     if (size !== undefined) childStyle.tamano = size
   }
+
+  // `styleWithCSS` puede dejar `font-size` en cualquier etiqueta (p. ej.
+  // `<b style="font-size: large">` al tamaño aplicado sobre negrita); el
+  // subconjunto permitido solo conserva esa propiedad, sin importar la etiqueta.
+  const styledSize = sizeFromStyle(node.getAttribute('style'))
+  if (styledSize !== null) childStyle.tamano = styledSize
 
   for (const child of node.childNodes) {
     walkNode(child, childStyle, lines)
