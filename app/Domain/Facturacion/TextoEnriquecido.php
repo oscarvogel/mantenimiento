@@ -214,16 +214,19 @@ final class TextoEnriquecido
             $estiloHijo['cursiva'] = true;
         } elseif ($tag === 'u') {
             $estiloHijo['subrayado'] = true;
-        } elseif ($tag === 'span') {
-            $tamano = self::tamanoDesdeStyle($nodo->getAttribute('style'));
-            if ($tamano !== null) {
-                $estiloHijo['tamano'] = $tamano;
-            }
         } elseif ($tag === 'font') {
             $tamano = self::tamanoDesdeFontSize($nodo->getAttribute('size'));
             if ($tamano !== null) {
                 $estiloHijo['tamano'] = $tamano;
             }
+        }
+
+        // `styleWithCSS` puede dejar `font-size` en cualquier etiqueta (p. ej.
+        // `<b style="font-size: large">` al aplicar tamaño sobre negrita); el
+        // subconjunto permitido solo conserva esa propiedad, sin importar la etiqueta.
+        $tamano = self::tamanoDesdeStyle($nodo->getAttribute('style'));
+        if ($tamano !== null) {
+            $estiloHijo['tamano'] = $tamano;
         }
 
         foreach ($nodo->childNodes as $hijo) {

@@ -9,7 +9,7 @@
  * los botones no rompen) y el pegado inserta solo texto plano.
  */
 import { computed, onMounted, ref, watch } from 'vue'
-import { RICHTEXT_MAX, RICHTEXT_SIZE_OPTIONS, richTextLength, sanitizeRichHtml, stripToSafeNodes } from '../richText.js'
+import { RICHTEXT_MAX, RICHTEXT_SIZE_COMMANDS, RICHTEXT_SIZE_OPTIONS, richTextLength, sanitizeRichHtml, stripToSafeNodes } from '../richText.js'
 
 const props = defineProps({
   modelValue: { type: String, default: '' },
@@ -78,6 +78,9 @@ const keepSelection = () => {}
 
 const applyFormat = (command) => {
   focusEditor()
+  // Siempre en modo etiquetas (`<b>`, `<i>`, `<u>`): el saneador solo
+  // reconoce esas etiquetas y no `span` con font-weight/font-style.
+  exec('styleWithCSS', false)
   exec(command)
   syncFromEditor()
 }
@@ -85,11 +88,19 @@ const applyFormat = (command) => {
 const onSizeChange = (event) => {
   const size = String(event.target.value ?? '')
   selectedSize.value = ''
-  if (size === '') return
+  if (!Object.hasOwn(RICHTEXT_SIZE_COMMANDS, size)) return
 
   focusEditor()
-  exec('styleWithCSS', true)
-  exec('fontSize', `${size}px`)
+  try {
+    // En modo CSS el comando devuelve keywords de la allowlist
+    // (`x-small`, `small`, `large`, `x-large`) en lugar de `<font size>`.
+    exec('styleWithCSS', true)
+    exec('fontSize', RICHTEXT_SIZE_COMMANDS[size])
+  } finally {
+    // Se restaura el modo etiquetas para que bold/italic/underline sigan
+    // produciendo `<b>/<i>/<u>` aunque el usuario aplique el tamaño primero.
+    exec('styleWithCSS', false)
+  }
   syncFromEditor()
 }
 
