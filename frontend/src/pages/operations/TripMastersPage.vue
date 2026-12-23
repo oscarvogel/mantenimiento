@@ -49,6 +49,11 @@ const fieldsByCatalog = {
     { key: 'identificacion_fiscal_tipo', label: 'Tipo de documento', type: 'select', emptyLabel: 'Sin definir', options: tiposDocumentoOptions },
     { key: 'identificacion_fiscal', label: 'Número de documento (CUIT/DNI)' },
     { key: 'condicion_iva_receptor_id', label: 'Condición de IVA', type: 'select', emptyLabel: 'Sin definir', options: condicionesIvaOptions },
+    { key: 'pais_exportacion_codigo', label: 'Código de país de exportación', type: 'text', maxlength: 10, inputmode: 'numeric', exportacion: true },
+    { key: 'pais_exportacion_nombre', label: 'País de exportación', type: 'text', maxlength: 100, exportacion: true },
+    { key: 'domicilio_exportacion', label: 'Domicilio de exportación', type: 'text', maxlength: 300, exportacion: true },
+    { key: 'cuit_pais_cliente', label: 'CUIT del país del cliente', type: 'text', maxlength: 11, inputmode: 'numeric', exportacion: true },
+    { key: 'id_impositivo_extranjero', label: 'Identificador impositivo del exterior', type: 'text', maxlength: 50, exportacion: true },
     { key: 'telefono', label: 'Teléfono', type: 'tel' },
     { key: 'email', label: 'Correo electrónico', type: 'email' },
   ],
@@ -141,6 +146,14 @@ const liquidationDefaultValue = computed(() => {
   return value === null || value === undefined || value === '' ? '' : Number(value)
 })
 const catalogFields = computed(() => fieldsByCatalog[formCatalog.value] ?? [])
+const camposExportacionCliente = (fieldsByCatalog.clientes ?? []).filter((field) => field.exportacion)
+const clienteConDatosExportacion = (item) => String(item?.condicion_iva_receptor_id ?? '') === '9'
+  || camposExportacionCliente.some((field) => String(item?.[field.key] ?? '').trim() !== '')
+const mostrarCamposExportacion = computed(() => formCatalog.value === 'clientes' && (
+  String(form.value.condicion_iva_receptor_id ?? '') === '9'
+  || camposExportacionCliente.some((field) => String(form.value[field.key] ?? '').trim() !== '')
+))
+const visibleCatalogFields = computed(() => catalogFields.value.filter((field) => !field.exportacion || mostrarCamposExportacion.value))
 const formCatalogLabel = computed(() => catalogs.value[formCatalog.value]?.label ?? '')
 const catalogItems = computed(() => {
   const query = catalogQuery.value.trim().toLocaleLowerCase('es')
@@ -356,6 +369,33 @@ function statusMessage(item) {
           </dl>
         </section>
 
+        <section v-if="clienteConDatosExportacion(selectedCustomer)" class="border-t border-border-subtle pt-5" aria-labelledby="customer-export-title" data-testid="cliente-exportacion">
+          <h3 id="customer-export-title" class="text-base font-semibold text-ink">Datos de exportación</h3>
+          <p class="mt-1 text-sm text-ink-muted">Se usan al emitir una Factura E (exportación).</p>
+          <dl class="mt-4 grid gap-x-8 gap-y-4 sm:grid-cols-2">
+            <div>
+              <dt class="text-sm text-ink-muted">País de exportación</dt>
+              <dd class="mt-1 break-words text-sm font-medium text-ink" data-testid="cliente-exportacion-pais">{{ selectedCustomer.pais_exportacion_nombre || 'Sin informar' }}</dd>
+            </div>
+            <div>
+              <dt class="text-sm text-ink-muted">Código de país de exportación</dt>
+              <dd class="mt-1 break-words text-sm font-medium text-ink">{{ selectedCustomer.pais_exportacion_codigo || 'Sin informar' }}</dd>
+            </div>
+            <div class="sm:col-span-2">
+              <dt class="text-sm text-ink-muted">Domicilio de exportación</dt>
+              <dd class="mt-1 break-words text-sm font-medium text-ink">{{ selectedCustomer.domicilio_exportacion || 'Sin informar' }}</dd>
+            </div>
+            <div>
+              <dt class="text-sm text-ink-muted">CUIT del país del cliente</dt>
+              <dd class="mt-1 break-words text-sm font-medium text-ink">{{ selectedCustomer.cuit_pais_cliente || 'Sin informar' }}</dd>
+            </div>
+            <div>
+              <dt class="text-sm text-ink-muted">Identificador impositivo del exterior</dt>
+              <dd class="mt-1 break-words text-sm font-medium text-ink">{{ selectedCustomer.id_impositivo_extranjero || 'Sin informar' }}</dd>
+            </div>
+          </dl>
+        </section>
+
         <section class="border-t border-border-subtle pt-5" aria-labelledby="customer-domiciles-title">
           <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div>
@@ -566,7 +606,10 @@ function statusMessage(item) {
             <input type="hidden" :name="props.data.csrf.name" :value="props.data.csrf.hash">
             <input v-if="!editing" type="hidden" name="catalogo" :value="formCatalog">
             <input v-if="formCatalog === 'domicilios'" type="hidden" name="cliente_id" :value="form.cliente_id">
-            <label v-for="field in catalogFields" :key="field.key" :class="field.type === 'checkbox' ? 'flex items-center gap-3 rounded-lg border border-border-subtle px-3 py-3 text-sm font-medium text-ink' : 'block text-sm font-medium text-ink'">
+            <template v-if="formCatalog === 'clientes' && !mostrarCamposExportacion">
+              <input v-for="field in camposExportacionCliente" :key="`hidden-${field.key}`" type="hidden" :name="field.key" :value="form[field.key] ?? ''">
+            </template>
+            <label v-for="field in visibleCatalogFields" :key="field.key" :class="field.type === 'checkbox' ? 'flex items-center gap-3 rounded-lg border border-border-subtle px-3 py-3 text-sm font-medium text-ink' : 'block text-sm font-medium text-ink'">
               <template v-if="field.type === 'checkbox'">
                 <input type="hidden" :name="field.key" value="0">
                 <input v-model="form[field.key]" type="checkbox" :name="field.key" value="1" class="size-4 rounded border-border text-primary focus:ring-primary">
@@ -588,7 +631,7 @@ function statusMessage(item) {
                   <option v-for="currency in props.data.currencies" :key="currency.id" :value="currency.codigo">{{ currency.codigo }} · {{ currency.nombre }}</option>
                 </select>
                 <textarea v-else-if="field.key === 'descripcion'" v-model="form[field.key]" :name="field.key" rows="3" :class="inputClass" />
-                <input v-else v-model="form[field.key]" :name="field.key" :type="field.type ?? 'text'" :min="field.min" :max="field.max" :step="field.step" :required="field.required" :class="inputClass">
+                <input v-else v-model="form[field.key]" :name="field.key" :type="field.type ?? 'text'" :min="field.min" :max="field.max" :maxlength="field.maxlength" :inputmode="field.inputmode" :step="field.step" :required="field.required" :class="inputClass">
               </template>
             </label>
             <div class="flex flex-col-reverse gap-2 border-t border-border-subtle pt-4 sm:flex-row sm:justify-end">

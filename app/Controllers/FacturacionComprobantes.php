@@ -400,6 +400,7 @@ final class FacturacionComprobantes extends BaseController
             'create' => base_url('mantenimiento/facturacion/emitir'),
             'store' => base_url('mantenimiento/facturacion'),
             'clientsSearch' => base_url('mantenimiento/facturacion/clientes'),
+            'clientesMaestros' => base_url('viajes/maestros'),
             'exportParameters' => base_url('mantenimiento/facturacion/exportacion/parametros'),
             'base' => base_url('mantenimiento/facturacion/'),
             'trips' => base_url('viajes/operativos/'),

@@ -1044,6 +1044,11 @@ final class FacturacionComprobantesHttpTest extends CIUnitTestCase
             'mantenimiento/facturacion/exportacion/parametros',
             $payload['links']['exportParameters'],
         );
+        self::assertArrayHasKey('clientesMaestros', $payload['links']);
+        self::assertStringEndsWith(
+            '/viajes/maestros',
+            $payload['links']['clientesMaestros'],
+        );
     }
 
     public function testOperatorEmitsFacturaEWithExternalClientExportDataAndReachesTheFicha(): void

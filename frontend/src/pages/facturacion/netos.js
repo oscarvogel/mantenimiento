@@ -91,9 +91,29 @@ export function percentage(base, baseScale, porcentaje, resultScale) {
 }
 
 /**
+ * Bonificación del renglón a escala 4 (centavos * 100), igual que
+ * `DetalleComprobante::importeCuatroDecimales`. Una bonificación vacía,
+ * inválida o negativa se toma como cero en la vista previa; el backend
+ * valida y rechaza.
+ */
+function bonificacionCuatro(line) {
+  const raw = line?.bonificacion
+  if (raw === null || raw === undefined || String(raw).trim() === '') return ZERO
+
+  const centavos = parseScaled(raw, 2)
+
+  return centavos === null || centavos < ZERO ? ZERO : centavos * 100n
+}
+
+/** Importe del renglón a escala 4, neto de bonificación. */
+function importeCuatro(line, cantidad, precio) {
+  return multiply(cantidad, 4, precio, 4, 4) - bonificacionCuatro(line)
+}
+
+/**
  * Calcula neto, IVA y total en centavos.
  *
- * @param {Array<{cantidad:string,precioUnitario:string,alicuotaPorcentaje:string,alicuotaIvaId?:number}>} lines
+ * @param {Array<{cantidad:string,precioUnitario:string,alicuotaPorcentaje:string,alicuotaIvaId?:number,bonificacion?:string}>} lines
  * @returns {{neto:bigint, iva:bigint, total:bigint, alicuotas:Array<{clave:string,porcentaje:string,base:bigint,importe:bigint}>}}
  */
 export function calculateTotals(lines = []) {
@@ -106,13 +126,13 @@ export function calculateTotals(lines = []) {
     const porcentajeEscalado = parseScaled(line?.alicuotaPorcentaje, 3)
     if (cantidad === null || precio === null || porcentajeEscalado === null) continue
 
-    const importeCuatro = multiply(cantidad, 4, precio, 4, 4)
-    netoCuatro += importeCuatro
+    const importeCuatroLinea = importeCuatro(line, cantidad, precio)
+    netoCuatro += importeCuatroLinea
 
     const porcentaje = String(line.alicuotaPorcentaje)
     const clave = `${line?.alicuotaIvaId ?? 'sin-id'}:${porcentaje}`
     const group = groups.get(clave) ?? { clave, porcentaje, baseCuatro: ZERO }
-    group.baseCuatro += importeCuatro
+    group.baseCuatro += importeCuatroLinea
     groups.set(clave, group)
   }
 
@@ -146,7 +166,7 @@ export function lineImporteCents(line) {
   const precio = parseScaled(line?.precioUnitario, 4)
   if (cantidad === null || precio === null) return ZERO
 
-  return rescale(multiply(cantidad, 4, precio, 4, 4), 4, 2)
+  return rescale(importeCuatro(line, cantidad, precio), 4, 2)
 }
 
 /** Formatea centavos sin pasar por float. */

@@ -44,6 +44,24 @@ describe('cálculo de netos en vivo', () => {
     expect(formatCents(lineImporteCents({ cantidad: '3', precioUnitario: '1000' }))).toBe('ARS 3.000,00')
   })
 
+  it('resta la bonificación del renglón en el importe y en los netos', () => {
+    const line = { alicuotaIvaId: null, alicuotaPorcentaje: '0.000', cantidad: '2', precioUnitario: '100', bonificacion: '25,50' }
+    const totals = calculateTotals([line])
+
+    expect(lineImporteCents(line)).toBe(17450n)
+    expect(totals.neto).toBe(17450n)
+    expect(totals.iva).toBe(0n)
+    expect(totals.total).toBe(17450n)
+    expect(formatCents(totals.total)).toBe('ARS 174,50')
+  })
+
+  it('una bonificación inválida o negativa se toma como cero en la vista previa', () => {
+    expect(lineImporteCents({ cantidad: '1', precioUnitario: '100', bonificacion: '-10' })).toBe(10000n)
+    expect(lineImporteCents({ cantidad: '1', precioUnitario: '100', bonificacion: 'abc' })).toBe(10000n)
+    expect(lineImporteCents({ cantidad: '1', precioUnitario: '100', bonificacion: '1.234' })).toBe(10000n)
+    expect(calculateTotals([{ alicuotaPorcentaje: '0.000', cantidad: '1', precioUnitario: '100', bonificacion: '-1' }]).neto).toBe(10000n)
+  })
+
   it('replica el redondeo half-up del dominio', () => {
     expect(parseScaled('1,5', 4)).toBe(15000n)
     expect(parseScaled('1.23456', 4)).toBeNull()

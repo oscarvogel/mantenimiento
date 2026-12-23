@@ -23,6 +23,33 @@ const renglones = computed(() => props.data.renglones ?? [])
 const historial = computed(() => props.data.historial ?? [])
 const viajes = computed(() => props.data.viajes ?? [])
 const resultado = computed(() => props.data.resultado ?? null)
+const exportacion = computed(() => props.data.exportacion ?? null)
+const exportacionPais = computed(() => {
+  const datos = exportacion.value
+  if (!datos) return ''
+  const partes = []
+  if (datos.dst_cmp_nombre) partes.push(datos.dst_cmp_nombre)
+  if (datos.dst_cmp !== null && datos.dst_cmp !== undefined && datos.dst_cmp !== '') partes.push(`código ${datos.dst_cmp}`)
+
+  return partes.join(' · ')
+})
+const exportacionIdentificador = computed(() => {
+  const datos = exportacion.value
+  if (!datos) return ''
+  const partes = []
+  if (datos.cuit_pais_cliente) partes.push(`CUIT país ${datos.cuit_pais_cliente}`)
+  if (datos.id_impositivo) partes.push(`ID impositivo ${datos.id_impositivo}`)
+
+  return partes.join(' · ')
+})
+const exportacionIncoterm = computed(() => {
+  const datos = exportacion.value
+  if (!datos) return ''
+  return [datos.incoterms, datos.incoterms_ds].filter(Boolean).join(' · ')
+})
+const tieneUmed = computed(() => renglones.value.some((line) => line.umed !== null && line.umed !== undefined && line.umed !== ''))
+const tieneCodigoExportacion = computed(() => renglones.value.some((line) => line.codigo_exportacion !== null && line.codigo_exportacion !== undefined && String(line.codigo_exportacion) !== ''))
+const tieneBonificacion = computed(() => renglones.value.some((line) => Number(line.bonificacion ?? 0) > 0))
 const tripUrl = (viajeId) => `${links.value.trips ?? '/viajes/operativos/'}${viajeId}`
 const currencyLabel = (currency) => ({ PES: 'ARS', DOL: 'USD', EUR: 'EUR' }[currency] ?? currency ?? 'ARS')
 const currencyName = (currency) => ({ PES: 'Pesos', DOL: 'Dólares', EUR: 'Euros' }[currency] ?? currency ?? 'Pesos')
@@ -120,6 +147,47 @@ const periodoServicio = computed(() => {
           </p>
         </PanelCard>
 
+        <PanelCard v-if="exportacion" title="Exportación" data-testid="ficha-exportacion">
+          <dl class="grid gap-3 text-sm sm:grid-cols-2 lg:grid-cols-3">
+            <div>
+              <dt class="text-xs font-semibold text-ink-muted">Tipo de exportación</dt>
+              <dd class="mt-0.5 font-semibold text-ink" data-testid="ficha-exportacion-tipo">{{ exportacion.tipo_expo_label || exportacion.tipo_expo || '—' }}</dd>
+            </div>
+            <div>
+              <dt class="text-xs font-semibold text-ink-muted">País destino</dt>
+              <dd class="mt-0.5 font-semibold text-ink" data-testid="ficha-exportacion-pais">{{ exportacionPais || '—' }}</dd>
+            </div>
+            <div>
+              <dt class="text-xs font-semibold text-ink-muted">Domicilio del receptor</dt>
+              <dd class="mt-0.5 font-semibold text-ink" data-testid="ficha-exportacion-domicilio">{{ exportacion.domicilio_cliente || '—' }}</dd>
+            </div>
+            <div>
+              <dt class="text-xs font-semibold text-ink-muted">Identificador</dt>
+              <dd class="mt-0.5 font-semibold text-ink" data-testid="ficha-exportacion-identificador">{{ exportacionIdentificador || '—' }}</dd>
+            </div>
+            <div>
+              <dt class="text-xs font-semibold text-ink-muted">Forma de pago</dt>
+              <dd class="mt-0.5 font-semibold text-ink" data-testid="ficha-exportacion-forma-pago">{{ exportacion.forma_pago || '—' }}</dd>
+            </div>
+            <div>
+              <dt class="text-xs font-semibold text-ink-muted">Incoterm</dt>
+              <dd class="mt-0.5 font-semibold text-ink" data-testid="ficha-exportacion-incoterm">{{ exportacionIncoterm || '—' }}</dd>
+            </div>
+            <div>
+              <dt class="text-xs font-semibold text-ink-muted">Idioma</dt>
+              <dd class="mt-0.5 font-semibold text-ink" data-testid="ficha-exportacion-idioma">{{ exportacion.idioma_label || exportacion.idioma_cbte || '—' }}</dd>
+            </div>
+            <div v-if="exportacion.fecha_pago">
+              <dt class="text-xs font-semibold text-ink-muted">Fecha de pago</dt>
+              <dd class="mt-0.5 font-semibold text-ink" data-testid="ficha-exportacion-fecha-pago">{{ fmtDate(exportacion.fecha_pago) }}</dd>
+            </div>
+            <div v-if="exportacion.permiso_existente">
+              <dt class="text-xs font-semibold text-ink-muted">Permiso de exportación</dt>
+              <dd class="mt-0.5 font-semibold text-ink" data-testid="ficha-exportacion-permiso">{{ exportacion.permiso_existente }}</dd>
+            </div>
+          </dl>
+        </PanelCard>
+
         <PanelCard v-if="viajes.length > 0" title="Viajes facturados" :count="viajes.length" data-testid="ficha-viajes">
           <div v-for="viaje in viajes" :key="viaje.viaje_id" class="space-y-2 border-b border-border-subtle py-3 first:pt-0 last:border-0 last:pb-0">
             <p class="flex flex-wrap items-center justify-between gap-2 text-sm">
@@ -142,13 +210,28 @@ const periodoServicio = computed(() => {
             <li v-for="line in renglones" :key="line.id" class="space-y-1 py-3 text-sm">
               <p class="font-semibold text-ink"><RichTextView :html="line.descripcion" /></p>
               <p class="text-xs text-ink-muted">{{ line.cantidad }} × {{ money(line.precio_unitario) }} · {{ line.alicuota_nombre || `IVA ${line.alicuota_porcentaje} %` }}</p>
+              <p v-if="(line.umed !== null && line.umed !== undefined && line.umed !== '') || (line.codigo_exportacion !== null && line.codigo_exportacion !== undefined && String(line.codigo_exportacion) !== '') || Number(line.bonificacion ?? 0) > 0" class="text-xs text-ink-muted">
+                <template v-if="line.umed !== null && line.umed !== undefined && line.umed !== ''">Unidad {{ line.umed }}</template>
+                <template v-if="line.codigo_exportacion !== null && line.codigo_exportacion !== undefined && String(line.codigo_exportacion) !== ''"> · Código {{ line.codigo_exportacion }}</template>
+                <template v-if="Number(line.bonificacion ?? 0) > 0"> · Bonificación {{ money(line.bonificacion) }}</template>
+              </p>
               <p class="font-semibold text-ink">{{ money(line.importe) }}</p>
             </li>
           </ul>
           <div v-if="renglones.length > 0" class="hidden overflow-x-auto sm:block">
             <table class="w-full min-w-[42rem] text-left text-sm">
               <thead class="bg-surface-subtle text-xs uppercase tracking-wide text-ink-muted">
-                <tr><th class="px-3 py-2">#</th><th class="px-3 py-2">Descripción</th><th class="px-3 py-2 text-right">Cantidad</th><th class="px-3 py-2 text-right">Precio unitario</th><th class="px-3 py-2">Alícuota</th><th class="px-3 py-2 text-right">Importe</th></tr>
+                <tr>
+                  <th class="px-3 py-2">#</th>
+                  <th class="px-3 py-2">Descripción</th>
+                  <th class="px-3 py-2 text-right">Cantidad</th>
+                  <th class="px-3 py-2 text-right">Precio unitario</th>
+                  <th v-if="tieneUmed" class="px-3 py-2">Unidad</th>
+                  <th v-if="tieneCodigoExportacion" class="px-3 py-2">Código export.</th>
+                  <th class="px-3 py-2">Alícuota</th>
+                  <th v-if="tieneBonificacion" class="px-3 py-2 text-right">Bonificación</th>
+                  <th class="px-3 py-2 text-right">Importe</th>
+                </tr>
               </thead>
               <tbody class="divide-y divide-border-subtle">
                 <tr v-for="line in renglones" :key="line.id" class="align-top">
@@ -156,7 +239,10 @@ const periodoServicio = computed(() => {
                   <td class="whitespace-normal px-3 py-2 font-semibold text-ink"><RichTextView :html="line.descripcion" /></td>
                   <td class="px-3 py-2 text-right text-ink-muted">{{ line.cantidad }}</td>
                   <td class="px-3 py-2 text-right text-ink-muted">{{ money(line.precio_unitario) }}</td>
+                  <td v-if="tieneUmed" class="px-3 py-2 text-ink-muted">{{ line.umed ?? '—' }}</td>
+                  <td v-if="tieneCodigoExportacion" class="px-3 py-2 text-ink-muted">{{ line.codigo_exportacion || '—' }}</td>
                   <td class="px-3 py-2 text-ink-muted">{{ line.alicuota_nombre || `${line.alicuota_porcentaje} %` }}</td>
+                  <td v-if="tieneBonificacion" class="px-3 py-2 text-right text-ink-muted">{{ Number(line.bonificacion ?? 0) > 0 ? money(line.bonificacion) : '—' }}</td>
                   <td class="px-3 py-2 text-right font-semibold text-ink">{{ money(line.importe) }}</td>
                 </tr>
               </tbody>
