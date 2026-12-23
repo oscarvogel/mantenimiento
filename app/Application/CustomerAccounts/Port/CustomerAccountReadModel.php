@@ -16,6 +16,16 @@ interface CustomerAccountReadModel
     public function commercialClosingQueue(int $companyId, ?array $branchIds, string $status, ?string $search): array;
 
     /**
+     * Tramos de un viaje finalizado con su estado comercial, para el panel de
+     * cierre del viaje. Vienen indexados por `tramo_id` y en el orden del
+     * recorrido, con la misma forma de fila que la cola de cierre.
+     *
+     * @param list<int>|null $branchIds
+     * @return array<int,array<string,mixed>>
+     */
+    public function tripLegs(int $companyId, ?array $branchIds, int $tripId): array;
+
+    /**
      * Clientes con cuenta corriente y su saldo por moneda (#588).
      *
      * El saldo de cada moneda sale del libro: los importes originales se

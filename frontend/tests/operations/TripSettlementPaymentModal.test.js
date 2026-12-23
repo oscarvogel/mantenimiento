@@ -52,6 +52,24 @@ describe('TripSettlementPaymentModal', () => {
     expect(document.body.querySelector('textarea[name="motivo_anulacion"]').hasAttribute('required')).toBe(true)
   })
 
+  it('propaga la vuelta al panel de cierre cuando se indica', () => {
+    mount(TripSettlementPaymentModal, {
+      attachTo: document.body,
+      props: { mode: 'pay', data, csrf, settlement, payment: null, returnTo: '/viajes/operativos?estado=FINALIZADO&cierre=55' },
+    })
+
+    expect(document.body.querySelector('input[name="volver"]').value).toBe('/viajes/operativos?estado=FINALIZADO&cierre=55')
+  })
+
+  it('sin returnTo no agrega el campo volver', () => {
+    mount(TripSettlementPaymentModal, {
+      attachTo: document.body,
+      props: { mode: 'pay', data, csrf, settlement, payment: null },
+    })
+
+    expect(document.body.querySelector('input[name="volver"]')).toBeNull()
+  })
+
   it('no muestra el importe editable ni la facturación', () => {
     mount(TripSettlementPaymentModal, {
       attachTo: document.body,

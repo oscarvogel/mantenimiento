@@ -12,7 +12,9 @@ import * as format from '../../ui/format.js'
 import { computed, nextTick, ref } from 'vue'
 import PageHeading from './components/PageHeading.vue'
 import PanelCard from './components/PanelCard.vue'
+import FormalizeLegDialog from './components/FormalizeLegDialog.vue'
 import { fieldClass, primaryButton, secondaryButton, dangerButton } from './helpers.js'
+import { estimateLeg as estimate, money, rateText } from './cierreComercial.js'
 
 const props = defineProps({ data: { type: Object, required: true } })
 
@@ -38,82 +40,11 @@ const tabs = [
 const tabUrl = (key) => `${links.value.queue ?? ''}?estado=${key}`
 const tabLabels = Object.fromEntries(tabs.map((tab) => [tab.key, tab.label]))
 
-const signedMoney = (value) => `${value > 0 ? '+' : '−'}${money(Math.abs(value))}`
-const money = (value, currency = 'ARS') => format.formatMoney(value ?? 0, { currency, cents: true })
-const rateText = (value) => Number(value ?? 0).toLocaleString('es-AR', { maximumFractionDigits: 6 })
 const fmtDate = (value) => format.formatDate(value)
-const today = () => {
-  const now = new Date()
-  const pad = (n) => String(n).padStart(2, '0')
 
-  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`
-}
-const estimate = (row) => {
-  if (row.flete_estimado === null || row.flete_estimado === undefined) return 'Sin flete cargado'
-  if (row.moneda === 'ARS') return money(row.flete_estimado)
-
-  return `${money(row.flete_estimado, row.moneda)} · est. ${money(row.flete_estimado_ars)}`
-}
-
-// Formalizar
+// Formalizar: el diálogo se comparte con el panel de cierre del viaje.
 const formalizeDialog = ref(null)
-const selected = ref(null)
-const sourceComprobanteId = ref(null)
-const form = ref({})
-const invoiceTypeLabel = (type) => String(type ?? '').replace('_', ' ').replace('FACTURA', 'Factura')
-const openFormalize = (row) => {
-  selected.value = row
-  const comprobante = row.comprobante ?? null
-  if (comprobante) {
-    sourceComprobanteId.value = comprobante.id
-    form.value = {
-      modalidad: 'FACTURA_EMITIDA',
-      documento_fecha: comprobante.fecha,
-      documento_tipo: comprobante.tipo,
-      documento_numero: comprobante.numero_documento,
-      importe: comprobante.importe_sugerido ?? comprobante.importe_total,
-      moneda: comprobante.moneda,
-      cotizacion: comprobante.moneda === 'ARS' ? '' : (comprobante.cotizacion ?? currentRates.value[comprobante.moneda] ?? ''),
-      observaciones: '',
-    }
-  } else {
-    sourceComprobanteId.value = null
-    const currency = row.moneda ?? 'ARS'
-    form.value = {
-      modalidad: 'MEMO_AUTORIZADO',
-      documento_fecha: today(),
-      documento_numero: '',
-      documento_tipo: 'FACTURA_A',
-      importe: row.flete_estimado ?? '',
-      moneda: currency,
-      cotizacion: currency === 'ARS' ? '' : (currentRates.value[currency] ?? ''),
-      observaciones: '',
-    }
-  }
-  nextTick(() => formalizeDialog.value?.showModal())
-}
-const isPesos = computed(() => form.value.moneda === 'ARS')
-const previewArs = computed(() => {
-  const amount = Number(form.value.importe)
-  const rate = isPesos.value ? 1 : Number(form.value.cotizacion)
-  if (!(amount > 0) || !(rate > 0)) return null
-
-  return Math.round(amount * rate * 100) / 100
-})
-const previewDifference = computed(() => {
-  const estimated = selected.value?.flete_estimado_ars
-  if (previewArs.value === null || estimated === null || estimated === undefined) return null
-
-  return Math.round((previewArs.value - Number(estimated)) * 100) / 100
-})
-const onCurrencyChange = () => {
-  form.value.cotizacion = isPesos.value ? '' : (currentRates.value[form.value.moneda] ?? '')
-}
-const documentHelp = computed(() => ({
-  MEMO_AUTORIZADO: 'La deuda nace con el memo autorizado, a la cotización de su fecha. Si después se factura, la factura no vuelve a generar deuda.',
-  FACTURA_EMITIDA: 'La deuda nace con la factura emitida, a la cotización de su fecha de emisión. Registrá la factura hecha en el sistema de facturación.',
-  CIERRE_COMERCIAL_APROBADO: 'Para viajes cobrables sin memo ni factura. El sistema emite una liquidación interna no fiscal con número propio.',
-}[form.value.modalidad] ?? ''))
+const openFormalize = (row) => formalizeDialog.value?.open(row)
 
 // No cobrable, reabrir y anular comparten un diálogo con motivo.
 const reasonDialog = ref(null)
@@ -229,67 +160,17 @@ const openReason = (kind, row) => {
       </div>
     </PanelCard>
 
-    <dialog v-if="canFormalize" ref="formalizeDialog" aria-labelledby="formalize-title" @click.self="formalizeDialog?.close()" class="m-auto w-[min(48rem,calc(100vw-2rem))] max-h-[calc(100vh-2rem)] overflow-y-auto rounded-card bg-surface-raised p-0 text-ink shadow-xl backdrop:bg-black/60">
-      <form v-if="selected" method="post" :action="`${links.legsBase}${selected.tramo_id}/formalizar`" class="p-5 sm:p-6" data-testid="formalize-form">
-        <input type="hidden" :name="csrf.name" :value="csrf.hash" />
-        <input type="hidden" name="volver" :value="data.returnTo" />
-        <input v-if="sourceComprobanteId && form.modalidad === 'FACTURA_EMITIDA'" type="hidden" name="comprobante_id" :value="sourceComprobanteId" />
-        <h2 id="formalize-title" class="text-lg font-bold text-ink">Formalizar el cobro · Viaje #{{ selected.numero }} · Tramo {{ selected.orden }}</h2>
-        <p class="mt-1 text-sm text-ink-muted">{{ selected.cliente }} · {{ selected.origen }} → {{ selected.destino }} · Estimado del viaje: {{ estimate(selected) }}</p>
-        <p v-if="sourceComprobanteId && selected.comprobante && form.modalidad === 'FACTURA_EMITIDA'" class="mt-4 rounded-lg border border-info/30 bg-info-subtle px-3 py-2 text-sm text-info-strong" data-testid="formalize-invoice-source">
-          Factura electrónica autorizada: {{ invoiceTypeLabel(selected.comprobante.tipo) }} {{ selected.comprobante.numero_documento }} · {{ fmtDate(selected.comprobante.fecha) }}
-          <span v-if="selected.comprobante.importe_proporcional" class="mt-1 block text-xs">El importe sugerido es la parte proporcional del total de la factura según el neto facturado del tramo. Podés ajustarlo antes de confirmar.</span>
-        </p>
-
-        <div class="mt-4 grid gap-3 sm:grid-cols-2">
-          <label class="block sm:col-span-2"><span class="mb-1 block text-xs font-semibold text-ink-muted">Cómo se formaliza</span>
-            <select v-model="form.modalidad" name="modalidad" :class="fieldClass" required>
-              <option v-for="option in modalities" :key="option.value" :value="option.value">{{ option.label }}</option>
-            </select>
-            <span class="mt-1 block text-xs text-ink-muted">{{ documentHelp }}</span>
-          </label>
-          <label v-if="form.modalidad === 'FACTURA_EMITIDA'" class="block"><span class="mb-1 block text-xs font-semibold text-ink-muted">Tipo de factura</span>
-            <select v-model="form.documento_tipo" name="documento_tipo" :class="fieldClass" required>
-              <option v-for="type in invoiceTypes" :key="type" :value="type">{{ type.replace('_', ' ').replace('FACTURA', 'Factura') }}</option>
-            </select>
-          </label>
-          <label v-if="form.modalidad !== 'CIERRE_COMERCIAL_APROBADO'" class="block"><span class="mb-1 block text-xs font-semibold text-ink-muted">{{ form.modalidad === 'FACTURA_EMITIDA' ? 'Punto de venta y número' : 'Número o referencia del memo' }}</span>
-            <input v-model="form.documento_numero" type="text" name="documento_numero" maxlength="60" required :class="fieldClass" />
-          </label>
-          <label class="block"><span class="mb-1 block text-xs font-semibold text-ink-muted">{{ form.modalidad === 'FACTURA_EMITIDA' ? 'Fecha de emisión' : (form.modalidad === 'MEMO_AUTORIZADO' ? 'Fecha de autorización del memo' : 'Fecha de aprobación') }}</span>
-            <input v-model="form.documento_fecha" type="date" name="documento_fecha" :max="today()" required :class="fieldClass" />
-          </label>
-          <label class="block"><span class="mb-1 block text-xs font-semibold text-ink-muted">Importe del documento</span>
-            <input v-model="form.importe" type="number" name="importe" min="0.01" step="0.01" required :class="fieldClass" />
-          </label>
-          <label class="block"><span class="mb-1 block text-xs font-semibold text-ink-muted">Moneda</span>
-            <select v-model="form.moneda" name="moneda" :class="fieldClass" @change="onCurrencyChange">
-              <option v-for="currency in currencies" :key="currency" :value="currency">{{ currency }}</option>
-            </select>
-          </label>
-          <label v-if="!isPesos" class="block"><span class="mb-1 block text-xs font-semibold text-ink-muted">Cotización definitiva a ARS</span>
-            <input v-model="form.cotizacion" type="number" name="cotizacion" min="0.000001" step="0.000001" required :class="fieldClass" />
-            <span class="mt-1 block text-xs text-ink-muted">La de la fecha del documento. Queda congelada: si el {{ form.moneda }} cambia después, el cargo no se recalcula.</span>
-          </label>
-          <label class="block sm:col-span-2"><span class="mb-1 block text-xs font-semibold text-ink-muted">Observaciones</span>
-            <input v-model="form.observaciones" type="text" name="observaciones" maxlength="500" :class="fieldClass" />
-          </label>
-        </div>
-
-        <div class="mt-4 rounded-lg border border-info/30 bg-info-subtle px-3 py-2 text-sm text-info-strong" data-testid="formalize-preview">
-          <template v-if="previewArs !== null">
-            Se registra un cargo de <strong>{{ money(previewArs) }}</strong> en la cuenta corriente de {{ selected.cliente }}.
-            <span v-if="previewDifference !== null && previewDifference !== 0" class="block text-xs">Diferencia con la estimación del viaje: {{ signedMoney(previewDifference) }}.</span>
-          </template>
-          <template v-else>Completá el importe{{ isPesos ? '' : ' y la cotización' }} para ver el cargo en ARS.</template>
-        </div>
-
-        <div class="mt-5 flex justify-end gap-2 border-t border-border-subtle pt-4">
-          <button type="button" :class="secondaryButton" @click="formalizeDialog?.close()">Volver</button>
-          <button type="submit" :class="primaryButton">Formalizar y registrar cargo</button>
-        </div>
-      </form>
-    </dialog>
+    <FormalizeLegDialog
+      v-if="canFormalize"
+      ref="formalizeDialog"
+      :csrf="csrf"
+      :legs-base="links.legsBase"
+      :return-to="data.returnTo"
+      :modalities="modalities"
+      :invoice-types="invoiceTypes"
+      :currencies="currencies"
+      :current-rates="currentRates"
+    />
 
     <dialog v-if="canFormalize" ref="reasonDialog" aria-labelledby="reason-title" @click.self="reasonDialog?.close()" class="m-auto w-[min(36rem,calc(100vw-2rem))] rounded-card bg-surface-raised p-0 text-ink shadow-xl backdrop:bg-black/60">
       <form v-if="reasonAction" method="post" :action="reasonAction.url" class="p-5 sm:p-6" data-testid="reason-form">

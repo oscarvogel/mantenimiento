@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { mount } from '@vue/test-utils'
+import { flushPromises, mount } from '@vue/test-utils'
 import TripOperationsIndexPage from '../../src/pages/operations/TripOperationsIndexPage.vue'
 import AutocompleteSelect from '../../src/pages/operations/components/AutocompleteSelect.vue'
 
@@ -312,5 +312,71 @@ describe('pago de liquidación desde el listado', () => {
 
     expect(wrapper.find('[data-testid="settlement-paid-badge"]').exists()).toBe(true)
     expect(wrapper.find('[data-testid="mark-settlement-paid-from-list"]').exists()).toBe(false)
+  })
+})
+
+describe('panel Cierre del viaje desde el listado', () => {
+  const pagination = { page: 1, perPage: 25, total: 2, pages: 1, from: 1, to: 2 }
+  const emptySummary = { ok: true, json: async () => ({}) }
+
+  it('muestra «Cierre del viaje» solo en viajes finalizados', () => {
+    const wrapper = mount(TripOperationsIndexPage, {
+      props: {
+        data: pagedData(pagination, {
+          trips: [trip(1), { ...trip(2), estado: 'EN_CURSO', estado_label: 'En curso' }],
+        }),
+      },
+    })
+
+    const buttons = wrapper.findAll('[data-testid="open-trip-closing"]')
+    expect(buttons).toHaveLength(1)
+    expect(buttons[0].attributes('aria-label')).toBe('Cierre del viaje #1')
+    wrapper.unmount()
+  })
+
+  it('abre el panel y consulta el cierre del viaje', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(emptySummary)
+    vi.stubGlobal('fetch', fetchMock)
+    const wrapper = mount(TripOperationsIndexPage, {
+      props: { data: pagedData(pagination, { trips: [trip(7)] }) },
+    })
+
+    await wrapper.get('[data-testid="open-trip-closing"]').trigger('click')
+    await flushPromises()
+
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(fetchMock.mock.calls[0][0]).toBe('/viajes/operativos/7/cierre')
+    expect(wrapper.find('[data-testid="trip-closing-panel"]').exists()).toBe(true)
+    wrapper.unmount()
+  })
+
+  it('auto-abre el panel con ?cierre= y limpia el parámetro de la URL', async () => {
+    window.history.replaceState({}, '', '/viajes/operativos?estado=FINALIZADO&cierre=7')
+    const fetchMock = vi.fn().mockResolvedValue(emptySummary)
+    vi.stubGlobal('fetch', fetchMock)
+    const wrapper = mount(TripOperationsIndexPage, {
+      props: { data: pagedData(pagination, { trips: [trip(7)] }) },
+    })
+    await flushPromises()
+
+    expect(fetchMock.mock.calls[0][0]).toBe('/viajes/operativos/7/cierre')
+    expect(wrapper.find('[data-testid="trip-closing-panel"]').exists()).toBe(true)
+    expect(window.location.search).toBe('?estado=FINALIZADO')
+    wrapper.unmount()
+  })
+
+  it('al cerrar el panel vuelve al listado sin panel', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(emptySummary)
+    vi.stubGlobal('fetch', fetchMock)
+    const wrapper = mount(TripOperationsIndexPage, {
+      props: { data: pagedData(pagination, { trips: [trip(7)] }) },
+    })
+
+    await wrapper.get('[data-testid="open-trip-closing"]').trigger('click')
+    await flushPromises()
+    await wrapper.get('[data-testid="closing-close"]').trigger('click')
+
+    expect(wrapper.find('[data-testid="trip-closing-panel"]').exists()).toBe(false)
+    wrapper.unmount()
   })
 })

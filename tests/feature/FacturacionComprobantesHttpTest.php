@@ -605,6 +605,31 @@ final class FacturacionComprobantesHttpTest extends CIUnitTestCase
         self::assertSame('1500.00', $prefill['total_neto']);
     }
 
+    public function testPrefillFromTripOffersReturnToTheClosingPanelWhenRequested(): void
+    {
+        $volver = '/viajes/operativos?estado=FINALIZADO&orden=asc&cierre=1';
+        $this->actingAs(12)->get('mantenimiento/facturacion/emitir?viaje=1&tramos[]=11&volver=' . rawurlencode($volver))
+            ->assertStatus(200);
+
+        $back = $this->payload()['data']['back'];
+        self::assertSame(base_url('viajes/operativos?estado=FINALIZADO&orden=asc&cierre=1'), $back['href']);
+        self::assertSame('Volver al cierre del viaje', $back['label']);
+    }
+
+    public function testPrefillIgnoresAnExternalOrNonPanelReturnUrl(): void
+    {
+        foreach ([
+            'https://evil.example/phish',
+            '//evil.example/viajes/operativos',
+            '/viajes/operativos/1',
+            '/mantenimiento/viajes/operativos',
+        ] as $volver) {
+            $this->actingAs(12)->get('mantenimiento/facturacion/emitir?viaje=1&tramos[]=11&volver=' . rawurlencode($volver))
+                ->assertStatus(200);
+            self::assertArrayNotHasKey('back', $this->payload()['data'], $volver);
+        }
+    }
+
     public function testPrefillFromUsdLegsOpensTheFormInDollars(): void
     {
         $this->actingAs(12)->get('mantenimiento/facturacion/emitir?viaje=1&tramos[]=14&tramos[]=15')

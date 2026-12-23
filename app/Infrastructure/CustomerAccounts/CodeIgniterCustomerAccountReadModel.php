@@ -54,22 +54,8 @@ final class CodeIgniterCustomerAccountReadModel implements CustomerAccountReadMo
             ? ' ORDER BY v.fecha_regreso_real ASC, v.numero ASC, t.orden ASC'
             : ' ORDER BY v.fecha_regreso_real DESC, v.numero DESC, t.orden ASC';
 
-        $invoiceSelect = $this->hasInvoiceTables()
-            ? ', cv.importe_facturado AS ce_importe_neto_tramo, ce.id AS ce_comprobante_id,'
-                . ' ce.tipo_comprobante AS ce_tipo_comprobante, ce.punto_venta AS ce_punto_venta,'
-                . ' ce.numero AS ce_numero, ce.fecha AS ce_fecha, ce.moneda AS ce_moneda,'
-                . ' ce.cotizacion AS ce_cotizacion, ce.imp_total AS ce_imp_total,'
-                . ' (SELECT SUM(cv2.importe_facturado) FROM ' . $this->table('comprobantes_venta_viajes') . ' cv2'
-                . ' WHERE cv2.empresa_id = cv.empresa_id AND cv2.comprobante_id = cv.comprobante_id) AS ce_importe_neto_total'
-            : '';
         $rows = $this->database->query(
-            'SELECT t.id AS tramo_id, t.orden, t.origen, t.destino, t.cliente_id, c.nombre AS cliente,'
-            . ' t.moneda, t.cotizacion, t.flete_facturacion, t.flete_facturacion_ars, t.fecha_inicio, t.fecha_fin,'
-            . ' v.id AS viaje_id, v.numero, v.fecha_regreso_real, s.nombre AS sucursal,'
-            . ' cg.id AS cargo_id, cg.modalidad, cg.documento_tipo, cg.documento_numero, cg.documento_fecha,'
-            . ' cg.importe_original AS cargo_importe, cg.moneda AS cargo_moneda, cg.cotizacion AS cargo_cotizacion, cg.importe_ars AS cargo_ars,'
-            . ' nc.motivo AS motivo_no_cobrable' . $invoiceSelect
-            . ', ' . $statusSql . ' AS estado_comercial '
+            'SELECT ' . $this->queueSelect($statusSql)
             . $from . $where . $order . ' LIMIT ' . self::QUEUE_LIMIT,
             $rowBinds,
         )->getResultArray();
@@ -79,6 +65,25 @@ final class CodeIgniterCustomerAccountReadModel implements CustomerAccountReadMo
             'counts' => $counts,
             'limit' => self::QUEUE_LIMIT,
         ];
+    }
+
+    public function tripLegs(int $companyId, ?array $branchIds, int $tripId): array
+    {
+        [$from, $binds] = $this->queueFrom($companyId, $branchIds, $tripId);
+        $statusSql = $this->statusExpression();
+        $rows = $this->database->query(
+            'SELECT ' . $this->queueSelect($statusSql)
+            . $from . ' ORDER BY t.orden ASC, t.id ASC',
+            $binds,
+        )->getResultArray();
+
+        $legs = [];
+        foreach ($rows as $row) {
+            $mapped = $this->queueRow($row);
+            $legs[$mapped['tramo_id']] = $mapped;
+        }
+
+        return $legs;
     }
 
     public function customerBalances(int $companyId, ?string $search, ?string $currency, int $page, int $perPage): array
@@ -627,11 +632,32 @@ final class CodeIgniterCustomerAccountReadModel implements CustomerAccountReadMo
         );
     }
 
+    /** Columnas de la fila de cierre comercial, compartidas por la cola y el panel del viaje. */
+    private function queueSelect(string $statusSql): string
+    {
+        $invoiceSelect = $this->hasInvoiceTables()
+            ? ', cv.importe_facturado AS ce_importe_neto_tramo, ce.id AS ce_comprobante_id,'
+                . ' ce.tipo_comprobante AS ce_tipo_comprobante, ce.punto_venta AS ce_punto_venta,'
+                . ' ce.numero AS ce_numero, ce.fecha AS ce_fecha, ce.moneda AS ce_moneda,'
+                . ' ce.cotizacion AS ce_cotizacion, ce.imp_total AS ce_imp_total,'
+                . ' (SELECT SUM(cv2.importe_facturado) FROM ' . $this->table('comprobantes_venta_viajes') . ' cv2'
+                . ' WHERE cv2.empresa_id = cv.empresa_id AND cv2.comprobante_id = cv.comprobante_id) AS ce_importe_neto_total'
+            : '';
+
+        return 't.id AS tramo_id, t.orden, t.origen, t.destino, t.cliente_id, c.nombre AS cliente,'
+            . ' t.moneda, t.cotizacion, t.flete_facturacion, t.flete_facturacion_ars, t.fecha_inicio, t.fecha_fin,'
+            . ' v.id AS viaje_id, v.numero, v.fecha_regreso_real, s.nombre AS sucursal,'
+            . ' cg.id AS cargo_id, cg.modalidad, cg.documento_tipo, cg.documento_numero, cg.documento_fecha,'
+            . ' cg.importe_original AS cargo_importe, cg.moneda AS cargo_moneda, cg.cotizacion AS cargo_cotizacion, cg.importe_ars AS cargo_ars,'
+            . ' nc.motivo AS motivo_no_cobrable' . $invoiceSelect
+            . ', ' . $statusSql . ' AS estado_comercial ';
+    }
+
     /**
      * @param list<int>|null $branchIds
      * @return array{0:string,1:list<mixed>}
      */
-    private function queueFrom(int $companyId, ?array $branchIds): array
+    private function queueFrom(int $companyId, ?array $branchIds, ?int $tripId = null): array
     {
         $sql = ' FROM ' . $this->table('viaje_operativo_tramos') . ' t'
             . ' JOIN ' . $this->table('viajes_operativos') . " v ON v.id = t.viaje_id AND v.empresa_id = t.empresa_id AND v.estado = 'FINALIZADO'"
@@ -648,6 +674,10 @@ final class CodeIgniterCustomerAccountReadModel implements CustomerAccountReadMo
         if ($branchIds !== null) {
             $sql .= ' AND v.sucursal_id IN (' . implode(',', array_fill(0, count($branchIds), '?')) . ')';
             $binds = [...$binds, ...$branchIds];
+        }
+        if ($tripId !== null) {
+            $sql .= ' AND v.id = ?';
+            $binds[] = $tripId;
         }
 
         return [$sql, $binds];

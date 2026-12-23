@@ -1,11 +1,12 @@
 <script setup>
 import * as format from '../../ui/format.js'
-import { computed, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { ArrowPathIcon, ChartBarSquareIcon, PlusIcon, TruckIcon } from '@heroicons/vue/24/outline'
 import EmptyState from './components/EmptyState.vue'
 import PageHeading from './components/PageHeading.vue'
 import PanelCard from './components/PanelCard.vue'
 import AutocompleteSelect from './components/AutocompleteSelect.vue'
+import TripClosingPanel from './components/TripClosingPanel.vue'
 import { fieldClass, primaryButton, primaryButtonSm, secondaryButton, tripRouteCounts, tripRouteLabel } from './helpers.js'
 import { billingStateLabel, billingStateTone } from './facturacionViaje.js'
 
@@ -70,6 +71,27 @@ const detailUrl = (id, { pagarLiquidacion = false } = {}) => {
   if (pagarLiquidacion) params.set('pagar-liquidacion', '1')
   return `${links.value.index}/${id}?${params}`
 }
+
+// Panel «Cierre del viaje»: se abre desde la fila de un viaje finalizado y
+// también con `?cierre={id}`, que es adonde vuelven las acciones del panel
+// (formalizar, pagar la liquidación) después de guardar.
+const panelTripId = ref(null)
+const openClosing = (id) => { panelTripId.value = Number(id) }
+const returnPathFor = (id) => {
+  const [path, query = ''] = String(props.data.returnTo ?? '/viajes/operativos').split('?')
+  const params = new URLSearchParams(query)
+  params.set('cierre', String(id))
+  return `${path}?${params.toString()}`
+}
+onMounted(() => {
+  const cierre = new URLSearchParams(window.location.search).get('cierre')
+  if (!cierre || !/^\d+$/.test(cierre) || Number(cierre) <= 0) return
+  panelTripId.value = Number(cierre)
+  // El parámetro se limpia al abrir: recargar o cerrar el panel no lo reabre.
+  const url = new URL(window.location.href)
+  url.searchParams.delete('cierre')
+  window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}${url.hash}`)
+})
 </script>
 
 <template>
@@ -215,7 +237,19 @@ const detailUrl = (id, { pagarLiquidacion = false } = {}) => {
               </td>
               <td class="px-4 py-3 text-ink-muted">{{ (trip.choferes ?? []).join(' · ') || 'Sin chofer' }}</td>
               <td class="px-4 py-3 text-right text-ink-muted">{{ trip.paradas }}</td>
-              <td class="px-4 py-3 text-right"><a :href="detailUrl(trip.id)" class="font-semibold text-primary hover:text-primary-hover">Ver viaje</a></td>
+              <td class="px-4 py-3 text-right">
+                <div class="flex flex-col items-end gap-1">
+                  <a :href="detailUrl(trip.id)" class="font-semibold text-primary hover:text-primary-hover">Ver viaje</a>
+                  <button
+                    v-if="trip.estado === 'FINALIZADO'"
+                    type="button"
+                    class="font-semibold text-primary hover:text-primary-hover"
+                    data-testid="open-trip-closing"
+                    :aria-label="`Cierre del viaje #${trip.numero}`"
+                    @click="openClosing(trip.id)"
+                  >Cierre del viaje</button>
+                </div>
+              </td>
             </tr>
           </tbody>
         </table>
@@ -252,5 +286,14 @@ const detailUrl = (id, { pagarLiquidacion = false } = {}) => {
         </div>
       </nav>
     </PanelCard>
+
+    <TripClosingPanel
+      v-if="panelTripId"
+      :data="data"
+      :trip-id="panelTripId"
+      :return-path="returnPathFor(panelTripId)"
+      :detail-href="detailUrl(panelTripId)"
+      @close="panelTripId = null"
+    />
   </div>
 </template>

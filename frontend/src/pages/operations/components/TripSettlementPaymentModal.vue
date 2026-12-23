@@ -18,6 +18,8 @@ const props = defineProps({
   csrf: { type: Object, required: true },
   settlement: { type: Object, default: null },
   payment: { type: Object, default: null },
+  // Ruta interna a la que volver después de confirmar (panel de cierre del viaje).
+  returnTo: { type: String, default: '' },
 })
 const emit = defineEmits(['close'])
 
@@ -71,6 +73,7 @@ const methods = computed(() => props.data.options?.paymentMethods ?? [])
 
             <form method="post" :action="action" class="grid gap-4">
               <CsrfInput :csrf="csrf" />
+              <input v-if="returnTo" type="hidden" name="volver" :value="returnTo" />
               <FormField label="Fecha de pago" for-id="settlement-payment-date">
                 <input id="settlement-payment-date" type="date" name="fecha_pago" :value="today()" required :class="fieldClass" />
               </FormField>
@@ -103,6 +106,7 @@ const methods = computed(() => props.data.options?.paymentMethods ?? [])
             </div>
             <form method="post" :action="action" class="grid gap-4">
               <CsrfInput :csrf="csrf" />
+              <input v-if="returnTo" type="hidden" name="volver" :value="returnTo" />
               <FormField label="Motivo de la reversión" for-id="settlement-payment-reason" hint="Obligatorio. Queda en el historial del viaje.">
                 <textarea id="settlement-payment-reason" v-model="reason" name="motivo_anulacion" rows="4" maxlength="500" required placeholder="Ej.: se marcó como pagada por error" :class="fieldClass"></textarea>
               </FormField>

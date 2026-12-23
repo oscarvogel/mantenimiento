@@ -79,6 +79,7 @@ seguir.
 | Vínculo comprobante ↔ tramo (12/12/2026) | `ComprobanteViajeRepository` | `app/Application/Facturacion/Port/ComprobanteViajeRepository.php` | Facturación (persistencia propia) | **Implementado** por `CodeIgniterComprobanteViajeRepository`. Único (`empresa_id`, `tramo_id`); `liberarPorComprobante` devuelve el tramo a facturable cuando ARCA rechaza un pendiente. `vincular` recibe la moneda del comprobante y guarda el neto en esa moneda. |
 | Estado de facturación de un viaje (12/12/2026) | `EstadoFacturacionDeViaje` | `app/Application/Facturacion/Port/EstadoFacturacionDeViaje.php` | Facturación (lectura) | **Implementado** por `CodeIgniterEstadoFacturacionDeViaje`. Viajes lo consume para mostrar, por tramo, el comprobante que lo facturó y para el indicador del listado. El agregado es regla de Viajes (`EstadoFacturacionDeViajeResumen`). |
 | Comprobante autorizado vinculado a un tramo (23/12/2026) | `LegAuthorizedInvoiceLookup` | `app/Application/CustomerAccounts/Port/LegAuthorizedInvoiceLookup.php` | Facturación (lectura), lo consume Cuenta corriente de clientes | **Implementado** por `CodeIgniterLegAuthorizedInvoiceLookup`. Revalida en servidor que el comprobante vinculado siga autorizado, no anulado y con número, y devuelve los datos canónicos mapeados para confirmar la formalización con factura electrónica (#662). No escribe en Facturación. |
+| Estado comercial de los tramos de un viaje (23/12/2026) | `TripClosingAccountState` | `app/Application/Trips/Port/TripClosingAccountState.php` | Cuenta corriente de clientes (lectura), lo consume Viajes | **Implementado** por `CustomerAccountsTripClosingAccountState` sobre `CustomerAccountReadModel::tripLegs()`. Viajes lee, por tramo de un viaje finalizado, el estado comercial (`FORMALIZADO`, `PENDIENTE`, `SIN_CLIENTE`, `NO_COBRABLE`), el comprobante autorizado vinculado y el importe sugerido a formalizar (`InvoiceChargeShare`). Sin permiso `clientes.cc.ver` el caso de uso no lo consulta. No escribe en Cuenta corriente ni en Facturación. |
 
 ---
 
@@ -703,6 +704,27 @@ moneda no ARS, devuelve `null`. El DTO `LegAuthorizedInvoice` expone `comprobant
 `numeroDocumento` (`%04d-%08d`), `fecha` (`Y-m-d`), `moneda` y `cotizacion` (null para ARS).
 `FormalizeLegCharge` lo usa solo cuando el comando trae `invoiceComprobanteId`; la
 revalidación ocurre dentro de la transacción y no consulta ni escribe otras tablas.
+
+### 4.23 `TripClosingAccountState` — responde Cuenta corriente de clientes, lo consume Viajes (23/12/2026)
+
+```php
+/** @param list<int>|null $branchIds @return array<int,array<string,mixed>> */
+public function legsForTrip(int $companyId, ?array $branchIds, int $tripId): array;
+```
+
+Contrato del consumidor en `Application/Trips/Port`; adaptador
+`App\Infrastructure\Trips\CustomerAccountsTripClosingAccountState`, que delega en
+`CustomerAccountReadModel::tripLegs($companyId, $branchIds, $tripId)`. Devuelve las filas
+indexadas por `tramo_id`, en el orden del recorrido (`viaje_tramos.orden`, `id`), con la misma
+forma de fila que la cola de cierre (`estado_comercial`, `comprobante`, `cliente_facturacion_id`,
+estado del viaje) pero sin filtrar por estado comercial ni por búsqueda; solo viajes finalizados
+de la empresa y las sucursales del actor. El adaptador devuelve `[]` si la empresa, el viaje o
+las sucursales no son válidos. Lo consume `GetTripClosingSummary` para el panel **Cierre del
+viaje** (`GET /viajes/operativos/{id}/cierre`): solo consulta el contrato si el actor no es
+Superadministrador y tiene `clientes.cc.ver`; `puede_formalizar` se informa aparte con
+`clientes.cc.formalizar`. El importe sugerido usa la regla pura
+`Domain\CustomerAccounts\InvoiceChargeShare::suggested()`, la misma que la cola de cierre.
+No escribe en Cuenta corriente ni en Facturación.
 
 ## 5. Lo que falta implementar
 

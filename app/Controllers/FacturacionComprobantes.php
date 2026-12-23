@@ -13,6 +13,7 @@ use App\Application\Facturacion\ExportacionInput;
 use App\Application\Identity\ActorContext;
 use App\Infrastructure\Identity\SessionActorContext;
 use App\Presentation\PageSize;
+use App\Presentation\TripClosingReturn;
 use CodeIgniter\HTTP\RedirectResponse;
 use CodeIgniter\HTTP\ResponseInterface;
 use DateTimeImmutable;
@@ -72,6 +73,16 @@ final class FacturacionComprobantes extends BaseController
             $payload = service('getFacturacionComprobanteForm')->execute($actor);
             $payload['links'] = $this->links();
             $old = $this->oldFormInput();
+
+            // Volver al panel de cierre del viaje cuando la emisión se abrió
+            // desde el listado de viajes operativos.
+            $back = TripClosingReturn::sanitize($this->request->getGet('volver'));
+            if ($back !== null) {
+                $payload['back'] = [
+                    'href' => base_url(ltrim($back, '/')),
+                    'label' => 'Volver al cierre del viaje',
+                ];
+            }
 
             // Emisión desde un viaje: el prellenado revalida los tramos y
             // arma los renglones. Sin viaje/tramos, es el formulario manual.
