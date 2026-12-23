@@ -25,6 +25,7 @@ use App\Infrastructure\CustomerAccounts\CodeIgniterCustomerPaymentReadModel;
 use App\Infrastructure\CustomerAccounts\CodeIgniterCustomerAccountRepository;
 use App\Infrastructure\CustomerAccounts\CodeIgniterCustomerAccountsUnitOfWork;
 use App\Infrastructure\CustomerAccounts\CodeIgniterExchangeRateCatalog;
+use App\Infrastructure\CustomerAccounts\CodeIgniterLegAuthorizedInvoiceLookup;
 use CodeIgniter\Database\BaseConnection;
 use Config\Database;
 use PHPUnit\Framework\TestCase;
@@ -40,6 +41,8 @@ final class CustomerAccountsIntegrationTest extends TestCase
 
     private BaseConnection $db;
 
+    private int $invoiceSequence = 0;
+
     /** @var list<AuditEntry> */
     private array $audited = [];
 
@@ -54,7 +57,7 @@ final class CustomerAccountsIntegrationTest extends TestCase
             $this->db->query('SET FOREIGN_KEY_CHECKS = 0');
             // Las tablas de cobranza (#588) se limpian también: sus claves foráneas
             // apuntan a los cargos y bloquean el borrado si quedan filas de otra prueba.
-            foreach (['cliente_cc_previstos_excepciones', 'cliente_cc_previstos', 'cliente_cc_imputaciones', 'cliente_cc_pagos', 'cliente_cc_movimientos', 'cliente_cc_tramos_no_cobrables', 'cliente_cc_cargos', 'rol_permisos', 'roles', 'permisos', 'viajes_cotizaciones', 'viajes_monedas', 'viaje_operativo_tramos', 'viajes_operativos', 'clientes', 'sucursales', 'usuarios', 'empresas'] as $table) {
+            foreach (['comprobantes_venta_viajes', 'comprobantes_venta', 'cliente_cc_previstos_excepciones', 'cliente_cc_previstos', 'cliente_cc_imputaciones', 'cliente_cc_pagos', 'cliente_cc_movimientos', 'cliente_cc_tramos_no_cobrables', 'cliente_cc_cargos', 'rol_permisos', 'roles', 'permisos', 'viajes_cotizaciones', 'viajes_monedas', 'viaje_operativo_tramos', 'viajes_operativos', 'clientes', 'sucursales', 'usuarios', 'empresas'] as $table) {
                 $this->db->query('DROP TABLE IF EXISTS ' . $table);
             }
             $this->db->query('SET FOREIGN_KEY_CHECKS = 1');
@@ -75,13 +78,15 @@ final class CustomerAccountsIntegrationTest extends TestCase
             "CREATE TABLE usuarios (id {$pk}, nombre VARCHAR(255))",
             "CREATE TABLE sucursales (id {$pk}, empresa_id {$int}, nombre VARCHAR(255))",
             "CREATE TABLE clientes (id {$pk}, empresa_id {$int} NOT NULL, nombre VARCHAR(255), identificacion_fiscal VARCHAR(50) NULL, email VARCHAR(255) NULL, telefono VARCHAR(50) NULL, activo TINYINT DEFAULT 1, deleted_at DATETIME NULL, UNIQUE KEY uq_clientes_empresa_id (empresa_id, id))",
-            "CREATE TABLE viajes_operativos (id {$pk}, empresa_id {$int}, sucursal_id {$int}, numero {$int}, estado VARCHAR(20) DEFAULT 'PLANIFICADO', fecha_regreso_real DATETIME NULL)",
+            "CREATE TABLE viajes_operativos (id {$pk}, empresa_id {$int}, sucursal_id {$int}, numero {$int}, estado VARCHAR(20) DEFAULT 'PLANIFICADO', fecha_regreso_real DATETIME NULL, UNIQUE KEY uq_viajes_operativos_empresa_id (empresa_id, id))",
             "CREATE TABLE viaje_operativo_tramos (id {$pk}, viaje_id {$int}, empresa_id {$int} NOT NULL, sucursal_id {$int}, orden {$int}, cliente_id {$int} NULL, origen VARCHAR(200), destino VARCHAR(200), moneda CHAR(3) DEFAULT 'ARS', cotizacion DECIMAL(18,6) DEFAULT 1, flete_facturacion DECIMAL(18,4) NULL, flete_facturacion_ars DECIMAL(18,4) NULL, fecha_inicio DATE NULL, fecha_fin DATE NULL, anulado_at DATETIME NULL, anulado_por {$int} NULL, motivo_anulacion VARCHAR(500) NULL, UNIQUE KEY uq_viaje_operativo_tramos_empresa_id (empresa_id, id))",
             "CREATE TABLE viajes_monedas (id {$pk}, codigo CHAR(3), activo TINYINT)",
             "CREATE TABLE viajes_cotizaciones (id {$pk}, empresa_id {$int}, moneda CHAR(3), cotizacion DECIMAL(18,6), updated_at DATETIME NULL)",
             "CREATE TABLE permisos (id {$pk}, clave VARCHAR(100) UNIQUE, descripcion VARCHAR(255), created_at DATETIME NULL, updated_at DATETIME NULL)",
             "CREATE TABLE roles (id {$pk}, nombre VARCHAR(100))",
             "CREATE TABLE rol_permisos (id {$pk}, rol_id {$int}, permiso_id {$int}, created_at DATETIME NULL)",
+            "CREATE TABLE comprobantes_venta (id {$pk}, empresa_id {$int} NOT NULL, cliente_id {$int} NOT NULL, tipo_comprobante INT NOT NULL, punto_venta INT NOT NULL, numero {$int} NULL, external_reference VARCHAR(64) NOT NULL, fecha DATE NOT NULL, concepto INT DEFAULT 1, moneda VARCHAR(3) DEFAULT 'PES', cotizacion DECIMAL(18,4) DEFAULT 1, imp_total DECIMAL(18,2) DEFAULT 0, imp_neto DECIMAL(18,2) DEFAULT 0, imp_iva DECIMAL(18,2) DEFAULT 0, estado VARCHAR(20) DEFAULT 'BORRADOR', anulado TINYINT DEFAULT 0, created_at DATETIME NULL, updated_at DATETIME NULL, UNIQUE KEY uq_comprobantes_venta_referencia (empresa_id, external_reference))",
+            "CREATE TABLE comprobantes_venta_viajes (id {$pk}, empresa_id {$int} NOT NULL, comprobante_id {$int} NOT NULL, viaje_id {$int} NOT NULL, tramo_id {$int} NOT NULL, cliente_id {$int} NOT NULL, importe_facturado DECIMAL(18,2) NOT NULL, created_at DATETIME NULL, UNIQUE KEY uq_comprobantes_venta_viajes_tramo (empresa_id, tramo_id))",
         ] as $sql) {
             $this->db->query(($engine === '' ? preg_replace('/, UNIQUE KEY [a-z_]+ \(/', ', UNIQUE (', $sql) : $sql) . $engine);
         }
@@ -361,6 +366,243 @@ final class CustomerAccountsIntegrationTest extends TestCase
         ]);
     }
 
+    public function testQueueOffersAuthorizedLinkedInvoiceWithSuggestedAmount(): void
+    {
+        $invoiceId = $this->createInvoice();
+        $this->linkInvoice($invoiceId, 9, 500000);
+
+        $row = $this->queueRow(9);
+        self::assertSame([
+            'id' => $invoiceId,
+            'tipo' => 'FACTURA_A',
+            'punto_venta' => 1,
+            'numero' => 18,
+            'numero_documento' => '0001-00000018',
+            'fecha' => '2026-12-23',
+            'moneda' => 'ARS',
+            'cotizacion' => null,
+            'importe_neto_tramo' => 500000.0,
+            'importe_neto_total' => 500000.0,
+            'importe_total' => 605000.0,
+            'importe_proporcional' => false,
+            'importe_sugerido' => 605000.0,
+        ], $row['comprobante']);
+        self::assertNull($this->queueRow(10)['comprobante'], 'Un tramo sin vínculo no ofrece formalización con factura.');
+    }
+
+    public function testGroupedInvoiceSuggestsProportionalAmountPerLeg(): void
+    {
+        $invoiceId = $this->createInvoice(['imp_total' => 605000]);
+        $this->linkInvoice($invoiceId, 9, 300000);
+        $this->linkInvoice($invoiceId, 10, 200000);
+
+        $first = $this->queueRow(9)['comprobante'];
+        $second = $this->queueRow(10)['comprobante'];
+        self::assertNotNull($first);
+        self::assertNotNull($second);
+        self::assertSame(500000.0, $first['importe_neto_total']);
+        self::assertTrue($first['importe_proporcional']);
+        self::assertSame(363000.0, $first['importe_sugerido']);
+        self::assertTrue($second['importe_proporcional']);
+        self::assertSame(242000.0, $second['importe_sugerido']);
+    }
+
+    public function testQueueHidesInvoiceThatIsNotAuthorizedOrCannotBeMapped(): void
+    {
+        $cases = [
+            'pendiente' => ['estado' => 'PENDIENTE'],
+            'anulado' => ['anulado' => 1],
+            'sin número' => ['numero' => null],
+            'tipo no mapeable' => ['tipo_comprobante' => 2],
+            'moneda no mapeable' => ['moneda' => 'BRL'],
+            'dólar sin cotización' => ['moneda' => 'DOL', 'cotizacion' => 0],
+            'total no positivo' => ['imp_total' => 0],
+        ];
+        foreach ($cases as $label => $overrides) {
+            $this->db->table('comprobantes_venta_viajes')->where('empresa_id', 5)->delete();
+            $this->db->table('comprobantes_venta')->where('empresa_id', 5)->delete();
+            $invoiceId = $this->createInvoice($overrides);
+            $this->linkInvoice($invoiceId, 9, 500000);
+
+            self::assertNull($this->queueRow(9)['comprobante'], 'Debe ocultarse: ' . $label);
+        }
+    }
+
+    public function testQueueMapsAuthorizedFacturaEInDollarsWithItsRate(): void
+    {
+        $invoiceId = $this->createInvoice([
+            'tipo_comprobante' => 19,
+            'punto_venta' => 2,
+            'numero' => 7,
+            'fecha' => '2026-12-23',
+            'moneda' => 'DOL',
+            'cotizacion' => 1192.4520,
+            'imp_total' => 833.75,
+        ]);
+        $this->linkInvoice($invoiceId, 9, 600);
+
+        $comprobante = $this->queueRow(9)['comprobante'];
+        self::assertNotNull($comprobante);
+        self::assertSame('FACTURA_E', $comprobante['tipo']);
+        self::assertSame('USD', $comprobante['moneda']);
+        self::assertEqualsWithDelta($comprobante['cotizacion'], 1192.452, 0.00001);
+        self::assertSame('0002-00000007', $comprobante['numero_documento']);
+        self::assertSame(7, $comprobante['numero']);
+        self::assertEqualsWithDelta(833.75, $comprobante['importe_sugerido'], 0.01);
+    }
+
+    public function testFormalizeWithValidLinkedInvoiceCreatesChargeAndAuditsIt(): void
+    {
+        $invoiceId = $this->createInvoice([
+            'tipo_comprobante' => 19,
+            'punto_venta' => 1,
+            'numero' => 18,
+            'fecha' => '2026-11-10',
+            'moneda' => 'DOL',
+            'cotizacion' => 1192.4520,
+            'imp_total' => 1000,
+        ]);
+        $this->linkInvoice($invoiceId, 9, 1000);
+
+        $chargeId = $this->formalize(
+            9,
+            'FACTURA_EMITIDA',
+            1000,
+            'USD',
+            1192.452,
+            '0001-00000018',
+            'FACTURA_E',
+            null,
+            $invoiceId,
+        );
+
+        $charge = $this->db->table('cliente_cc_cargos')->where('id', $chargeId)->get()->getRowArray();
+        self::assertSame('FACTURA_EMITIDA', $charge['modalidad']);
+        self::assertSame('FACTURA_E', $charge['documento_tipo']);
+        self::assertSame('0001-00000018', $charge['documento_numero']);
+        self::assertSame('2026-11-10', $charge['documento_fecha']);
+        self::assertSame('USD', $charge['moneda']);
+        self::assertEquals(1192.452, $charge['cotizacion']);
+        self::assertEquals(1_192_452, $charge['importe_ars']);
+        self::assertCount(1, $this->audited);
+        self::assertSame('cliente_cc.cargo_registrado', $this->audited[0]->action->value);
+        self::assertSame('0001-00000018', $this->audited[0]->after['documento_numero']);
+        self::assertSame('FACTURA_E', $this->audited[0]->after['documento_tipo']);
+    }
+
+    public function testFormalizeRejectsLinkedInvoiceThatIsNoLongerAuthorizedOrNotLinked(): void
+    {
+        $pending = $this->createInvoice(['estado' => 'PENDIENTE', 'fecha' => '2026-11-10']);
+        $this->linkInvoice($pending, 9, 500000);
+        $this->assertFormalizeFailsWith('ya no está autorizada', 9, $pending, '0001-00000018', 'FACTURA_A', 'ARS', null);
+
+        $annulled = $this->createInvoice(['anulado' => 1, 'fecha' => '2026-11-10']);
+        $this->linkInvoice($annulled, 10, 500000);
+        $this->assertFormalizeFailsWith('ya no está autorizada', 10, $annulled, '0001-00000018', 'FACTURA_A', 'ARS', null);
+
+        $notLinked = $this->createInvoice(['fecha' => '2026-11-10']);
+        $this->assertFormalizeFailsWith('ya no está autorizada', 13, $notLinked, '0001-00000018', 'FACTURA_A', 'ARS', null);
+
+        self::assertSame(0, $this->db->table('cliente_cc_cargos')->countAllResults());
+        self::assertSame([], $this->audited);
+    }
+
+    public function testFormalizeRejectsManipulatedDocumentNumber(): void
+    {
+        $invoiceId = $this->createInvoice(['fecha' => '2026-11-10']);
+        $this->linkInvoice($invoiceId, 9, 500000);
+
+        $this->assertFormalizeFailsWith('no coinciden con la factura electrónica', 9, $invoiceId, '0001-00000019', 'FACTURA_A', 'ARS', null);
+
+        self::assertSame(0, $this->db->table('cliente_cc_cargos')->countAllResults());
+        self::assertSame([], $this->audited);
+    }
+
+    public function testFormalizingTwiceWithTheLinkedInvoiceKeepsTheExistingRejection(): void
+    {
+        $invoiceId = $this->createInvoice(['fecha' => '2026-11-10']);
+        $this->linkInvoice($invoiceId, 9, 500000);
+
+        $this->formalize(9, 'FACTURA_EMITIDA', 605000, 'ARS', null, '0001-00000018', 'FACTURA_A', null, $invoiceId);
+
+        try {
+            $this->formalize(9, 'FACTURA_EMITIDA', 605000, 'ARS', null, '0001-00000018', 'FACTURA_A', null, $invoiceId);
+            self::fail('No se puede formalizar dos veces el mismo tramo.');
+        } catch (DomainException $exception) {
+            self::assertStringContainsString('ya tiene el cobro formalizado', $exception->getMessage());
+        }
+
+        self::assertSame(1, $this->db->table('cliente_cc_cargos')->countAllResults());
+        self::assertCount(1, $this->audited);
+    }
+
+    private function createInvoice(array $overrides = []): int
+    {
+        $this->invoiceSequence++;
+        $row = array_merge([
+            'empresa_id' => 5,
+            'cliente_id' => 4,
+            'tipo_comprobante' => 1,
+            'punto_venta' => 1,
+            'numero' => 18,
+            'external_reference' => 'TEST-' . $this->invoiceSequence,
+            'fecha' => '2026-12-23',
+            'concepto' => 1,
+            'moneda' => 'PES',
+            'cotizacion' => 1,
+            'imp_total' => 605000,
+            'imp_neto' => 500000,
+            'imp_iva' => 105000,
+            'estado' => 'AUTORIZADO',
+            'anulado' => 0,
+        ], $overrides);
+        $this->db->table('comprobantes_venta')->insert($row);
+
+        return (int) $this->db->insertID();
+    }
+
+    private function linkInvoice(int $comprobanteId, int $legId, float $net): void
+    {
+        $leg = $this->db->table('viaje_operativo_tramos')->where('id', $legId)->get()->getRowArray();
+        $this->db->table('comprobantes_venta_viajes')->insert([
+            'empresa_id' => 5,
+            'comprobante_id' => $comprobanteId,
+            'viaje_id' => (int) $leg['viaje_id'],
+            'tramo_id' => $legId,
+            'cliente_id' => (int) $leg['cliente_id'],
+            'importe_facturado' => $net,
+        ]);
+    }
+
+    /** @return array<string,mixed> */
+    private function queueRow(int $legId): array
+    {
+        foreach ($this->queue()->execute($this->actor())['rows'] as $row) {
+            if ((int) $row['tramo_id'] === $legId) {
+                return $row;
+            }
+        }
+
+        self::fail('No se encontró el tramo ' . $legId . ' en la cola.');
+    }
+
+    private function assertFormalizeFailsWith(
+        string $expectedMessage,
+        int $legId,
+        int $invoiceId,
+        string $number,
+        string $invoiceType,
+        string $currency,
+        ?float $rate,
+    ): void {
+        try {
+            $this->formalize($legId, 'FACTURA_EMITIDA', 605000, $currency, $rate, $number, $invoiceType, null, $invoiceId);
+            self::fail('La formalización debía rechazarse.');
+        } catch (DomainException $exception) {
+            self::assertStringContainsString($expectedMessage, $exception->getMessage());
+        }
+    }
+
     private function formalize(
         int $legId,
         string $modality,
@@ -370,6 +612,7 @@ final class CustomerAccountsIntegrationTest extends TestCase
         ?string $number = null,
         ?string $invoiceType = null,
         ?ActorContext $actor = null,
+        ?int $invoiceComprobanteId = null,
     ): int {
         return (new FormalizeLegCharge(
             new CodeIgniterBillableLegLookup($this->db),
@@ -378,8 +621,10 @@ final class CustomerAccountsIntegrationTest extends TestCase
             $this->uow(),
             $this->clock(),
             $this->audit(),
+            null,
+            new CodeIgniterLegAuthorizedInvoiceLookup($this->db),
         ))->execute($actor ?? $this->actor(), new FormalizeLegChargeCommand(
-            $legId, $modality, new DateTimeImmutable('2026-11-10'), $number, $invoiceType, $amount, $currency, $rate,
+            $legId, $modality, new DateTimeImmutable('2026-11-10'), $number, $invoiceType, $amount, $currency, $rate, null, $invoiceComprobanteId,
         ));
     }
 

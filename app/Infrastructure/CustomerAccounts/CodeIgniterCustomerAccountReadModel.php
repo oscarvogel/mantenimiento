@@ -16,6 +16,8 @@ final class CodeIgniterCustomerAccountReadModel implements CustomerAccountReadMo
 {
     private const QUEUE_LIMIT = 300;
 
+    private ?bool $hasInvoiceTables = null;
+
     private const STATUS_LABELS = [
         'PENDIENTE' => 'Pendiente de formalizar',
         'SIN_CLIENTE' => 'Sin cliente',
@@ -52,13 +54,22 @@ final class CodeIgniterCustomerAccountReadModel implements CustomerAccountReadMo
             ? ' ORDER BY v.fecha_regreso_real ASC, v.numero ASC, t.orden ASC'
             : ' ORDER BY v.fecha_regreso_real DESC, v.numero DESC, t.orden ASC';
 
+        $invoiceSelect = $this->hasInvoiceTables()
+            ? ', cv.importe_facturado AS ce_importe_neto_tramo, ce.id AS ce_comprobante_id,'
+                . ' ce.tipo_comprobante AS ce_tipo_comprobante, ce.punto_venta AS ce_punto_venta,'
+                . ' ce.numero AS ce_numero, ce.fecha AS ce_fecha, ce.moneda AS ce_moneda,'
+                . ' ce.cotizacion AS ce_cotizacion, ce.imp_total AS ce_imp_total,'
+                . ' (SELECT SUM(cv2.importe_facturado) FROM ' . $this->table('comprobantes_venta_viajes') . ' cv2'
+                . ' WHERE cv2.empresa_id = cv.empresa_id AND cv2.comprobante_id = cv.comprobante_id) AS ce_importe_neto_total'
+            : '';
         $rows = $this->database->query(
             'SELECT t.id AS tramo_id, t.orden, t.origen, t.destino, t.cliente_id, c.nombre AS cliente,'
             . ' t.moneda, t.cotizacion, t.flete_facturacion, t.flete_facturacion_ars, t.fecha_inicio, t.fecha_fin,'
             . ' v.id AS viaje_id, v.numero, v.fecha_regreso_real, s.nombre AS sucursal,'
             . ' cg.id AS cargo_id, cg.modalidad, cg.documento_tipo, cg.documento_numero, cg.documento_fecha,'
             . ' cg.importe_original AS cargo_importe, cg.moneda AS cargo_moneda, cg.cotizacion AS cargo_cotizacion, cg.importe_ars AS cargo_ars,'
-            . ' nc.motivo AS motivo_no_cobrable, ' . $statusSql . ' AS estado_comercial '
+            . ' nc.motivo AS motivo_no_cobrable' . $invoiceSelect
+            . ', ' . $statusSql . ' AS estado_comercial '
             . $from . $where . $order . ' LIMIT ' . self::QUEUE_LIMIT,
             $rowBinds,
         )->getResultArray();
@@ -627,8 +638,12 @@ final class CodeIgniterCustomerAccountReadModel implements CustomerAccountReadMo
             . ' LEFT JOIN ' . $this->table('sucursales') . ' s ON s.id = v.sucursal_id'
             . ' LEFT JOIN ' . $this->table('clientes') . ' c ON c.empresa_id = t.empresa_id AND c.id = t.cliente_id'
             . ' LEFT JOIN ' . $this->table('cliente_cc_cargos') . " cg ON cg.empresa_id = t.empresa_id AND cg.tramo_id = t.id AND cg.estado = 'VIGENTE'"
-            . ' LEFT JOIN ' . $this->table('cliente_cc_tramos_no_cobrables') . " nc ON nc.empresa_id = t.empresa_id AND nc.tramo_id = t.id AND nc.estado = 'VIGENTE'"
-            . ' WHERE t.empresa_id = ? AND t.anulado_at IS NULL';
+            . ' LEFT JOIN ' . $this->table('cliente_cc_tramos_no_cobrables') . " nc ON nc.empresa_id = t.empresa_id AND nc.tramo_id = t.id AND nc.estado = 'VIGENTE'";
+        if ($this->hasInvoiceTables()) {
+            $sql .= ' LEFT JOIN ' . $this->table('comprobantes_venta_viajes') . ' cv ON cv.empresa_id = t.empresa_id AND cv.tramo_id = t.id'
+                . ' LEFT JOIN ' . $this->table('comprobantes_venta') . " ce ON ce.empresa_id = cv.empresa_id AND ce.id = cv.comprobante_id AND ce.estado = 'AUTORIZADO' AND ce.anulado = 0 AND ce.numero IS NOT NULL";
+        }
+        $sql .= ' WHERE t.empresa_id = ? AND t.anulado_at IS NULL';
         $binds = [$companyId];
         if ($branchIds !== null) {
             $sql .= ' AND v.sucursal_id IN (' . implode(',', array_fill(0, count($branchIds), '?')) . ')';
@@ -680,7 +695,62 @@ final class CodeIgniterCustomerAccountReadModel implements CustomerAccountReadMo
                 'cotizacion' => (float) $row['cargo_cotizacion'],
                 'importe_ars' => (float) $row['cargo_ars'],
             ],
+            'comprobante' => $this->comprobanteFromRow($row),
             'motivo_no_cobrable' => $row['motivo_no_cobrable'],
+        ];
+    }
+
+    private function hasInvoiceTables(): bool
+    {
+        return $this->hasInvoiceTables ??= $this->database->tableExists('comprobantes_venta_viajes')
+            && $this->database->tableExists('comprobantes_venta');
+    }
+
+    /**
+     * Comprobante electrónico autorizado vinculado al tramo (#662), o null si
+     * no hay vínculo o falta algún dato necesario para formalizar con él.
+     *
+     * @param array<string,mixed> $row
+     * @return array<string,mixed>|null
+     */
+    private function comprobanteFromRow(array $row): ?array
+    {
+        if (! $this->hasInvoiceTables() || ($row['ce_comprobante_id'] ?? null) === null) {
+            return null;
+        }
+        $mapped = AuthorizedInvoiceMapping::map(
+            $row['ce_tipo_comprobante'] ?? null,
+            $row['ce_punto_venta'] ?? null,
+            $row['ce_numero'] ?? null,
+            $row['ce_fecha'] ?? null,
+            $row['ce_moneda'] ?? null,
+            $row['ce_cotizacion'] ?? null,
+            $row['ce_imp_total'] ?? null,
+        );
+        if ($mapped === null) {
+            return null;
+        }
+        $netoTramo = $row['ce_importe_neto_tramo'] ?? null;
+        $netoTotal = $row['ce_importe_neto_total'] ?? null;
+        if ($netoTramo === null || $netoTotal === null) {
+            return null;
+        }
+        $netoTramo = (float) $netoTramo;
+        $netoTotal = (float) $netoTotal;
+
+        return [
+            'id' => (int) $row['ce_comprobante_id'],
+            'tipo' => $mapped['tipo'],
+            'punto_venta' => $mapped['punto_venta'],
+            'numero' => $mapped['numero'],
+            'numero_documento' => $mapped['numero_documento'],
+            'fecha' => $mapped['fecha'],
+            'moneda' => $mapped['moneda'],
+            'cotizacion' => $mapped['cotizacion'],
+            'importe_neto_tramo' => $netoTramo,
+            'importe_neto_total' => $netoTotal,
+            'importe_total' => $mapped['importe_total'],
+            'importe_proporcional' => abs($netoTramo - $netoTotal) > 0.005,
         ];
     }
 

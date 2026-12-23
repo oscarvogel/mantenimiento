@@ -85,6 +85,30 @@ Diferencia con `docs/INTEGRACION_588_589_536.md` §6: ese plan suponía el previ
 de no asentarlo, el previsto vive en su propia tabla y ninguna consulta de documentos, saldos o
 imputaciones lo ve. La constante `CustomerCharge::PREVISTA` queda sin uso.
 
+## Formalización con factura electrónica vinculada (#662, 23/12/2026)
+
+- Si un tramo de la cola de cierre comercial está vinculado en `comprobantes_venta_viajes`
+  a un comprobante `AUTORIZADO`, no anulado y con número, la cola ofrece «Formalizar con
+  factura electrónica» y prellena el formulario existente. El operador confirma; no hay
+  formalización automática.
+- Solo se ofrecen los tipos `FACTURA_A` (1), `FACTURA_B` (6), `FACTURA_C` (11) y `FACTURA_E`
+  (19). La moneda del comprobante se mapea `PES -> ARS`, `DOL -> USD`, `EUR -> EUR`; si el
+  tipo o la moneda no se pueden mapear, o falta número, el tramo sigue por el circuito manual.
+- El importe sugerido es la **parte proporcional del total de la factura (con IVA)** según el
+  neto facturado de cada tramo: `round(imp_total * importe_facturado_tramo /
+  suma_importe_facturado_del_comprobante, 2)`. Con un solo tramo coincide con `imp_total`.
+  El operador puede editarlo antes de confirmar. Para monedas distintas de ARS se usa la
+  `cotizacion` del comprobante (obligatoria y mayor que cero).
+- El navegador envía `comprobante_id` junto con los datos del documento. El servidor revalida
+  dentro de la transacción que el vínculo siga autorizado y que modalidad, tipo, número, fecha,
+  moneda y cotización coincidan con el comprobante; si no, rechaza con `DomainException` y no
+  crea el cargo. El importe queda libre porque lo confirma el operador.
+- Contrato de lectura: `LegAuthorizedInvoiceLookup` (Cuenta corriente ← Facturación, solo
+  lectura), adaptador `CodeIgniterLegAuthorizedInvoiceLookup`. El mapeo compartido vive en
+  `AuthorizedInvoiceMapping`. Sin cambios de esquema ni de los permisos de #530.
+- Los tramos sin vínculo mantienen exactamente el circuito manual de siempre. Esta tarea no
+  agrega capacidades al agente.
+
 ## Fuera de esta etapa
 
 - Cobros, recibos y cheques: implementados en la etapa 2 (#536), ver

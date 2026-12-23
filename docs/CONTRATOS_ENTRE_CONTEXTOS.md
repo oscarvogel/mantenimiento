@@ -78,6 +78,7 @@ seguir.
 | Tramos facturables de un viaje (12/12/2026) | `TramoFacturableReader` | `app/Application/Facturacion/Port/TramoFacturableReader.php` | Viajes (lectura) | **Implementado** por `App\Infrastructure\Trips\CodeIgniterTramoFacturableReader`. Facturación lee los tramos con su cliente, datos fiscales, moneda, cotización, flete en su moneda y en ARS, y estado de vínculo; la pantalla explica por qué un tramo no se puede facturar. No escribe en Viajes. |
 | Vínculo comprobante ↔ tramo (12/12/2026) | `ComprobanteViajeRepository` | `app/Application/Facturacion/Port/ComprobanteViajeRepository.php` | Facturación (persistencia propia) | **Implementado** por `CodeIgniterComprobanteViajeRepository`. Único (`empresa_id`, `tramo_id`); `liberarPorComprobante` devuelve el tramo a facturable cuando ARCA rechaza un pendiente. `vincular` recibe la moneda del comprobante y guarda el neto en esa moneda. |
 | Estado de facturación de un viaje (12/12/2026) | `EstadoFacturacionDeViaje` | `app/Application/Facturacion/Port/EstadoFacturacionDeViaje.php` | Facturación (lectura) | **Implementado** por `CodeIgniterEstadoFacturacionDeViaje`. Viajes lo consume para mostrar, por tramo, el comprobante que lo facturó y para el indicador del listado. El agregado es regla de Viajes (`EstadoFacturacionDeViajeResumen`). |
+| Comprobante autorizado vinculado a un tramo (23/12/2026) | `LegAuthorizedInvoiceLookup` | `app/Application/CustomerAccounts/Port/LegAuthorizedInvoiceLookup.php` | Facturación (lectura), lo consume Cuenta corriente de clientes | **Implementado** por `CodeIgniterLegAuthorizedInvoiceLookup`. Revalida en servidor que el comprobante vinculado siga autorizado, no anulado y con número, y devuelve los datos canónicos mapeados para confirmar la formalización con factura electrónica (#662). No escribe en Facturación. |
 
 ---
 
@@ -684,6 +685,24 @@ listado, el indicador se calcula con los conteos y la cantidad de tramos activos
 fila; no hay filtro por estado de facturación en esta versión. `GetOperationalTrip` enriquece cada
 tramo con su comprobante y `ListOperationalTrips` agrega `facturacion_estado`/`facturacion_label`
 por fila visible.
+
+### 4.22 `LegAuthorizedInvoiceLookup` — responde Facturación, lo consume Cuenta corriente de clientes (23/12/2026)
+
+```php
+public function findLinked(int $companyId, int $legId, int $comprobanteId): ?LegAuthorizedInvoice;
+```
+
+Contrato del consumidor en `Application/CustomerAccounts/Port`; adaptador
+`App\Infrastructure\CustomerAccounts\CodeIgniterLegAuthorizedInvoiceLookup`. Busca el
+vínculo (`empresa_id`, `tramo_id`, `comprobante_id`) en `comprobantes_venta_viajes` y devuelve
+el comprobante solo si `comprobantes_venta.estado = 'AUTORIZADO'`, `anulado = 0` y `numero`
+no nulo. Mapea tipo (1/6/11/19 a `FACTURA_A`/`B`/`C`/`E`) y moneda (`PES`→`ARS`, `DOL`→`USD`,
+`EUR`→`EUR`) con el mismo helper que la cola (`AuthorizedInvoiceMapping`); si la tabla no
+existe, el tipo o la moneda no se mapean, el total no es positivo o falta cotización en
+moneda no ARS, devuelve `null`. El DTO `LegAuthorizedInvoice` expone `comprobanteId`, `tipo`,
+`numeroDocumento` (`%04d-%08d`), `fecha` (`Y-m-d`), `moneda` y `cotizacion` (null para ARS).
+`FormalizeLegCharge` lo usa solo cuando el comando trae `invoiceComprobanteId`; la
+revalidación ocurre dentro de la transacción y no consulta ni escribe otras tablas.
 
 ## 5. Lo que falta implementar
 

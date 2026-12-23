@@ -3264,6 +3264,7 @@ return new AsignarPlan(
             new \App\Infrastructure\CustomerAccounts\SystemCustomerAccountsClock(),
             static::auditTrail(),
             static::legForecastReconciler(),
+            new \App\Infrastructure\CustomerAccounts\CodeIgniterLegAuthorizedInvoiceLookup($db),
         );
     }
 

@@ -11,9 +11,11 @@ use App\Application\CustomerAccounts\Port\CustomerAccountRepository;
 use App\Application\CustomerAccounts\Port\CustomerAccountsClock;
 use App\Application\CustomerAccounts\Port\CustomerAccountsUnitOfWork;
 use App\Application\CustomerAccounts\Port\ExchangeRateCatalog;
+use App\Application\CustomerAccounts\Port\LegAuthorizedInvoiceLookup;
 use App\Application\Identity\ActorContext;
 use App\Domain\CustomerAccounts\ChargeDocument;
 use App\Domain\CustomerAccounts\CustomerCharge;
+use App\Domain\CustomerAccounts\FrozenExchangeRate;
 use DomainException;
 
 /**
@@ -34,6 +36,7 @@ final class FormalizeLegCharge
         private readonly CustomerAccountsClock $clock,
         private readonly AuditTrail $audit,
         private readonly ?LegForecastReconciler $forecasts = null,
+        private readonly ?LegAuthorizedInvoiceLookup $invoices = null,
     ) {
     }
 
@@ -52,6 +55,9 @@ final class FormalizeLegCharge
             if ($leg === null) {
                 throw new DomainException('El tramo solicitado no existe o no está autorizado.');
             }
+            if ($command->invoiceComprobanteId !== null) {
+                $this->assertLinkedInvoiceMatches($companyId, $leg->legId(), $command, $document, $rate);
+            }
             $charge = CustomerCharge::forLeg($leg, $document, $command->amount, $rate, $command->notes);
             if ($this->accounts->hasActiveCharge($companyId, $charge->activeKey())) {
                 throw new DomainException('El tramo ya tiene el cobro formalizado. Para corregirlo, anulá el cargo y volvé a formalizarlo.');
@@ -67,5 +73,30 @@ final class FormalizeLegCharge
 
             return $chargeId;
         });
+    }
+
+    private function assertLinkedInvoiceMatches(
+        int $companyId,
+        int $legId,
+        FormalizeLegChargeCommand $command,
+        ChargeDocument $document,
+        FrozenExchangeRate $rate,
+    ): void {
+        $linked = $this->invoices?->findLinked($companyId, $legId, (int) $command->invoiceComprobanteId);
+        if ($linked === null) {
+            throw new DomainException('La factura electrónica vinculada a este tramo ya no está autorizada. Recargá la cola o formalizá el cobro de forma manual.');
+        }
+        $rateMatches = $linked->moneda === 'ARS'
+            ? abs($rate->rate() - 1.0) < 0.00005
+            : $linked->cotizacion !== null && abs($linked->cotizacion - $rate->rate()) < 0.00005;
+        $matches = $document->modality() === CustomerCharge::FACTURA_EMITIDA
+            && $document->invoiceType() === $linked->tipo
+            && $document->number() === $linked->numeroDocumento
+            && $document->date()->format('Y-m-d') === $linked->fecha
+            && $rate->currency() === $linked->moneda
+            && $rateMatches;
+        if (! $matches) {
+            throw new DomainException('Los datos del documento no coinciden con la factura electrónica vinculada al tramo. Recargá la cola para formalizar con los datos de la factura.');
+        }
     }
 }
