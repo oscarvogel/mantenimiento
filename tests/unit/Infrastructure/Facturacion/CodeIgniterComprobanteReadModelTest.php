@@ -178,6 +178,94 @@ final class CodeIgniterComprobanteReadModelTest extends TestCase
         self::assertSame('Acme S.A.', $this->model->cliente(1, 10)['nombre'] ?? null);
     }
 
+    public function testFichaDeFacturaETraeExportacionYRenglonesConDatosDeExportacion(): void
+    {
+        $this->database->table('comprobantes_venta')->insert([
+            'id' => 103, 'empresa_id' => 1, 'cliente_id' => 10, 'tipo_comprobante' => 19,
+            'punto_venta' => 1, 'numero' => 50, 'external_reference' => 'fact-e', 'fecha' => '2026-12-15',
+            'concepto' => 1, 'moneda' => 'DOL', 'cotizacion' => '1191.7390', 'imp_total' => '90.00',
+            'imp_neto' => '90.00', 'imp_iva' => '0.00', 'imp_trib' => '0.00', 'imp_tot_conc' => '0.00',
+            'imp_op_ex' => '0.00', 'estado' => 'AUTORIZADO', 'cae' => '74123456789013',
+            'cae_vencimiento' => '2026-12-25', 'observaciones' => null, 'anulado' => 0,
+            'tipo_expo' => 1, 'dst_cmp' => 200, 'dst_cmp_nombre' => 'Paraguay',
+            'domicilio_cliente' => 'Avda. Mariscal López 1234', 'cuit_pais_cliente' => '800123456',
+            'id_impositivo' => null, 'forma_pago' => '1', 'incoterms' => 'FOB', 'incoterms_ds' => 'Puerto',
+            'idioma_cbte' => 1, 'fecha_pago' => null, 'permiso_existente' => 'N',
+        ]);
+        $this->database->table('comprobantes_venta_detalle')->insert([
+            'id' => 3, 'comprobante_id' => 103, 'secuencia' => 1, 'descripcion' => 'Producto de exportación',
+            'cantidad' => '1.0000', 'precio_unitario' => '100.0000', 'importe' => '90.00',
+            'alicuota_iva_id' => null, 'alicuota_porcentaje' => '0.000', 'equipo_id' => null,
+            'umed' => 1, 'codigo_exportacion' => 'COD-1', 'bonificacion' => '10.00',
+        ]);
+
+        $ficha = $this->model->find(1, 103);
+
+        self::assertNotNull($ficha);
+        self::assertSame('Factura E', $ficha['tipo_label']);
+        self::assertSame(19, $ficha['tipo_comprobante']);
+        self::assertSame('Bienes', $ficha['exportacion']['tipo_expo_label']);
+        self::assertSame(200, $ficha['exportacion']['dst_cmp']);
+        self::assertSame('Paraguay', $ficha['exportacion']['dst_cmp_nombre']);
+        self::assertSame('Avda. Mariscal López 1234', $ficha['exportacion']['domicilio_cliente']);
+        self::assertSame('800123456', $ficha['exportacion']['cuit_pais_cliente']);
+        self::assertSame('FOB', $ficha['exportacion']['incoterms']);
+        self::assertSame('Puerto', $ficha['exportacion']['incoterms_ds']);
+        self::assertSame('Español', $ficha['exportacion']['idioma_label']);
+        self::assertSame('N', $ficha['exportacion']['permiso_existente']);
+        self::assertSame(1, $ficha['renglones'][0]['umed']);
+        self::assertSame('COD-1', $ficha['renglones'][0]['codigo_exportacion']);
+        self::assertSame('10.00', $ficha['renglones'][0]['bonificacion']);
+
+        $listado = $this->model->list(1, new ComprobanteFilters(tipo: 19));
+        self::assertSame([103], array_column($listado['rows'], 'id'));
+        self::assertSame('Factura E', $listado['rows'][0]['tipo_label']);
+        self::assertNull($this->model->find(1, 100)['exportacion'], 'Un comprobante que no es Factura E no trae exportación.');
+    }
+
+    public function testClientesDevuelvenCamposDeExportacionYPuedeFacturarExportacion(): void
+    {
+        $this->database->table('clientes')->insertBatch([
+            [
+                'id' => 14, 'empresa_id' => 1, 'nombre' => 'Exportadora Sur SRL',
+                'identificacion_fiscal' => null, 'identificacion_fiscal_tipo' => null,
+                'condicion_iva_receptor_id' => 9, 'activo' => 1, 'deleted_at' => null,
+                'direccion' => null, 'localidad' => null, 'provincia' => null,
+                'pais_exportacion_codigo' => '200', 'pais_exportacion_nombre' => 'Paraguay',
+                'domicilio_exportacion' => 'Avda. Mariscal López 1234', 'cuit_pais_cliente' => '800123456',
+                'id_impositivo_extranjero' => null,
+            ],
+            [
+                'id' => 15, 'empresa_id' => 1, 'nombre' => 'Exportadora Zeta Incompleta',
+                'identificacion_fiscal' => null, 'identificacion_fiscal_tipo' => null,
+                'condicion_iva_receptor_id' => 9, 'activo' => 1, 'deleted_at' => null,
+                'direccion' => null, 'localidad' => null, 'provincia' => null,
+                'pais_exportacion_codigo' => '200', 'pais_exportacion_nombre' => 'Paraguay',
+                'domicilio_exportacion' => null, 'cuit_pais_cliente' => null,
+                'id_impositivo_extranjero' => null,
+            ],
+        ]);
+
+        $encontrados = $this->model->searchClientes(1, 'Exportadora');
+        self::assertSame([14, 15], array_column($encontrados, 'id'));
+        self::assertSame('200', $encontrados[0]['pais_exportacion_codigo']);
+        self::assertSame('Paraguay', $encontrados[0]['pais_exportacion_nombre']);
+        self::assertSame('Avda. Mariscal López 1234', $encontrados[0]['domicilio_exportacion']);
+        self::assertSame('800123456', $encontrados[0]['cuit_pais_cliente']);
+        self::assertTrue($encontrados[0]['puede_facturar_exportacion']);
+        self::assertFalse($encontrados[1]['puede_facturar_exportacion']);
+
+        $cliente = $this->model->cliente(1, 14);
+        self::assertNotNull($cliente);
+        self::assertSame('200', $cliente['pais_exportacion_codigo']);
+        self::assertSame('Paraguay', $cliente['pais_exportacion_nombre']);
+        self::assertSame('Avda. Mariscal López 1234', $cliente['domicilio_exportacion']);
+        self::assertSame('800123456', $cliente['cuit_pais_cliente']);
+        self::assertNull($cliente['id_impositivo_extranjero']);
+        self::assertTrue($cliente['puede_facturar_exportacion']);
+        self::assertFalse($this->model->cliente(1, 10)['puede_facturar_exportacion']);
+    }
+
     private function buildSchema(): void
     {
         $this->database->query('CREATE TABLE empresas (id INTEGER PRIMARY KEY, razon_social TEXT NULL, nombre_fantasia TEXT NULL, estado INTEGER DEFAULT 1, deleted_at TEXT NULL)');
@@ -186,7 +274,10 @@ final class CodeIgniterComprobanteReadModelTest extends TestCase
             . 'id INTEGER PRIMARY KEY, empresa_id INTEGER NOT NULL, nombre VARCHAR(255) NOT NULL, '
             . 'identificacion_fiscal VARCHAR(50) NULL, identificacion_fiscal_tipo INT NULL, '
             . 'condicion_iva_receptor_id INT NULL, activo TINYINT DEFAULT 1, deleted_at DATETIME NULL, '
-            . 'direccion VARCHAR(500) NULL, localidad VARCHAR(255) NULL, provincia VARCHAR(255) NULL)'
+            . 'direccion VARCHAR(500) NULL, localidad VARCHAR(255) NULL, provincia VARCHAR(255) NULL, '
+            . 'pais_exportacion_codigo VARCHAR(10) NULL, pais_exportacion_nombre VARCHAR(100) NULL, '
+            . 'domicilio_exportacion VARCHAR(300) NULL, cuit_pais_cliente VARCHAR(11) NULL, '
+            . 'id_impositivo_extranjero VARCHAR(50) NULL)'
         );
         $this->database->query(
             'CREATE TABLE facturacion_referencias_contables ('
@@ -209,6 +300,10 @@ final class CodeIgniterComprobanteReadModelTest extends TestCase
             . 'emisor_condicion_iva_id INT NULL, emisor_ingresos_brutos VARCHAR(40) NULL, '
             . 'emisor_inicio_actividades DATE NULL, emisor_cuit_certificado VARCHAR(11) NULL, '
             . 'fecha_servicio_desde DATE NULL, fecha_servicio_hasta DATE NULL, fecha_vencimiento_pago DATE NULL, '
+            . 'tipo_expo TINYINT NULL, dst_cmp INT NULL, dst_cmp_nombre VARCHAR(100) NULL, '
+            . 'domicilio_cliente VARCHAR(300) NULL, cuit_pais_cliente VARCHAR(11) NULL, id_impositivo VARCHAR(50) NULL, '
+            . 'forma_pago VARCHAR(50) NULL, incoterms VARCHAR(3) NULL, incoterms_ds VARCHAR(20) NULL, '
+            . 'idioma_cbte TINYINT NULL, fecha_pago DATE NULL, permiso_existente VARCHAR(1) NULL, '
             . 'created_at DATETIME NULL, updated_at DATETIME NULL)'
         );
         $this->database->query(
@@ -216,7 +311,8 @@ final class CodeIgniterComprobanteReadModelTest extends TestCase
             . 'id INTEGER PRIMARY KEY, comprobante_id INTEGER NOT NULL, secuencia INT NOT NULL, '
             . 'descripcion TEXT NOT NULL, cantidad DECIMAL(18,4) NOT NULL, '
             . 'precio_unitario DECIMAL(18,4) NOT NULL, importe DECIMAL(18,2) NOT NULL, '
-            . 'alicuota_iva_id INT NULL, alicuota_porcentaje DECIMAL(6,3) NULL, equipo_id INT NULL)'
+            . 'alicuota_iva_id INT NULL, alicuota_porcentaje DECIMAL(6,3) NULL, equipo_id INT NULL, '
+            . 'umed INT NULL, codigo_exportacion VARCHAR(50) NULL, bonificacion DECIMAL(18,2) NULL)'
         );
         $this->database->query(
             'CREATE TABLE comprobantes_venta_estados ('

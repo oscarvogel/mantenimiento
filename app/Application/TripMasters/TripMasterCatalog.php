@@ -201,7 +201,9 @@ final readonly class TripMasterCatalog
     private function normalize(string $catalog, array $input): array
     {
         $allowed = match ($catalog) {
-            'clientes' => ['nombre', 'identificacion_fiscal', 'identificacion_fiscal_tipo', 'condicion_iva_receptor_id', 'telefono', 'email'],
+            'clientes' => ['nombre', 'identificacion_fiscal', 'identificacion_fiscal_tipo', 'condicion_iva_receptor_id', 'telefono', 'email',
+                'pais_exportacion_codigo', 'pais_exportacion_nombre', 'domicilio_exportacion',
+                'cuit_pais_cliente', 'id_impositivo_extranjero'],
             'domicilios' => ['cliente_id', 'alias', 'calle', 'localidad', 'provincia', 'pais_id', 'codigo_postal'],
             'tipos-carga', 'categorias-gasto' => ['nombre', 'descripcion'],
             'conceptos' => ['nombre', 'categoria', 'unidad', 'importe_unitario', 'moneda', 'permite_editar_importe'],
@@ -227,6 +229,7 @@ final readonly class TripMasterCatalog
         }
         if ($catalog === 'clientes') {
             $this->normalizarDatosFiscales($data);
+            $this->normalizarDatosExportacion($data);
         }
         if (isset($data['porcentaje']) && ! is_numeric($data['porcentaje'])) {
             throw new DomainException('Ingresá un porcentaje numérico.');
@@ -316,6 +319,48 @@ final readonly class TripMasterCatalog
             // y rechaza un documento inválido para el tipo declarado.
             $data['identificacion_fiscal'] = DocumentoFiscal::desde($tipo, $numero)->numero();
         }
+    }
+
+    /**
+     * Datos de exportación del cliente para la Factura E. Vacío es null y
+     * los códigos e identificadores numéricos se validan antes de guardar.
+     *
+     * @param array<string,mixed> $data
+     */
+    private function normalizarDatosExportacion(array &$data): void
+    {
+        $paisCodigo = $data['pais_exportacion_codigo'] ?? null;
+        if ($paisCodigo !== null) {
+            if (preg_match('/^\d{1,10}$/', $paisCodigo) !== 1 || (int) $paisCodigo <= 0) {
+                throw new DomainException('El código de país de exportación debe tener solo dígitos (hasta 10).');
+            }
+        }
+
+        $paisNombre = $data['pais_exportacion_nombre'] ?? null;
+        if ($paisNombre !== null && mb_strlen($paisNombre) > 100) {
+            throw new DomainException('El nombre del país de exportación admite hasta 100 caracteres.');
+        }
+
+        $domicilio = $data['domicilio_exportacion'] ?? null;
+        if ($domicilio !== null && mb_strlen($domicilio) > 300) {
+            throw new DomainException('El domicilio de exportación admite hasta 300 caracteres.');
+        }
+
+        $cuitPais = $data['cuit_pais_cliente'] ?? null;
+        if ($cuitPais !== null && preg_match('/^\d{1,11}$/', $cuitPais) !== 1) {
+            throw new DomainException('El CUIT del país del cliente debe tener solo dígitos (hasta 11).');
+        }
+
+        $idImpositivo = $data['id_impositivo_extranjero'] ?? null;
+        if ($idImpositivo !== null && mb_strlen($idImpositivo) > 50) {
+            throw new DomainException('El identificador impositivo del exterior admite hasta 50 caracteres.');
+        }
+
+        $data['pais_exportacion_codigo'] = $paisCodigo;
+        $data['pais_exportacion_nombre'] = $paisNombre;
+        $data['domicilio_exportacion'] = $domicilio;
+        $data['cuit_pais_cliente'] = $cuitPais;
+        $data['id_impositivo_extranjero'] = $idImpositivo;
     }
 
     private function validDate(string $value): bool

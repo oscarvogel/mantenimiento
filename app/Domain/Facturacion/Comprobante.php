@@ -62,6 +62,8 @@ final class Comprobante
 
     private ?TextoEnriquecido $observaciones;
 
+    private readonly ?Exportacion $exportacion;
+
     /** @var list<DetalleComprobante> */
     private readonly array $renglones;
 
@@ -99,6 +101,7 @@ final class Comprobante
         ?DateTimeImmutable $fechaVencimientoPago,
         ?string $observaciones,
         array $historial,
+        ?Exportacion $exportacion = null,
     ) {
         if ($empresaId <= 0 || $clienteId <= 0) {
             throw new DomainException('El comprobante necesita empresa y cliente.');
@@ -141,6 +144,52 @@ final class Comprobante
             }
 
             $secuencias[$renglon->secuencia()] = true;
+        }
+
+        if ($tipoComprobante === 19) {
+            if ($exportacion === null) {
+                throw new DomainException('La Factura E necesita los datos de exportación.');
+            }
+
+            if ($moneda !== 'DOL') {
+                throw new DomainException('La Factura E solo se emite en dólares (DOL).');
+            }
+
+            foreach ($renglones as $renglon) {
+                if ($renglon->alicuota()->escalaTres() !== 0) {
+                    throw new DomainException('La Factura E no discrimina IVA: todos los renglones deben tener alícuota 0 %.');
+                }
+
+                if ($renglon->umed() === null || $renglon->umed() <= 0) {
+                    throw new DomainException(
+                        'El renglón ' . $renglon->secuencia() . ' necesita la unidad de medida de exportación.'
+                    );
+                }
+            }
+
+            if (! $impIva->esCero()) {
+                throw new DomainException('La Factura E no discrimina IVA: el IVA debe ser cero.');
+            }
+
+            if (! $impNeto->igualA($impTotal)) {
+                throw new DomainException('La Factura E no discrimina IVA: el neto debe ser igual al total.');
+            }
+        } else {
+            if ($exportacion !== null) {
+                throw new DomainException('Los datos de exportación solo aplican a una Factura E.');
+            }
+
+            foreach ($renglones as $renglon) {
+                if (
+                    $renglon->umed() !== null
+                    || $renglon->codigoExportacion() !== null
+                    || ! $renglon->bonificacion()->esCero()
+                ) {
+                    throw new DomainException(
+                        'Los datos de exportación de los renglones solo se admiten en una Factura E.'
+                    );
+                }
+            }
         }
 
         if (! in_array($estado, self::ESTADOS, true)) {
@@ -213,6 +262,7 @@ final class Comprobante
         $this->fechaServicioHasta = $fechaServicioHasta;
         $this->fechaVencimientoPago = $fechaVencimientoPago;
         $this->observaciones = self::textoObservaciones($observaciones);
+        $this->exportacion = $exportacion;
         $this->renglones = array_values($renglones);
         $this->historial = $historial;
     }
@@ -239,6 +289,7 @@ final class Comprobante
         ?DateTimeImmutable $fechaServicioHasta = null,
         ?DateTimeImmutable $fechaVencimientoPago = null,
         ?string $observaciones = null,
+        ?Exportacion $exportacion = null,
     ): self {
         if ($observaciones !== null) {
             $texto = TextoEnriquecido::desde($observaciones);
@@ -248,13 +299,17 @@ final class Comprobante
         }
 
         $calculo = (new CalculoDeNetos())->calcular($renglones);
-        [$fechaServicioDesde, $fechaServicioHasta, $fechaVencimientoPago] = self::fechasDeServicio(
-            $concepto,
-            $fecha,
-            $fechaServicioDesde,
-            $fechaServicioHasta,
-            $fechaVencimientoPago,
-        );
+        if ($tipoComprobante === 19) {
+            [$fechaServicioDesde, $fechaServicioHasta, $fechaVencimientoPago] = [null, null, null];
+        } else {
+            [$fechaServicioDesde, $fechaServicioHasta, $fechaVencimientoPago] = self::fechasDeServicio(
+                $concepto,
+                $fecha,
+                $fechaServicioDesde,
+                $fechaServicioHasta,
+                $fechaVencimientoPago,
+            );
+        }
 
         return new self(
             empresaId: $empresaId,
@@ -283,6 +338,7 @@ final class Comprobante
             fechaVencimientoPago: $fechaVencimientoPago,
             observaciones: $observaciones,
             historial: [],
+            exportacion: $exportacion,
         );
     }
 
@@ -321,6 +377,7 @@ final class Comprobante
         ?DateTimeImmutable $fechaServicioDesde = null,
         ?DateTimeImmutable $fechaServicioHasta = null,
         ?DateTimeImmutable $fechaVencimientoPago = null,
+        ?Exportacion $exportacion = null,
     ): self {
         return new self(
             empresaId: $empresaId,
@@ -349,6 +406,7 @@ final class Comprobante
             fechaVencimientoPago: $fechaVencimientoPago,
             observaciones: $observaciones,
             historial: $historial,
+            exportacion: $exportacion,
         );
     }
 
@@ -521,6 +579,11 @@ final class Comprobante
     public function observaciones(): ?string
     {
         return $this->observaciones?->html();
+    }
+
+    public function exportacion(): ?Exportacion
+    {
+        return $this->exportacion;
     }
 
     /** @return list<DetalleComprobante> */

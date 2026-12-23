@@ -9,6 +9,7 @@ use App\Domain\Facturacion\Cantidad;
 use App\Domain\Facturacion\Comprobante;
 use App\Domain\Facturacion\DetalleComprobante;
 use App\Domain\Facturacion\EstadoComprobante;
+use App\Domain\Facturacion\Exportacion;
 use App\Domain\Facturacion\Importe;
 use App\Domain\Facturacion\PrecioUnitario;
 use App\Domain\Facturacion\ReferenciaExterna;
@@ -368,6 +369,199 @@ final class ComprobanteTest extends TestCase
         self::assertSame('<strong>Servicio</strong><br><em>detalle</em>', $renglon->descripcion());
     }
 
+    public function testFacturaEValidaDolIvaCeroYUnidadDeMedida(): void
+    {
+        $exportacion = $this->exportacion();
+        $comprobante = Comprobante::crearBorrador(
+            empresaId: 7,
+            clienteId: 5,
+            tipoComprobante: 19,
+            puntoVenta: 1,
+            referenciaExterna: ReferenciaExterna::desde('fact-e-1'),
+            fecha: new DateTimeImmutable('2026-12-11'),
+            concepto: 1,
+            renglones: [$this->renglonExportacion()],
+            moneda: 'DOL',
+            cotizacion: '1191.7390',
+            exportacion: $exportacion,
+        );
+
+        self::assertSame(19, $comprobante->tipoComprobante());
+        self::assertSame($exportacion, $comprobante->exportacion());
+        self::assertSame('0.00', $comprobante->impIva()->valor());
+        self::assertSame('90.00', $comprobante->impNeto()->valor());
+        self::assertSame('90.00', $comprobante->impTotal()->valor());
+        self::assertSame('90.00', $comprobante->renglones()[0]->importe()->valor());
+        self::assertSame(1, $comprobante->renglones()[0]->umed());
+        self::assertSame('COD-1', $comprobante->renglones()[0]->codigoExportacion());
+        self::assertSame('10.00', $comprobante->renglones()[0]->bonificacion()->valor());
+    }
+
+    public function testFacturaEExigeDatosDeExportacionYMonedaDol(): void
+    {
+        try {
+            Comprobante::crearBorrador(
+                empresaId: 7,
+                clienteId: 5,
+                tipoComprobante: 19,
+                puntoVenta: 1,
+                referenciaExterna: ReferenciaExterna::desde('fact-e-sin-exp'),
+                fecha: new DateTimeImmutable('2026-12-11'),
+                concepto: 1,
+                renglones: [$this->renglonExportacion()],
+                moneda: 'DOL',
+                cotizacion: '1191.7390',
+            );
+            self::fail('La Factura E sin datos de exportación no se crea.');
+        } catch (DomainException $exception) {
+            self::assertSame('La Factura E necesita los datos de exportación.', $exception->getMessage());
+        }
+
+        $this->expectException(DomainException::class);
+        $this->expectExceptionMessage('solo se emite en dólares (DOL)');
+
+        Comprobante::crearBorrador(
+            empresaId: 7,
+            clienteId: 5,
+            tipoComprobante: 19,
+            puntoVenta: 1,
+            referenciaExterna: ReferenciaExterna::desde('fact-e-pes'),
+            fecha: new DateTimeImmutable('2026-12-11'),
+            concepto: 1,
+            renglones: [$this->renglonExportacion()],
+            moneda: 'PES',
+            cotizacion: '1.0000',
+            exportacion: $this->exportacion(),
+        );
+    }
+
+    public function testFacturaERechazaIvaNoCeroYSinUnidadDeMedida(): void
+    {
+        try {
+            Comprobante::crearBorrador(
+                empresaId: 7,
+                clienteId: 5,
+                tipoComprobante: 19,
+                puntoVenta: 1,
+                referenciaExterna: ReferenciaExterna::desde('fact-e-iva'),
+                fecha: new DateTimeImmutable('2026-12-11'),
+                concepto: 1,
+                renglones: [$this->renglon(1, '1.0000', '100.0000', 5, '21.000')],
+                moneda: 'DOL',
+                cotizacion: '1191.7390',
+                exportacion: $this->exportacion(),
+            );
+            self::fail('La Factura E no discrimina IVA.');
+        } catch (DomainException $exception) {
+            self::assertStringContainsString('alícuota 0 %', $exception->getMessage());
+        }
+
+        $this->expectException(DomainException::class);
+        $this->expectExceptionMessage('El renglón 1 necesita la unidad de medida de exportación.');
+
+        Comprobante::crearBorrador(
+            empresaId: 7,
+            clienteId: 5,
+            tipoComprobante: 19,
+            puntoVenta: 1,
+            referenciaExterna: ReferenciaExterna::desde('fact-e-umed'),
+            fecha: new DateTimeImmutable('2026-12-11'),
+            concepto: 1,
+            renglones: [$this->renglonExportacion(umed: null)],
+            moneda: 'DOL',
+            cotizacion: '1191.7390',
+            exportacion: $this->exportacion(),
+        );
+    }
+
+    public function testFacturaEConConceptoServicioNoExigeFechasDeServicio(): void
+    {
+        $comprobante = Comprobante::crearBorrador(
+            empresaId: 7,
+            clienteId: 5,
+            tipoComprobante: 19,
+            puntoVenta: 1,
+            referenciaExterna: ReferenciaExterna::desde('fact-e-servicio'),
+            fecha: new DateTimeImmutable('2026-12-11'),
+            concepto: 2,
+            renglones: [$this->renglonExportacion()],
+            moneda: 'DOL',
+            cotizacion: '1191.7390',
+            exportacion: $this->exportacion(tipoExpo: 2, incoterms: null, fechaPago: new DateTimeImmutable('2026-12-20')),
+        );
+
+        self::assertNull($comprobante->fechaServicioDesde());
+        self::assertNull($comprobante->fechaServicioHasta());
+        self::assertNull($comprobante->fechaVencimientoPago());
+    }
+
+    public function testBonificacionNoPuedeSuperarCantidadPorPrecio(): void
+    {
+        $this->expectException(DomainException::class);
+        $this->expectExceptionMessage('bonificación');
+
+        $this->renglonExportacion(bonificacion: Importe::desdeString('100.01'));
+    }
+
+    public function testComprobanteNoFacturaERechazaExportacionYDatosDeRenglon(): void
+    {
+        try {
+            Comprobante::crearBorrador(
+                empresaId: 7,
+                clienteId: 5,
+                tipoComprobante: 6,
+                puntoVenta: 1,
+                referenciaExterna: ReferenciaExterna::desde('fact-b-exp'),
+                fecha: new DateTimeImmutable('2026-12-11'),
+                concepto: 1,
+                renglones: [$this->renglon()],
+                exportacion: $this->exportacion(),
+            );
+            self::fail('Los datos de exportación no aplican a una Factura B.');
+        } catch (DomainException $exception) {
+            self::assertSame('Los datos de exportación solo aplican a una Factura E.', $exception->getMessage());
+        }
+
+        $this->expectException(DomainException::class);
+        $this->expectExceptionMessage('datos de exportación de los renglones');
+
+        Comprobante::crearBorrador(
+            empresaId: 7,
+            clienteId: 5,
+            tipoComprobante: 6,
+            puntoVenta: 1,
+            referenciaExterna: ReferenciaExterna::desde('fact-b-umed'),
+            fecha: new DateTimeImmutable('2026-12-11'),
+            concepto: 1,
+            renglones: [$this->renglonExportacion()],
+        );
+    }
+
+    public function testDetalleValidaUnidadDeMedidaYRecortaCodigoVacio(): void
+    {
+        try {
+            $this->renglonExportacion(umed: 0);
+            self::fail('La unidad de medida debe ser mayor que cero.');
+        } catch (DomainException $exception) {
+            self::assertStringContainsString('unidad de medida', $exception->getMessage());
+        }
+
+        $renglon = new DetalleComprobante(
+            1,
+            'Producto',
+            Cantidad::desdeString('1.0000'),
+            PrecioUnitario::desdeString('100.0000'),
+            new AlicuotaIva(null, '0.000', 3),
+            null,
+            null,
+            1,
+            '   ',
+            null,
+        );
+        self::assertNull($renglon->codigoExportacion());
+        self::assertSame('0.00', $renglon->bonificacion()->valor());
+    }
+
     private function borrador(?string $observaciones = null): Comprobante
     {
         return Comprobante::crearBorrador(
@@ -409,6 +603,47 @@ final class ComprobanteTest extends TestCase
             Cantidad::desdeString($cantidad),
             PrecioUnitario::desdeString($precio),
             new AlicuotaIva($alicuotaId, $porcentaje),
+        );
+    }
+
+    private function renglonExportacion(
+        ?int $umed = 1,
+        ?Importe $bonificacion = null,
+        ?string $codigo = 'COD-1',
+    ): DetalleComprobante {
+        return new DetalleComprobante(
+            1,
+            'Producto de exportación',
+            Cantidad::desdeString('1.0000'),
+            PrecioUnitario::desdeString('100.0000'),
+            new AlicuotaIva(null, '0.000', 3),
+            null,
+            null,
+            $umed,
+            $codigo,
+            $bonificacion ?? Importe::desdeString('10.00'),
+        );
+    }
+
+    private function exportacion(
+        int $tipoExpo = 1,
+        ?string $incoterms = 'FOB',
+        ?DateTimeImmutable $fechaPago = null,
+    ): Exportacion {
+        return Exportacion::desde(
+            tipoExpo: $tipoExpo,
+            dstCmp: 200,
+            dstCmpNombre: 'Paraguay',
+            domicilioCliente: 'Asunción',
+            cuitPaisCliente: '800123456',
+            idImpositivo: null,
+            formaPago: '1',
+            incoterms: $incoterms,
+            incotermsDs: 'Puerto',
+            idiomaCbte: 1,
+            fechaPago: $fechaPago,
+            permisoExistente: null,
+            fechaComprobante: new DateTimeImmutable('2026-12-11'),
         );
     }
 

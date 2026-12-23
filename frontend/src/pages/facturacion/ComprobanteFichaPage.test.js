@@ -207,4 +207,91 @@ describe('ficha de comprobante', () => {
     expect(wrapper.text().match(/El comprobante no cumple los requisitos\./g)).toHaveLength(1)
     expect(wrapper.text()).toContain('Código 10016')
   })
+
+  it('muestra el bloque de exportación y los datos de exportación de los renglones', () => {
+    const wrapper = mount(ComprobanteFichaPage, {
+      props: {
+        data: data({
+          tipo_label: 'Factura E',
+          moneda: 'DOL',
+          cotizacion: '1191.7390',
+          exportacion: {
+            tipo_expo: 1,
+            tipo_expo_label: 'Bienes',
+            dst_cmp: 5,
+            dst_cmp_nombre: 'Paraguay',
+            domicilio_cliente: 'Av. Siempre Viva 123',
+            cuit_pais_cliente: '80012345678',
+            id_impositivo: 'RUC-99',
+            forma_pago: 'Transferencia bancaria',
+            incoterms: 'FOB',
+            incoterms_ds: 'Free On Board',
+            idioma_cbte: 2,
+            idioma_label: 'Inglés',
+            fecha_pago: '2026-12-20',
+            permiso_existente: 'N',
+          },
+          renglones: [{
+            id: 1,
+            secuencia: 1,
+            descripcion: 'Mercadería de exportación',
+            cantidad: '2.0000',
+            precio_unitario: '100.0000',
+            alicuota_nombre: 'IVA 0%',
+            alicuota_porcentaje: '0.000',
+            importe: '190.00',
+            umed: 7,
+            codigo_exportacion: 'EXPO-01',
+            bonificacion: '10.00',
+          }],
+        }),
+      },
+    })
+
+    expect(wrapper.get('[data-testid="ficha-exportacion"]').text()).toContain('Exportación')
+    expect(wrapper.get('[data-testid="ficha-exportacion-tipo"]').text()).toBe('Bienes')
+    expect(wrapper.get('[data-testid="ficha-exportacion-pais"]').text()).toBe('Paraguay · código 5')
+    expect(wrapper.get('[data-testid="ficha-exportacion-domicilio"]').text()).toBe('Av. Siempre Viva 123')
+    expect(wrapper.get('[data-testid="ficha-exportacion-identificador"]').text()).toBe('CUIT país 80012345678 · ID impositivo RUC-99')
+    expect(wrapper.get('[data-testid="ficha-exportacion-forma-pago"]').text()).toBe('Transferencia bancaria')
+    expect(wrapper.get('[data-testid="ficha-exportacion-incoterm"]').text()).toBe('FOB · Free On Board')
+    expect(wrapper.get('[data-testid="ficha-exportacion-idioma"]').text()).toBe('Inglés')
+    expect(wrapper.get('[data-testid="ficha-exportacion-fecha-pago"]').text()).toBe('20/12/2026')
+    expect(wrapper.get('[data-testid="ficha-exportacion-permiso"]').text()).toBe('N')
+    expect(wrapper.text()).toContain('Unidad 7')
+    expect(wrapper.text()).toContain('Código EXPO-01')
+    expect(wrapper.text()).toContain('Bonificación USD 10,00')
+  })
+
+  it('omite fecha de pago y permiso en la ficha de exportación cuando no vienen', () => {
+    const wrapper = mount(ComprobanteFichaPage, {
+      props: {
+        data: data({
+          tipo_label: 'Factura E',
+          moneda: 'DOL',
+          exportacion: {
+            tipo_expo: 2,
+            tipo_expo_label: 'Servicios',
+            dst_cmp: 5,
+            dst_cmp_nombre: 'Paraguay',
+            domicilio_cliente: 'Ruta 1',
+            cuit_pais_cliente: null,
+            id_impositivo: 'RUC-1',
+            forma_pago: 'Carta de crédito',
+            incoterms: null,
+            incoterms_ds: null,
+            idioma_cbte: 1,
+            idioma_label: 'Español',
+            fecha_pago: null,
+            permiso_existente: null,
+          },
+          renglones: [],
+        }),
+      },
+    })
+
+    expect(wrapper.find('[data-testid="ficha-exportacion-fecha-pago"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="ficha-exportacion-permiso"]').exists()).toBe(false)
+    expect(wrapper.get('[data-testid="ficha-exportacion-identificador"]').text()).toBe('ID impositivo RUC-1')
+  })
 })

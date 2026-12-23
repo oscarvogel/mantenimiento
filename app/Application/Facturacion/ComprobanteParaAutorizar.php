@@ -60,6 +60,7 @@ final readonly class ComprobanteParaAutorizar
         public ?DateTimeImmutable $fechaServicioDesde = null,
         public ?DateTimeImmutable $fechaServicioHasta = null,
         public ?DateTimeImmutable $fechaVencimientoPago = null,
+        public ?ExportacionParaAutorizar $exportacion = null,
     ) {
         if ($companyId <= 0) {
             throw new InvalidArgumentException('La empresa del comprobante debe ser valida.');
@@ -81,7 +82,7 @@ final readonly class ComprobanteParaAutorizar
             throw new InvalidArgumentException('El concepto debe ser 1 (productos), 2 (servicios) o 3 (productos y servicios).');
         }
 
-        if ($concepto !== 1) {
+        if ($concepto !== 1 && $tipoComprobante !== 19) {
             if ($fechaServicioDesde === null || $fechaServicioHasta === null || $fechaVencimientoPago === null) {
                 throw new InvalidArgumentException(
                     'Un comprobante de servicios necesita fecha de servicio desde, hasta y vencimiento de pago.'
@@ -120,6 +121,35 @@ final readonly class ComprobanteParaAutorizar
         self::assertImporte('impIva', $impIva);
         self::assertImporte('impTrib', $impTrib);
         self::assertCotizacion($cotizacion);
+
+        if ($tipoComprobante === 19) {
+            if ($exportacion === null) {
+                throw new InvalidArgumentException('La Factura E necesita los datos de exportacion.');
+            }
+
+            if ($moneda !== 'DOL') {
+                throw new InvalidArgumentException('La Factura E solo se emite en dolares (DOL).');
+            }
+
+            if (
+                ! self::esCero($impIva)
+                || ! self::esCero($impTrib)
+                || ! self::esCero($impTotConc)
+                || ! self::esCero($impOpEx)
+            ) {
+                throw new InvalidArgumentException('La Factura E no discrimina IVA ni tributos: esos importes deben ser cero.');
+            }
+
+            if (! self::importesIguales($impNeto, $impTotal)) {
+                throw new InvalidArgumentException('La Factura E no discrimina IVA: el neto debe ser igual al total.');
+            }
+
+            if ($alicuotasIva !== [] || $tributos !== []) {
+                throw new InvalidArgumentException('La Factura E no envia alicuotas de IVA ni tributos.');
+            }
+        } elseif ($exportacion !== null) {
+            throw new InvalidArgumentException('Los datos de exportacion solo aplican a una Factura E.');
+        }
 
         foreach ($alicuotasIva as $alicuota) {
             if (! isset($alicuota['id'], $alicuota['baseImponible'], $alicuota['importe'])) {
@@ -160,5 +190,21 @@ final readonly class ComprobanteParaAutorizar
         if (preg_match('/^\d+(\.\d{1,6})?$/', $valor) !== 1 || preg_match('/^0+(\.0+)?$/', $valor) === 1) {
             throw new InvalidArgumentException('La cotizacion debe ser un string decimal positivo.');
         }
+    }
+
+    private static function esCero(string $valor): bool
+    {
+        return preg_match('/^0+\.0{2}$/', $valor) === 1;
+    }
+
+    private static function importesIguales(string $a, string $b): bool
+    {
+        [$enteroA, $decimalesA] = explode('.', $a, 2);
+        [$enteroB, $decimalesB] = explode('.', $b, 2);
+        $enteroA = ltrim($enteroA, '0');
+        $enteroB = ltrim($enteroB, '0');
+
+        return ($enteroA === '' ? '0' : $enteroA) === ($enteroB === '' ? '0' : $enteroB)
+            && $decimalesA === $decimalesB;
     }
 }

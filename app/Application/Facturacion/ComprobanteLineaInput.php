@@ -16,6 +16,9 @@ final readonly class ComprobanteLineaInput
         public string $cantidad,
         public string $precioUnitario,
         public int $alicuotaIvaId,
+        public ?int $umed = null,
+        public ?string $codigoExportacion = null,
+        public ?string $bonificacion = null,
     ) {
     }
 }

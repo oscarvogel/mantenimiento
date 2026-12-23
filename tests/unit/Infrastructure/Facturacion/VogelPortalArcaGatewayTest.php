@@ -7,6 +7,7 @@ use App\Application\Facturacion\ArcaUnavailableException;
 use App\Application\Facturacion\AutorizacionResult;
 use App\Application\Facturacion\ComprobanteAsociado;
 use App\Application\Facturacion\ComprobanteParaAutorizar;
+use App\Application\Facturacion\ExportacionParaAutorizar;
 use App\Application\Facturacion\FacturacionConnection;
 use App\Application\Facturacion\Port\FacturacionConnectionStore;
 use App\Infrastructure\Facturacion\VogelPortalArcaGateway;
@@ -532,6 +533,233 @@ final class VogelPortalArcaGatewayTest extends TestCase
 
         try {
             $gateway->statusByReference(7, 'facturacion-test-0001');
+            self::fail('Sin conexion debia lanzar ArcaConfigurationException.');
+        } catch (ArcaConfigurationException) {
+            // Esperado.
+        }
+
+        self::assertSame(0, $http->callCount());
+    }
+
+    public function testFacturaEEnviaElBloqueExportacionItemsYObjetosVaciosSinFechasDeServicio(): void
+    {
+        $http = new VogelPortalFakeHttpClient();
+        $http->queuePost($this->response(200, $this->autorizada()));
+
+        $comprobante = $this->comprobante([
+            'tipoComprobante' => 19,
+            'concepto' => 2,
+            'clienteNombre' => 'Exportadora Sur SRL',
+            'condicionIvaReceptorId' => 9,
+            'moneda' => 'DOL',
+            'cotizacion' => '1191.7390',
+            'impNeto' => '90.00',
+            'impTotal' => '90.00',
+            'impIva' => '0.00',
+            'alicuotasIva' => [],
+            'fechaServicioDesde' => new DateTimeImmutable('2026-12-01'),
+            'fechaServicioHasta' => new DateTimeImmutable('2026-12-31'),
+            'fechaVencimientoPago' => new DateTimeImmutable('2027-01-15'),
+            'exportacion' => new ExportacionParaAutorizar(
+                tipoExpo: 1,
+                dstCmp: 200,
+                domicilioCliente: 'Avda. Mariscal López 1234',
+                cuitPaisCliente: '800123456',
+                idImpositivo: 'PY-800123456',
+                formaPago: '1',
+                incoterms: 'FOB',
+                incotermsDs: 'Puerto de Asunción',
+                idiomaCbte: 1,
+                fechaPago: null,
+                permisoExistente: 'N',
+                items: [
+                    [
+                        'descripcion' => 'Servicio exportado',
+                        'cantidad' => '1.0000',
+                        'precioUnitario' => '100.0000',
+                        'umed' => 1,
+                        'codigo' => 'COD-1',
+                        'bonificacion' => '10.00',
+                    ],
+                    [
+                        'descripcion' => 'Sin código',
+                        'cantidad' => '2.0000',
+                        'precioUnitario' => '50.0000',
+                        'umed' => 2,
+                        'codigo' => null,
+                        'bonificacion' => '0.00',
+                    ],
+                ],
+            ),
+        ]);
+
+        $this->gateway($http)->authorize($comprobante);
+
+        $body = $http->calls[0]['options']['json'];
+        self::assertSame(19, $body['cbte_tipo']);
+        self::assertSame('DOL', $body['mon_id']);
+        self::assertSame('1191.7390', $body['mon_cotiz']);
+        self::assertSame([], $body['iva']);
+        self::assertSame([], $body['tributos']);
+        self::assertSame('0.00', $body['importes']['imp_iva']);
+        self::assertArrayNotHasKey('fch_serv_desde', $body);
+        self::assertArrayNotHasKey('fch_serv_hasta', $body);
+        self::assertArrayNotHasKey('fch_vto_pago', $body);
+
+        $exportacion = $body['exportacion'];
+        self::assertSame(1, $exportacion['tipo_expo']);
+        self::assertSame(200, $exportacion['dst_cmp']);
+        self::assertSame('Avda. Mariscal López 1234', $exportacion['domicilio_cliente']);
+        self::assertSame('800123456', $exportacion['cuit_pais_cliente']);
+        self::assertSame('PY-800123456', $exportacion['id_impositivo']);
+        self::assertSame('1', $exportacion['forma_pago']);
+        self::assertSame('FOB', $exportacion['incoterms']);
+        self::assertSame('Puerto de Asunción', $exportacion['incoterms_ds']);
+        self::assertSame(1, $exportacion['idioma_cbte']);
+        self::assertArrayNotHasKey('fecha_pago', $exportacion);
+        self::assertSame('N', $exportacion['permiso_existente']);
+        self::assertCount(2, $exportacion['items']);
+        self::assertSame([
+            'descripcion' => 'Servicio exportado',
+            'cantidad' => '1.0000',
+            'precio_unitario' => '100.0000',
+            'umed' => 1,
+            'codigo' => 'COD-1',
+            'bonificacion' => '10.00',
+        ], $exportacion['items'][0]);
+        self::assertArrayNotHasKey('codigo', $exportacion['items'][1]);
+    }
+
+    public function testFacturaEServiciosEnviaFechaPagoYPermisoVacio(): void
+    {
+        $http = new VogelPortalFakeHttpClient();
+        $http->queuePost($this->response(200, $this->autorizada()));
+
+        $this->gateway($http)->authorize($this->comprobante([
+            'tipoComprobante' => 19,
+            'condicionIvaReceptorId' => 9,
+            'moneda' => 'DOL',
+            'cotizacion' => '1191.7390',
+            'impNeto' => '100.00',
+            'impTotal' => '100.00',
+            'impIva' => '0.00',
+            'exportacion' => new ExportacionParaAutorizar(
+                tipoExpo: 2,
+                dstCmp: 200,
+                domicilioCliente: 'Asunción',
+                cuitPaisCliente: null,
+                idImpositivo: 'PY-1',
+                formaPago: '2',
+                incoterms: null,
+                incotermsDs: null,
+                idiomaCbte: 2,
+                fechaPago: '20261220',
+                permisoExistente: '',
+                items: [[
+                    'descripcion' => 'Servicio',
+                    'cantidad' => '1.0000',
+                    'precioUnitario' => '100.0000',
+                    'umed' => 1,
+                    'codigo' => null,
+                    'bonificacion' => '0.00',
+                ]],
+            ),
+        ]));
+
+        $exportacion = $http->calls[0]['options']['json']['exportacion'];
+        self::assertSame(2, $exportacion['tipo_expo']);
+        self::assertSame('20261220', $exportacion['fecha_pago']);
+        self::assertSame('', $exportacion['permiso_existente']);
+        self::assertArrayNotHasKey('cuit_pais_cliente', $exportacion);
+        self::assertArrayNotHasKey('incoterms', $exportacion);
+        self::assertArrayNotHasKey('incoterms_ds', $exportacion);
+    }
+
+    public function testParametersDevuelveLosCatalogosYLaCotizacionDelDolar(): void
+    {
+        $http = new VogelPortalFakeHttpClient();
+        $http->queueGet($this->response(200, [
+            'countries' => [['codigo' => '200', 'descripcion' => 'Paraguay']],
+            'units' => [['codigo' => '1', 'descripcion' => 'Unidades']],
+            'incoterms' => [['codigo' => 'FOB', 'descripcion' => 'Free On Board']],
+            'languages' => [['codigo' => '1', 'descripcion' => 'Español']],
+            'dol_quotation' => '1191.7390',
+        ]));
+
+        $parametros = $this->gateway($http)->parameters(7);
+
+        self::assertSame([['codigo' => '200', 'descripcion' => 'Paraguay']], $parametros->countries);
+        self::assertSame([['codigo' => '1', 'descripcion' => 'Unidades']], $parametros->units);
+        self::assertSame([['codigo' => 'FOB', 'descripcion' => 'Free On Board']], $parametros->incoterms);
+        self::assertSame([['codigo' => '1', 'descripcion' => 'Español']], $parametros->languages);
+        self::assertSame('1191.7390', $parametros->dolQuotation);
+
+        $call = $http->calls[0];
+        self::assertSame('GET', $call['method']);
+        self::assertSame(
+            'https://portal.example.test/api/v1/facturacion/exportacion/parametros?environment=homologacion',
+            $call['url'],
+        );
+        self::assertSame(self::API_KEY, $call['options']['headers']['X-API-Key']);
+        self::assertSame('application/json', $call['options']['headers']['Accept']);
+        self::assertSame(30, $call['options']['timeout']);
+        self::assertStringNotContainsString(self::API_KEY, $call['url']);
+        self::assertArrayNotHasKey('json', $call['options']);
+    }
+
+    public function testParametersMapeaErroresDeConfiguracionYDisponibilidadSinFiltrarLaClave(): void
+    {
+        foreach ([
+            400 => ['datos invalidos', ArcaConfigurationException::class],
+            401 => ['La clave de facturacion de la empresa fue rechazada por el portal.', ArcaConfigurationException::class],
+            403 => ['no tiene permiso', ArcaConfigurationException::class],
+            422 => ['parametros de exportacion', ArcaUnavailableException::class],
+            503 => ['ARCA', ArcaUnavailableException::class],
+        ] as $status => [$mensaje, $clase]) {
+            $http = new VogelPortalFakeHttpClient();
+            $http->queueGet($this->response($status, [
+                'error_message' => 'detalle ' . self::API_KEY,
+            ]));
+
+            try {
+                $this->gateway($http)->parameters(7);
+                self::fail('HTTP ' . $status . ' debia lanzar ' . $clase . '.');
+            } catch (Throwable $exception) {
+                self::assertInstanceOf($clase, $exception);
+                self::assertStringContainsString($mensaje, $exception->getMessage());
+                self::assertStringNotContainsString(self::API_KEY, $exception->getMessage());
+            }
+        }
+
+        $http = new VogelPortalFakeHttpClient();
+        $http->queueGet(new RuntimeException('cURL error con ' . self::API_KEY));
+
+        try {
+            $this->gateway($http)->parameters(7);
+            self::fail('El transporte caido debia lanzar ArcaUnavailableException.');
+        } catch (ArcaUnavailableException $exception) {
+            self::assertStringNotContainsString(self::API_KEY, $exception->getMessage());
+            self::assertStringContainsString('***', $exception->getMessage());
+        }
+
+        $invalido = new VogelPortalFakeHttpClient();
+        $invalido->queueGet($this->response(200, ['countries' => []]));
+
+        try {
+            $this->gateway($invalido)->parameters(7);
+            self::fail('Una respuesta incompleta debia lanzar ArcaUnavailableException.');
+        } catch (ArcaUnavailableException $exception) {
+            self::assertStringContainsString('ilegibles', $exception->getMessage());
+        }
+    }
+
+    public function testParametersSinConexionNoLlamaHttp(): void
+    {
+        $http = new VogelPortalFakeHttpClient();
+        $gateway = new VogelPortalArcaGateway(new VogelPortalFakeConnectionStore([]), $http);
+
+        try {
+            $gateway->parameters(7);
             self::fail('Sin conexion debia lanzar ArcaConfigurationException.');
         } catch (ArcaConfigurationException) {
             // Esperado.

@@ -17,12 +17,13 @@ final class ComprobanteFilters
     public const ESTADOS = ['BORRADOR', 'AUTORIZADO', 'RECHAZADO', 'PENDIENTE', 'ERROR'];
 
     /** Tipos que la pantalla de H3a permite emitir. */
-    public const TIPOS_EMITIBLES = [1, 6, 11];
+    public const TIPOS_EMITIBLES = [1, 6, 11, 19];
 
     public const TIPOS = [
         1 => 'Factura A',
         6 => 'Factura B',
         11 => 'Factura C',
+        19 => 'Factura E',
     ];
 
     public readonly ?string $search;

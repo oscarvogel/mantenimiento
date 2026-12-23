@@ -24,6 +24,8 @@ final class TripMasterCatalogTest extends TestCase
         $repository->expects(self::once())->method('update')->with('clientes', 7, 91, [
             'nombre' => 'Nombre editado', 'identificacion_fiscal' => '30-123', 'identificacion_fiscal_tipo' => null,
             'condicion_iva_receptor_id' => null, 'telefono' => null, 'email' => 'a@example.test',
+            'pais_exportacion_codigo' => null, 'pais_exportacion_nombre' => null,
+            'domicilio_exportacion' => null, 'cuit_pais_cliente' => null, 'id_impositivo_extranjero' => null,
         ], 12);
         self::assertSame(91, (new TripMasterCatalog($repository))->save($this->actor(), 'clientes', [
             'nombre' => ' Nombre editado ', 'identificacion_fiscal' => '30-123', 'email' => 'a@example.test',
@@ -198,6 +200,8 @@ final class TripMasterCatalogTest extends TestCase
         $repository->expects(self::once())->method('add')->with('clientes', 7, [
             'nombre' => 'Cliente fiscal', 'identificacion_fiscal' => '30712345678', 'identificacion_fiscal_tipo' => 80,
             'condicion_iva_receptor_id' => 1, 'telefono' => null, 'email' => null,
+            'pais_exportacion_codigo' => null, 'pais_exportacion_nombre' => null,
+            'domicilio_exportacion' => null, 'cuit_pais_cliente' => null, 'id_impositivo_extranjero' => null,
         ], 12)->willReturn(91);
 
         self::assertSame(91, (new TripMasterCatalog($repository))->save($this->actor(), 'clientes', [
@@ -276,12 +280,60 @@ final class TripMasterCatalogTest extends TestCase
             'nombre' => 'Cliente historico', 'identificacion_fiscal' => 'CUIT/ID 30-123',
             'identificacion_fiscal_tipo' => null, 'condicion_iva_receptor_id' => null,
             'telefono' => '3764-000000', 'email' => null,
+            'pais_exportacion_codigo' => null, 'pais_exportacion_nombre' => null,
+            'domicilio_exportacion' => null, 'cuit_pais_cliente' => null, 'id_impositivo_extranjero' => null,
         ], 12);
 
         self::assertSame(91, (new TripMasterCatalog($repository))->save($this->actor(), 'clientes', [
             'nombre' => 'Cliente historico', 'identificacion_fiscal' => 'CUIT/ID 30-123',
             'telefono' => '3764-000000', 'identificacion_fiscal_tipo' => '', 'condicion_iva_receptor_id' => '',
         ], 91));
+    }
+
+    public function testCustomerExportDataIsValidatedAndSaved(): void
+    {
+        $repository = $this->createMock(TripMasterRepository::class);
+        $repository->expects(self::once())->method('add')->with('clientes', 7, [
+            'nombre' => 'Exportadora Sur', 'identificacion_fiscal' => null, 'identificacion_fiscal_tipo' => null,
+            'condicion_iva_receptor_id' => 9, 'telefono' => null, 'email' => null,
+            'pais_exportacion_codigo' => '200', 'pais_exportacion_nombre' => 'Paraguay',
+            'domicilio_exportacion' => 'Avda. Mariscal López 1234', 'cuit_pais_cliente' => '800123456',
+            'id_impositivo_extranjero' => '800123456-1',
+        ], 12)->willReturn(93);
+
+        self::assertSame(93, (new TripMasterCatalog($repository))->save($this->actor(), 'clientes', [
+            'nombre' => 'Exportadora Sur',
+            'condicion_iva_receptor_id' => '9',
+            'pais_exportacion_codigo' => ' 200 ',
+            'pais_exportacion_nombre' => ' Paraguay ',
+            'domicilio_exportacion' => ' Avda. Mariscal López 1234 ',
+            'cuit_pais_cliente' => '800123456',
+            'id_impositivo_extranjero' => '800123456-1',
+        ]));
+    }
+
+    public function testCustomerRejectsInvalidExportFieldsWithHumanMessages(): void
+    {
+        $invalid = [
+            ['pais_exportacion_codigo' => 'ARG'],
+            ['pais_exportacion_codigo' => '12345678901'],
+            ['pais_exportacion_nombre' => str_repeat('a', 101)],
+            ['domicilio_exportacion' => str_repeat('a', 301)],
+            ['cuit_pais_cliente' => '80-123'],
+            ['cuit_pais_cliente' => '123456789012'],
+            ['id_impositivo_extranjero' => str_repeat('a', 51)],
+        ];
+
+        foreach ($invalid as $campos) {
+            $repository = $this->createMock(TripMasterRepository::class);
+            $repository->expects(self::never())->method('add');
+            try {
+                (new TripMasterCatalog($repository))->save($this->actor(), 'clientes', ['nombre' => 'Invalido'] + $campos);
+                self::fail('Debió rechazar los datos de exportación: ' . json_encode($campos));
+            } catch (DomainException) {
+                // Esperado: mensaje humano de validación.
+            }
+        }
     }
 
     public function testThePageExposesTheCompanyDefaultPercentage(): void

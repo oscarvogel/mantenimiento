@@ -102,4 +102,109 @@ describe('Maestros de Viajes · datos fiscales del cliente', () => {
     expect(tipoSelect.value).toBe('80')
     expect(condicionSelect.value).toBe('1')
   })
+
+  it('envía siempre las cinco claves de exportación al editar un cliente', async () => {
+    const wrapper = mount(TripMastersPage, { props: { data: data() }, attachTo: document.body })
+
+    await wrapper.findAll('button').find((boton) => boton.text() === 'Editar').trigger('click')
+
+    for (const key of [
+      'pais_exportacion_codigo',
+      'pais_exportacion_nombre',
+      'domicilio_exportacion',
+      'cuit_pais_cliente',
+      'id_impositivo_extranjero',
+    ]) {
+      const inputs = document.querySelectorAll(`input[name="${key}"]`)
+      expect(inputs).toHaveLength(1)
+      expect(inputs[0].value).toBe('')
+    }
+  })
+
+  it('muestra los campos y el bloque de exportación cuando el cliente es del exterior (condición 9)', async () => {
+    const clienteExterior = {
+      ...clienteCompleto,
+      id: 20,
+      nombre: 'Foreign Corp',
+      condicion_iva_receptor_id: 9,
+      pais_exportacion_codigo: '5',
+      pais_exportacion_nombre: 'Paraguay',
+      domicilio_exportacion: 'Av. Siempre Viva 123',
+      cuit_pais_cliente: '80012345678',
+      id_impositivo_extranjero: 'RUC-99',
+      updateUrl: '/viajes/maestros/clientes/20',
+      statusUrl: '/viajes/maestros/clientes/20/estado',
+    }
+    const datos = data()
+    datos.catalogs = { ...datos.catalogs, clientes: { label: 'Clientes', items: [clienteExterior] }, domicilios: { label: 'Domicilios de clientes', items: [] } }
+    datos.condicionesIva = { ...datos.condicionesIva, 9: 'Cliente del Exterior' }
+    const wrapper = mount(TripMastersPage, { props: { data: datos }, attachTo: document.body })
+
+    expect(wrapper.get('[data-testid="cliente-exportacion"]').text()).toContain('Paraguay')
+    expect(wrapper.get('[data-testid="cliente-exportacion"]').text()).toContain('Av. Siempre Viva 123')
+
+    await wrapper.findAll('button').find((boton) => boton.text() === 'Editar').trigger('click')
+
+    const esperados = {
+      pais_exportacion_codigo: ['5', 10],
+      pais_exportacion_nombre: ['Paraguay', 100],
+      domicilio_exportacion: ['Av. Siempre Viva 123', 300],
+      cuit_pais_cliente: ['80012345678', 11],
+      id_impositivo_extranjero: ['RUC-99', 50],
+    }
+    for (const [key, [value, maxlength]] of Object.entries(esperados)) {
+      const inputs = document.querySelectorAll(`input[name="${key}"]`)
+      expect(inputs).toHaveLength(1)
+      expect(inputs[0].value).toBe(value)
+      expect(inputs[0].getAttribute('maxlength')).toBe(String(maxlength))
+    }
+  })
+
+  it('conserva los datos de exportación existentes al editar solo el nombre', async () => {
+    const clienteConExportacion = {
+      ...clienteCompleto,
+      pais_exportacion_codigo: '5',
+      pais_exportacion_nombre: 'Paraguay',
+      domicilio_exportacion: 'Ruta 1',
+      cuit_pais_cliente: '80012345678',
+      id_impositivo_extranjero: 'RUC-1',
+    }
+    const datos = data()
+    datos.catalogs = { ...datos.catalogs, clientes: { label: 'Clientes', items: [clienteConExportacion] }, domicilios: { label: 'Domicilios de clientes', items: [] } }
+    const wrapper = mount(TripMastersPage, { props: { data: datos }, attachTo: document.body })
+
+    await wrapper.findAll('button').find((boton) => boton.text() === 'Editar').trigger('click')
+
+    const nombre = document.querySelector('input[name="nombre"]')
+    nombre.value = 'Acme Renombrada'
+    nombre.dispatchEvent(new Event('input'))
+
+    expect(document.querySelectorAll('input[name="pais_exportacion_codigo"]')).toHaveLength(1)
+    expect(document.querySelector('input[name="pais_exportacion_codigo"]').value).toBe('5')
+    expect(document.querySelector('input[name="pais_exportacion_nombre"]').value).toBe('Paraguay')
+    expect(document.querySelector('input[name="domicilio_exportacion"]').value).toBe('Ruta 1')
+    expect(document.querySelector('input[name="cuit_pais_cliente"]').value).toBe('80012345678')
+    expect(document.querySelector('input[name="id_impositivo_extranjero"]').value).toBe('RUC-1')
+    expect(document.querySelector('input[name="nombre"]').value).toBe('Acme Renombrada')
+  })
+
+  it('muestra los campos de exportación al elegir la condición de IVA 9 en el alta', async () => {
+    const datos = data()
+    datos.condicionesIva = { ...datos.condicionesIva, 9: 'Cliente del Exterior' }
+    const wrapper = mount(TripMastersPage, { props: { data: datos }, attachTo: document.body })
+
+    expect(wrapper.find('[data-testid="cliente-exportacion"]').exists()).toBe(false)
+
+    await wrapper.findAll('button').find((boton) => boton.text() === 'Nuevo cliente').trigger('click')
+    expect(document.querySelector('input[name="pais_exportacion_codigo"]')).not.toBeNull()
+    expect(document.querySelector('label input[name="pais_exportacion_codigo"]')).toBeNull()
+
+    const condicionSelect = document.querySelector('select[name="condicion_iva_receptor_id"]')
+    condicionSelect.value = '9'
+    condicionSelect.dispatchEvent(new Event('change'))
+    await wrapper.vm.$nextTick()
+
+    expect(document.querySelector('label input[name="pais_exportacion_codigo"]')).not.toBeNull()
+    expect(document.querySelector('input[name="pais_exportacion_nombre"]')).not.toBeNull()
+  })
 })

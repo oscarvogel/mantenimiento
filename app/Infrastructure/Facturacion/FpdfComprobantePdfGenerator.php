@@ -39,6 +39,7 @@ final class FpdfComprobantePdfGenerator implements ComprobantePdfRenderer
         11 => '11',
         12 => '12',
         13 => '13',
+        19 => '19',
     ];
 
     private const LETRAS = [
@@ -51,6 +52,7 @@ final class FpdfComprobantePdfGenerator implements ComprobantePdfRenderer
         11 => 'C',
         12 => 'C',
         13 => 'C',
+        19 => 'E',
     ];
 
     private const MONEDAS = [
@@ -180,6 +182,9 @@ final class FpdfComprobantePdfGenerator implements ComprobantePdfRenderer
         }
 
         $this->bloqueCliente($pdf, $cliente, $header);
+        if ((int) ($header['tipo_comprobante'] ?? 0) === 19) {
+            $this->bloqueExportacion($pdf, $header);
+        }
         $this->renglones($pdf, $renglones, $header);
 
         if (($header['observaciones'] ?? null) !== null && $header['observaciones'] !== '') {
@@ -272,6 +277,12 @@ final class FpdfComprobantePdfGenerator implements ComprobantePdfRenderer
     /** @param array<string,mixed> $cliente @param array<string,mixed> $header */
     private function bloqueCliente(FPDF $pdf, array $cliente, array $header): void
     {
+        if ((int) ($header['tipo_comprobante'] ?? 0) === 19) {
+            $this->bloqueClienteExportacion($pdf, $cliente, $header);
+
+            return;
+        }
+
         $documento = trim((string) ($cliente['documento'] ?? ''));
         $tipoDocumento = trim((string) ($cliente['tipo_documento_label'] ?? ''));
         $documentoLabel = $tipoDocumento !== '' ? $tipoDocumento : 'Documento';
@@ -350,22 +361,185 @@ final class FpdfComprobantePdfGenerator implements ComprobantePdfRenderer
         $pdf->SetY($y + $alto + 5);
     }
 
+    /** @param array<string,mixed> $cliente @param array<string,mixed> $header */
+    private function bloqueClienteExportacion(FPDF $pdf, array $cliente, array $header): void
+    {
+        $exportacion = is_array($header['exportacion'] ?? null) ? $header['exportacion'] : [];
+        $condicionIva = trim((string) ($cliente['condicion_iva_label'] ?? ''));
+        $direccion = trim((string) ($exportacion['domicilio_cliente'] ?? ''));
+        if ($direccion === '') {
+            $direccion = trim((string) ($cliente['direccion'] ?? ''));
+        }
+
+        $paisCodigo = trim((string) ($exportacion['dst_cmp'] ?? ''));
+        $paisNombre = trim((string) ($exportacion['dst_cmp_nombre'] ?? ''));
+        $pais = $paisNombre;
+        if ($paisCodigo !== '') {
+            $pais = $pais === '' ? 'Código ' . $paisCodigo : $pais . ' (código ' . $paisCodigo . ')';
+        }
+
+        $documento = trim((string) ($cliente['documento'] ?? ''));
+        $tipoDocumento = trim((string) ($cliente['tipo_documento_label'] ?? ''));
+        $documentoLabel = $tipoDocumento !== '' ? $tipoDocumento : 'Documento';
+        $cuitPais = trim((string) ($exportacion['cuit_pais_cliente'] ?? ''));
+        $idImpositivo = trim((string) ($exportacion['id_impositivo'] ?? ''));
+
+        $filaPais = $pais !== '' || $condicionIva !== '';
+        $filaDomicilio = $direccion !== '' || $documento !== '';
+        $filaIdentificadores = $cuitPais !== '' || $idImpositivo !== '';
+        $filas = 1 + (int) $filaPais + (int) $filaDomicilio + (int) $filaIdentificadores;
+        $alto = 7 + ($filas - 1) * 6 + 2;
+        $y = $pdf->GetY();
+
+        $pdf->SetFillColor(246, 248, 251);
+        $pdf->SetDrawColor(225, 230, 236);
+        $pdf->SetLineWidth(0.2);
+        $pdf->Rect(10, $y, 190, $alto, 'DF');
+
+        $pdf->SetTextColor(30, 40, 52);
+        $fila = $y + 1;
+
+        $pdf->SetFont('Arial', '', 7);
+        $pdf->SetTextColor(110, 120, 132);
+        $pdf->SetXY(13, $fila + 1.4);
+        $pdf->Cell(16, 4, $pdf->encode('Cliente'), 0, 0, 'L');
+        $pdf->SetFont('Arial', '', 8);
+        $pdf->Cell(18, 4, $pdf->encode('[' . str_pad((string) ($cliente['id'] ?? ''), 5, '0', STR_PAD_LEFT) . ']'), 0, 0, 'L');
+        $pdf->SetFont('Arial', 'B', 10);
+        $pdf->SetTextColor(20, 30, 45);
+        $pdf->Cell(140, 4, $pdf->encode((string) ($cliente['nombre'] ?? '')), 0, 0, 'L');
+        $fila += 7;
+
+        if ($filaPais) {
+            if ($pais !== '') {
+                $this->parEtiquetaValor($pdf, 13, $fila, 26, 'País destino:', $pais);
+            }
+            if ($condicionIva !== '') {
+                $this->parEtiquetaValor($pdf, 110, $fila, 20, 'IVA:', $condicionIva);
+            }
+            $fila += 6;
+        }
+
+        if ($filaDomicilio) {
+            if ($direccion !== '') {
+                $this->parEtiquetaValor($pdf, 13, $fila, 22, 'Domicilio:', $direccion);
+            }
+            if ($documento !== '') {
+                $this->parEtiquetaValor($pdf, 110, $fila, 20, $documentoLabel . ':', $documento);
+            }
+            $fila += 6;
+        }
+
+        if ($filaIdentificadores) {
+            if ($cuitPais !== '') {
+                $this->parEtiquetaValor($pdf, 13, $fila, 22, 'CUIT país:', $cuitPais);
+            }
+            if ($idImpositivo !== '') {
+                $this->parEtiquetaValor($pdf, 110, $fila, 26, 'Id. impositivo:', $idImpositivo);
+            }
+        }
+
+        $pdf->SetY($y + $alto + 5);
+    }
+
+    /** @param array<string,mixed> $header */
+    private function bloqueExportacion(FPDF $pdf, array $header): void
+    {
+        $exportacion = is_array($header['exportacion'] ?? null) ? $header['exportacion'] : [];
+        $tipoLabel = trim((string) ($exportacion['tipo_expo_label'] ?? ''));
+        if ($tipoLabel === '' && isset($exportacion['tipo_expo'])) {
+            $tipoLabel = match ((int) $exportacion['tipo_expo']) {
+                1 => 'Bienes',
+                2 => 'Servicios',
+                4 => 'Otros',
+                default => 'Sin dato',
+            };
+        }
+        $formaPago = trim((string) ($exportacion['forma_pago'] ?? ''));
+        $incoterms = trim((string) ($exportacion['incoterms'] ?? ''));
+        $incotermsDs = trim((string) ($exportacion['incoterms_ds'] ?? ''));
+        $incotermsTexto = $incoterms;
+        if ($incotermsTexto !== '' && $incotermsDs !== '') {
+            $incotermsTexto .= ' - ' . $incotermsDs;
+        } elseif ($incotermsTexto === '') {
+            $incotermsTexto = $incotermsDs !== '' ? $incotermsDs : 'Sin dato';
+        }
+        $idioma = trim((string) ($exportacion['idioma_label'] ?? ''));
+        if ($idioma === '' && isset($exportacion['idioma_cbte'])) {
+            $idioma = match ((int) $exportacion['idioma_cbte']) {
+                1 => 'Español',
+                2 => 'Inglés',
+                3 => 'Portugués',
+                default => 'Sin dato',
+            };
+        }
+        $fechaPago = $this->fecha($exportacion['fecha_pago'] ?? null);
+
+        $filas = [
+            ['Tipo de exportación', $tipoLabel === '' ? 'Sin dato' : $tipoLabel, 'Forma de pago', $formaPago === '' ? 'Sin dato' : $formaPago],
+            ['Incoterms', $incotermsTexto, 'Idioma', $idioma === '' ? 'Sin dato' : $idioma],
+        ];
+        if ($fechaPago !== 'Sin dato') {
+            $filas[] = ['Fecha de pago', $fechaPago, '', ''];
+        }
+
+        $alto = 9 + count($filas) * 6;
+        $this->asegurarEspacio($pdf, $alto + 3);
+        $y = $pdf->GetY();
+
+        $pdf->SetFillColor(246, 248, 251);
+        $pdf->SetDrawColor(225, 230, 236);
+        $pdf->SetLineWidth(0.2);
+        $pdf->Rect(10, $y, 190, $alto, 'DF');
+
+        $pdf->SetTextColor(20, 30, 45);
+        $pdf->SetFont('Arial', 'B', 8.5);
+        $pdf->SetXY(13, $y + 1.5);
+        $pdf->Cell(180, 4, $pdf->encode('Exportación'), 0, 0, 'L');
+
+        $fila = $y + 7;
+        foreach ($filas as $datos) {
+            $this->parEtiquetaValor($pdf, 13, $fila, 38, $datos[0] . ':', $datos[1]);
+            if ($datos[2] !== '') {
+                $this->parEtiquetaValor($pdf, 110, $fila, 28, $datos[2] . ':', $datos[3]);
+            }
+            $fila += 6;
+        }
+
+        $pdf->SetY($y + $alto + 5);
+    }
+
     /**
      * @param list<array<string,mixed>> $renglones
      * @param array<string,mixed> $header
      */
     private function renglones(FPDF $pdf, array $renglones, array $header): void
     {
-        $discriminaIva = $this->discriminaIva((int) ($header['tipo_comprobante'] ?? 0));
-        $columnas = $discriminaIva
-            ? [['Código', 13, 'L'], ['Descripción', 77, 'L'], ['Cantidad', 20, 'R'], ['Precio', 28, 'R'], ['IVA %', 15, 'R'], ['Importe', 37, 'R']]
-            : [['Código', 13, 'L'], ['Descripción', 95, 'L'], ['Cantidad', 22, 'R'], ['Precio', 28, 'R'], ['Importe', 32, 'R']];
+        $tipo = (int) ($header['tipo_comprobante'] ?? 0);
+        $esExportacion = $tipo === 19;
+        $discriminaIva = $this->discriminaIva($tipo);
+
+        if ($esExportacion) {
+            $columnas = [
+                ['Código', 16, 'L'],
+                ['Descripción', 60, 'L'],
+                ['UM', 12, 'R'],
+                ['Cantidad', 18, 'R'],
+                ['Precio', 24, 'R'],
+                ['Bonif.', 20, 'R'],
+                ['Importe', 40, 'R'],
+            ];
+        } elseif ($discriminaIva) {
+            $columnas = [['Código', 13, 'L'], ['Descripción', 77, 'L'], ['Cantidad', 20, 'R'], ['Precio', 28, 'R'], ['IVA %', 15, 'R'], ['Importe', 37, 'R']];
+        } else {
+            $columnas = [['Código', 13, 'L'], ['Descripción', 95, 'L'], ['Cantidad', 22, 'R'], ['Precio', 28, 'R'], ['Importe', 32, 'R']];
+        }
 
         $this->asegurarEspacio($pdf, 18);
         $this->encabezadoTabla($pdf, $columnas);
 
         foreach ($renglones as $renglon) {
-            $this->filaRenglon($pdf, $columnas, $renglon, $discriminaIva);
+            $this->filaRenglon($pdf, $columnas, $renglon, $discriminaIva, $esExportacion);
         }
     }
 
@@ -407,8 +581,13 @@ final class FpdfComprobantePdfGenerator implements ComprobantePdfRenderer
      * @param list<array{0:string,1:float,2:string}> $columnas
      * @param array<string,mixed> $renglon
      */
-    private function filaRenglon(FPDF $pdf, array $columnas, array $renglon, bool $discriminaIva): void
-    {
+    private function filaRenglon(
+        FPDF $pdf,
+        array $columnas,
+        array $renglon,
+        bool $discriminaIva,
+        bool $esExportacion = false,
+    ): void {
         $descripcion = (string) ($renglon['descripcion'] ?? '');
         $anchoTexto = $columnas[1][1] - 2;
 
@@ -428,14 +607,29 @@ final class FpdfComprobantePdfGenerator implements ComprobantePdfRenderer
             $anchoTabla += $columna[1];
         }
 
-        $valores = [
-            $this->cantidad($renglon['cantidad'] ?? 0),
-            $this->importe($renglon['precio_unitario'] ?? 0),
-        ];
-        if ($discriminaIva) {
-            $valores[] = $this->porcentaje($renglon['alicuota_porcentaje'] ?? 0);
+        if ($esExportacion) {
+            $valores = [
+                (string) ($renglon['umed'] ?? ''),
+                $this->cantidad($renglon['cantidad'] ?? 0),
+                $this->importe($renglon['precio_unitario'] ?? 0),
+                $this->importe($renglon['bonificacion'] ?? 0),
+                $this->importe($renglon['importe'] ?? 0),
+            ];
+            $codigoRenglon = trim((string) ($renglon['codigo_exportacion'] ?? ''));
+            if ($codigoRenglon === '') {
+                $codigoRenglon = (string) ($renglon['secuencia'] ?? '');
+            }
+        } else {
+            $valores = [
+                $this->cantidad($renglon['cantidad'] ?? 0),
+                $this->importe($renglon['precio_unitario'] ?? 0),
+            ];
+            if ($discriminaIva) {
+                $valores[] = $this->porcentaje($renglon['alicuota_porcentaje'] ?? 0);
+            }
+            $valores[] = $this->importe($renglon['importe'] ?? 0);
+            $codigoRenglon = (string) ($renglon['secuencia'] ?? '');
         }
-        $valores[] = $this->importe($renglon['importe'] ?? 0);
 
         // Espacio útil de una página nueva luego del encabezado fiscal (y=47.5
         // en `encabezado()`) y del encabezado de tabla (7 mm).
@@ -466,7 +660,7 @@ final class FpdfComprobantePdfGenerator implements ComprobantePdfRenderer
                     array_slice($visuales, $indice),
                     $altoRestante,
                     $valores,
-                    (string) ($renglon['secuencia'] ?? ''),
+                    $codigoRenglon,
                     $primerFragmento,
                     $primerFragmento,
                 );
@@ -506,7 +700,7 @@ final class FpdfComprobantePdfGenerator implements ComprobantePdfRenderer
                 array_slice($visuales, $indice, $cantidad),
                 $suma + 2.4,
                 $valores,
-                (string) ($renglon['secuencia'] ?? ''),
+                $codigoRenglon,
                 $primerFragmento,
                 false,
             );

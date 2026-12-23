@@ -9,6 +9,7 @@ use App\Application\Facturacion\ComprobanteEmisionInput;
 use App\Application\Facturacion\ComprobanteEmitido;
 use App\Application\Facturacion\ComprobanteFilters;
 use App\Application\Facturacion\ComprobanteLineaInput;
+use App\Application\Facturacion\ExportacionInput;
 use App\Application\Identity\ActorContext;
 use App\Infrastructure\Identity\SessionActorContext;
 use App\Presentation\PageSize;
@@ -111,9 +112,11 @@ final class FacturacionComprobantes extends BaseController
             $observacionesPost = $this->request->getPost('observaciones');
             $observaciones = is_string($observacionesPost) ? $observacionesPost : null;
 
+            $tipoComprobante = (int) $this->request->getPost('tipo_comprobante');
+
             $input = new ComprobanteEmisionInput(
                 clienteId: (int) $this->request->getPost('cliente_id'),
-                tipoComprobante: (int) $this->request->getPost('tipo_comprobante'),
+                tipoComprobante: $tipoComprobante,
                 puntoVenta: (int) $this->request->getPost('punto_venta'),
                 fecha: $this->requiredDate('fecha', 'La fecha del comprobante'),
                 referenciaExterna: trim((string) $this->request->getPost('referencia_externa')),
@@ -125,6 +128,7 @@ final class FacturacionComprobantes extends BaseController
                 fechaServicioHasta: $this->optionalDate('fecha_servicio_hasta'),
                 fechaVencimientoPago: $this->optionalDate('fecha_vencimiento_pago'),
                 observaciones: $observaciones,
+                exportacion: $this->exportacionInput($tipoComprobante),
             );
             $actor = $this->actor();
 
@@ -247,6 +251,41 @@ final class FacturacionComprobantes extends BaseController
         }
     }
 
+    /**
+     * Parámetros de exportación del portal para la Factura E. Devuelve el
+     * catálogo tal como lo entrega el caso de uso; un permiso faltante es 403
+     * y una falla del portal o de configuración es 422 con mensaje humano.
+     */
+    public function exportParameters(): ResponseInterface
+    {
+        try {
+            return $this->response->setJSON(
+                service('obtenerParametrosExportacion')->execute($this->actor())
+            );
+        } catch (DomainException $exception) {
+            return $this->response
+                ->setStatusCode(403)
+                ->setJSON(['message' => $exception->getMessage()]);
+        } catch (Throwable $exception) {
+            log_message('error', 'Falló la consulta de parámetros de exportación: {message}', [
+                'message' => $exception->getMessage(),
+            ]);
+
+            $message = in_array($exception::class, [
+                ArcaConfigurationException::class,
+                \App\Application\Facturacion\ArcaUnavailableException::class,
+            ], true)
+                ? $exception->getMessage()
+                : (ENVIRONMENT === 'development'
+                    ? 'No se pudieron obtener los parámetros de exportación. ' . $exception->getMessage()
+                    : 'No se pudieron obtener los parámetros de exportación.');
+
+            return $this->response
+                ->setStatusCode(422)
+                ->setJSON(['message' => $message]);
+        }
+    }
+
     /** @return list<ComprobanteLineaInput> */
     private function renglones(): array
     {
@@ -261,15 +300,66 @@ final class FacturacionComprobantes extends BaseController
                 throw new DomainException('El formulario tiene un renglón con un formato inválido.');
             }
 
+            $umedRaw = trim((string) ($row['umed'] ?? ''));
+            $codigoRaw = trim((string) ($row['codigo_exportacion'] ?? ''));
+            $bonificacionRaw = trim((string) ($row['bonificacion'] ?? ''));
+
             $renglones[] = new ComprobanteLineaInput(
                 descripcion: (string) ($row['descripcion'] ?? ''),
                 cantidad: trim((string) ($row['cantidad'] ?? '')),
                 precioUnitario: trim((string) ($row['precio_unitario'] ?? '')),
                 alicuotaIvaId: (int) ($row['alicuota_iva_id'] ?? 0),
+                umed: $umedRaw === '' ? null : (int) $umedRaw,
+                codigoExportacion: $codigoRaw === '' ? null : $codigoRaw,
+                bonificacion: $bonificacionRaw === '' ? null : $bonificacionRaw,
             );
         }
 
         return $renglones;
+    }
+
+    private function exportacionInput(int $tipoComprobante): ?ExportacionInput
+    {
+        $raw = $this->request->getPost('exportacion');
+        $raw = is_array($raw) ? $raw : [];
+
+        $tieneDatos = false;
+        foreach ([
+            'tipo_expo', 'forma_pago', 'incoterms', 'incoterms_ds',
+            'idioma_cbte', 'fecha_pago', 'permiso_existente',
+        ] as $campo) {
+            $valor = $raw[$campo] ?? null;
+            if ($valor !== null && trim((string) $valor) !== '') {
+                $tieneDatos = true;
+                break;
+            }
+        }
+
+        if ($tipoComprobante !== 19 && ! $tieneDatos) {
+            return null;
+        }
+
+        if ($tipoComprobante === 19 && ! $tieneDatos) {
+            throw new DomainException('La Factura E necesita los datos de exportación.');
+        }
+
+        $incoterms = trim((string) ($raw['incoterms'] ?? ''));
+        $incotermsDs = trim((string) ($raw['incoterms_ds'] ?? ''));
+        $permiso = trim((string) ($raw['permiso_existente'] ?? ''));
+        $idiomaRaw = trim((string) ($raw['idioma_cbte'] ?? ''));
+
+        return new ExportacionInput(
+            tipoExpo: (int) ($raw['tipo_expo'] ?? 0),
+            formaPago: trim((string) ($raw['forma_pago'] ?? '')),
+            incoterms: $incoterms === '' ? null : $incoterms,
+            incotermsDs: $incotermsDs === '' ? null : $incotermsDs,
+            idiomaCbte: $idiomaRaw === '' ? 1 : (int) $idiomaRaw,
+            fechaPago: $this->optionalDateValue(
+                $raw['fecha_pago'] ?? null,
+                'La fecha de pago de la exportación',
+            ),
+            permisoExistente: $permiso === '' ? null : $permiso,
+        );
     }
 
     /** @return array{0:string,1:string} */
@@ -310,6 +400,8 @@ final class FacturacionComprobantes extends BaseController
             'create' => base_url('mantenimiento/facturacion/emitir'),
             'store' => base_url('mantenimiento/facturacion'),
             'clientsSearch' => base_url('mantenimiento/facturacion/clientes'),
+            'clientesMaestros' => base_url('viajes/maestros'),
+            'exportParameters' => base_url('mantenimiento/facturacion/exportacion/parametros'),
             'base' => base_url('mantenimiento/facturacion/'),
             'trips' => base_url('viajes/operativos/'),
             'portal' => base_url('inicio'),
@@ -339,7 +431,15 @@ final class FacturacionComprobantes extends BaseController
         $renglones = old('renglones', [], 'raw');
         $renglones = is_array($renglones) ? array_values(array_map(static function (mixed $row): array {
             if (! is_array($row)) {
-                return ['descripcion' => '', 'cantidad' => '', 'precio_unitario' => '', 'alicuota_iva_id' => ''];
+                return [
+                    'descripcion' => '',
+                    'cantidad' => '',
+                    'precio_unitario' => '',
+                    'alicuota_iva_id' => '',
+                    'umed' => '',
+                    'codigo_exportacion' => '',
+                    'bonificacion' => '',
+                ];
             }
 
             return [
@@ -347,8 +447,14 @@ final class FacturacionComprobantes extends BaseController
                 'cantidad' => (string) ($row['cantidad'] ?? ''),
                 'precio_unitario' => (string) ($row['precio_unitario'] ?? ''),
                 'alicuota_iva_id' => (string) ($row['alicuota_iva_id'] ?? ''),
+                'umed' => (string) ($row['umed'] ?? ''),
+                'codigo_exportacion' => (string) ($row['codigo_exportacion'] ?? ''),
+                'bonificacion' => (string) ($row['bonificacion'] ?? ''),
             ];
         }, $renglones)) : [];
+
+        $exportOld = old('exportacion', [], 'raw');
+        $exportOld = is_array($exportOld) ? $exportOld : [];
 
         return [
             'cliente_id' => (string) (old('cliente_id', null, 'raw') ?? ''),
@@ -370,6 +476,15 @@ final class FacturacionComprobantes extends BaseController
                 static fn (mixed $id): string => (string) $id,
                 is_array(old('tramos', [], 'raw')) ? old('tramos', [], 'raw') : [],
             )),
+            'exportacion' => [
+                'tipo_expo' => (string) ($exportOld['tipo_expo'] ?? ''),
+                'forma_pago' => (string) ($exportOld['forma_pago'] ?? ''),
+                'incoterms' => (string) ($exportOld['incoterms'] ?? ''),
+                'incoterms_ds' => (string) ($exportOld['incoterms_ds'] ?? ''),
+                'idioma_cbte' => (string) ($exportOld['idioma_cbte'] ?? ''),
+                'fecha_pago' => (string) ($exportOld['fecha_pago'] ?? ''),
+                'permiso_existente' => (string) ($exportOld['permiso_existente'] ?? ''),
+            ],
             'renglones' => $renglones,
         ];
     }
@@ -406,7 +521,18 @@ final class FacturacionComprobantes extends BaseController
      */
     private function optionalDate(string $key): ?DateTimeImmutable
     {
-        $raw = trim((string) $this->request->getPost($key));
+        $raw = $this->request->getPost($key);
+        $fecha = $this->optionalDateValue($raw, 'Una de las fechas del servicio');
+        if ($fecha === null) {
+            return null;
+        }
+
+        return $fecha;
+    }
+
+    private function optionalDateValue(mixed $raw, string $label): ?DateTimeImmutable
+    {
+        $raw = trim((string) ($raw ?? ''));
         if ($raw === '') {
             return null;
         }
@@ -414,7 +540,7 @@ final class FacturacionComprobantes extends BaseController
         $date = DateTimeImmutable::createFromFormat('!Y-m-d', $raw);
         $errors = DateTimeImmutable::getLastErrors();
         if ($date === false || ($errors !== false && ($errors['warning_count'] > 0 || $errors['error_count'] > 0))) {
-            throw new DomainException('Una de las fechas del servicio no es válida.');
+            throw new DomainException($label . ' no es válida.');
         }
 
         return $date;

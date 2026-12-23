@@ -434,6 +434,83 @@ final class FpdfComprobantePdfGeneratorTest extends TestCase
         self::assertStringNotContainsString('<strong>', $texto);
     }
 
+    public function testFacturaEGeneraPdfConExportacionDestinoIncotermsYSinColumnaDeIva(): void
+    {
+        $datos = $this->datos([
+            'tipo_comprobante' => 19,
+            'tipo_label' => 'Factura E',
+            'moneda' => 'DOL',
+            'cotizacion' => '1191.7390',
+            'imp_neto' => '90.00',
+            'imp_iva' => '0.00',
+            'imp_total' => '90.00',
+            'cliente' => [
+                'id' => 17,
+                'nombre' => 'Exportadora Sur SRL',
+                'tipo_documento_label' => 'Otro',
+                'documento' => '123456789',
+                'condicion_iva_label' => 'Cliente del Exterior',
+                'direccion' => null,
+                'localidad' => null,
+                'provincia' => null,
+            ],
+            'exportacion' => [
+                'tipo_expo' => 1,
+                'tipo_expo_label' => 'Bienes',
+                'dst_cmp' => 200,
+                'dst_cmp_nombre' => 'Paraguay',
+                'domicilio_cliente' => 'Avda. Mariscal López 1234',
+                'cuit_pais_cliente' => '800123456',
+                'id_impositivo' => 'PY-800123456',
+                'forma_pago' => '1',
+                'incoterms' => 'FOB',
+                'incoterms_ds' => 'Puerto de Asunción',
+                'idioma_cbte' => 1,
+                'idioma_label' => 'Español',
+                'fecha_pago' => null,
+                'permiso_existente' => 'N',
+            ],
+            'renglones' => [[
+                'secuencia' => 1,
+                'descripcion' => 'Producto de exportación',
+                'cantidad' => '1.0000',
+                'precio_unitario' => '100.0000',
+                'alicuota_porcentaje' => '0.000',
+                'importe' => '90.00',
+                'umed' => 1,
+                'codigo_exportacion' => 'COD-1',
+                'bonificacion' => '10.00',
+            ]],
+        ]);
+
+        $pdf = (new FpdfComprobantePdfGenerator())->render($datos);
+        $texto = $this->texto($pdf);
+
+        self::assertStringStartsWith('%PDF', $pdf);
+        self::assertStringContainsString('COD.19', $texto);
+        self::assertStringContainsString('Factura E', $texto);
+        self::assertStringContainsString('(E) Tj', $pdf);
+        self::assertStringContainsString('Exportación', $texto);
+        self::assertStringContainsString('País destino:', $texto);
+        self::assertStringContainsString('Paraguay', $texto);
+        self::assertStringContainsString('código 200', $texto);
+        self::assertStringContainsString('Avda. Mariscal López 1234', $texto);
+        self::assertStringContainsString('800123456', $texto);
+        self::assertStringContainsString('PY-800123456', $texto);
+        self::assertStringContainsString('Cliente del Exterior', $texto);
+        self::assertStringContainsString('Incoterms:', $texto);
+        self::assertStringContainsString('FOB - Puerto de Asunción', $texto);
+        self::assertStringContainsString('Español', $texto);
+        self::assertStringContainsString('UM', $texto);
+        self::assertStringContainsString('Bonif.', $texto);
+        self::assertStringContainsString('COD-1', $texto);
+        self::assertStringContainsString('10,00', $texto);
+
+        $totales = $this->bloqueTotales($texto);
+        self::assertStringNotContainsString('IVA 21', $totales);
+        self::assertStringContainsString('Dólares', $totales);
+    }
+
     private function texto(string $pdf): string
     {
         $texto = iconv('windows-1252', 'UTF-8//IGNORE', $pdf);

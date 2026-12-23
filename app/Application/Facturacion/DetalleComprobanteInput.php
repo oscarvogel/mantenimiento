@@ -19,10 +19,13 @@ final readonly class DetalleComprobanteInput
         public string $descripcion,
         public string $cantidad,
         public string $precioUnitario,
-        public int $alicuotaIvaId,
+        public ?int $alicuotaIvaId,
         public string $alicuotaIvaPorcentaje,
         public ?int $equipoId = null,
         public ?int $alicuotaIvaCodigoArca = null,
+        public ?int $umed = null,
+        public ?string $codigoExportacion = null,
+        public ?string $bonificacion = null,
     ) {
     }
 }

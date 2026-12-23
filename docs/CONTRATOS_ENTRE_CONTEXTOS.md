@@ -54,6 +54,7 @@ seguir.
 | Consulta de OTs de gomería de un neumático | `GomeriaOrderHistory` | `app/Application/Neumaticos/Port/GomeriaOrderHistory.php` | WorkOrders (lectura) | **Implementado** por `CodeIgniterNeumaticGomeriaOrderHistory`. La ficha lee número, fecha y estado de las OT vinculadas, siempre con la empresa del actor. No escribe. |
 | Publicación de eventos de preventivo | `PreventiveNeumaticEventPublisher` | `app/Application/Neumaticos/Port/PreventiveNeumaticEventPublisher.php` | PreventiveMaintenance | **Contrato escrito. Falta adaptador.** |
 | `ArcaGateway` (especificación §5.14) | `ArcaGateway` | `app/Application/Facturacion/Port/ArcaGateway.php` | ARCA (vía Portal Vogel) | **Implementado por `VogelPortalArcaGateway`** (`app/Infrastructure/Facturacion/`), sobre la API `automatizaciones_arca`. ARCA asigna el número; no hay anulación. |
+| Parámetros de exportación de Factura E (23/12/2026) | `ExportacionParametrosReader` | `app/Application/Facturacion/Port/ExportacionParametrosReader.php` | Portal Vogel (catálogos de exportación) | **Implementado por `VogelPortalArcaGateway`** sobre `GET /api/v1/facturacion/exportacion/parametros`. Lo consume `ObtenerParametrosExportacion`; nunca expone la API key. |
 | Conexión de facturación por empresa | `FacturacionConnectionStore` | `app/Application/Facturacion/Port/FacturacionConnectionStore.php` | Facturación (persistencia propia) | **Implementado** por `CodeIgniterFacturacionConnectionStore`. Lee `facturacion_conexiones` por `empresa_id` y `activo = 1`, y descifra la API key con el `encrypter` del proyecto. |
 | `NotificarEvento` | `NotifiableEventPublisher` | `app/Application/Notifications/Port/NotifiableEventPublisher.php` | Notifications | **Ya existía. Implementado.** |
 | `AcuseLecturaWhatsApp` (nuevo) | `ReadingReceiptNotifier` | `app/Application/Measurement/Port/ReadingReceiptNotifier.php` | Notifications | **Implementado.** Lo dispara `PublicEquipmentReadings` después del commit. |
@@ -261,6 +262,28 @@ contiene la API key.
 
 Los importes viajan ya calculados y como string decimal (`"1210.00"`): el cálculo de netos es del contexto y
 ARCA no recalcula.
+
+**Factura E (tipo 19, 23/12/2026):** para `tipoComprobante = 19` el payload agrega el bloque `exportacion`
+(`tipo_expo`, `dst_cmp`, `domicilio_cliente`, `cuit_pais_cliente`/`id_impositivo` solo si existen, `forma_pago`,
+`incoterms`, `incoterms_ds`, `idioma_cbte`, `fecha_pago` y `permiso_existente`), envía `items` con la descripción en
+texto plano, cantidad, precio, unidad de medida, código opcional y bonificación, y fuerza `iva = []` y `tributos = []`
+sin enviar `fch_serv_*` aunque el concepto sea 2 o 3. `ComprobanteParaAutorizar` exige moneda `DOL`, IVA y tributos en
+cero, neto igual a total y el DTO `ExportacionParaAutorizar` con al menos un ítem.
+
+### 4.7 bis `ExportacionParametrosReader` — parámetros de exportación del Portal Vogel (23/12/2026)
+
+```php
+public function parameters(int $companyId): ParametrosExportacion;
+```
+
+Lo consume `ObtenerParametrosExportacion` para la pantalla de Factura E. El adaptador `VogelPortalArcaGateway`
+resuelve la conexión de la empresa con `FacturacionConnectionStore` y llama a
+`GET {baseUrl}/api/v1/facturacion/exportacion/parametros?environment={ambiente}` con `Accept: application/json` y
+`X-API-Key` en el header (nunca en el body ni en excepciones). Respuesta 200 -> `ParametrosExportacion` con
+`countries`, `units`, `incoterms`, `languages` (listas de `{codigo, descripcion}`) y `dolQuotation` como string.
+HTTP 400/401/403 -> `ArcaConfigurationException`; 422/5xx, transporte o forma inválida -> `ArcaUnavailableException`
+con detalle saneado. El servicio está registrado en `app/Config/Services.php` como
+`exportacionParametrosReader` / `obtenerParametrosExportacion`.
 
 ### 4.8 `ReadingReceiptNotifier` — responde Notifications
 
@@ -773,3 +796,28 @@ emisión de Facturación (H2), no de la migración.
   no romper la edición de clientes viejos. Vacío en cualquiera de los dos campos nuevos es
   `null`. El controlador `TripMasters::index` expone `tiposDocumento` y `condicionesIva` en el
   payload: el `.vue` no duplica la lista.
+- **Datos de exportación del cliente (23/12/2026, Factura E):** el mismo padrón suma cinco
+  columnas nullable para el receptor del exterior:
+
+  | Columna | Tipo | Uso |
+  |---|---|---|
+  | `pais_exportacion_codigo` | `VARCHAR(10) NULL` | Código numérico de país destino (`dst_cmp`, 1..10 dígitos). |
+  | `pais_exportacion_nombre` | `VARCHAR(100) NULL` | Nombre del país destino para la ficha y el PDF. |
+  | `domicilio_exportacion` | `VARCHAR(300) NULL` | Domicilio del receptor en el exterior (si falta se usa `direccion`). |
+  | `cuit_pais_cliente` | `VARCHAR(11) NULL` | CUIT/identificador del país (solo dígitos, hasta 11). |
+  | `id_impositivo_extranjero` | `VARCHAR(50) NULL` | Identificador impositivo extranjero alternativo. |
+
+  - Migración: `2026-12-23-100000_AddDatosExportacionToClientes` (nullable, con `down()`).
+  - Contrato de lectura: `ClienteFiscalReader` / `CodeIgniterClienteFiscalReader` leen esas
+    columnas junto con `direccion` y las exponen en `ClienteFiscal` (`paisExportacionCodigo`,
+    `paisExportacionNombre`, `domicilioExportacion`, `direccion`, `cuitPaisCliente`,
+    `idImpositivoExtranjero`). El caso de uso `EmitirComprobante` arma `Exportacion::desde` con
+    esos datos y exige condición de IVA 9 (Cliente del Exterior); el read model expone además
+    `puede_facturar_exportacion` en `searchClientes()` y `cliente()`.
+  - Escritura: `TripMasterCatalog::normalizarDatosExportacion` valida código de país (dígitos
+    1..10), nombre (<=100), domicilio (<=300), CUIT país (dígitos 1..11) e identificador
+    impositivo (<=50); el repositorio de Viajes lista `clientes` con `SELECT *`, por lo que ya
+    devuelve las columnas nuevas.
+  - Comprobantes: la migración `2026-12-23-100100_AddExportacionToComprobantesVenta` agrega las
+    columnas de exportación en `comprobantes_venta` y de detalle en `comprobantes_venta_detalle`
+    (unidad de medida, código y bonificación).
