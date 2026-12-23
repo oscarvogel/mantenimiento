@@ -12,6 +12,7 @@ use App\Application\CustomerAccounts\RegisterOpeningBalanceCommand;
 use App\Application\Identity\ActorContext;
 use App\Domain\CustomerAccounts\Money;
 use App\Infrastructure\Identity\SessionActorContext;
+use App\Presentation\TripClosingReturn;
 use CodeIgniter\HTTP\RedirectResponse;
 use DateTimeImmutable;
 use DomainException;
@@ -283,11 +284,12 @@ final class CustomerAccounts extends BaseController
     private function back(): string
     {
         $raw = trim((string) $this->request->getPost('volver'));
-        if ($raw !== '' && preg_match('#^/(viajes/cierre-comercial|clientes/cuenta-corriente)(/[0-9]+)?(\?[A-Za-z0-9_=&%+.\-]*)?$#', $raw) === 1) {
+        // También se acepta el listado de viajes con el panel de cierre abierto.
+        if ($raw !== '' && preg_match('#^/(viajes/cierre-comercial|clientes/cuenta-corriente)(/[0-9]+)?(\?[A-Za-z0-9_=&%+.\-~]*)?$#', $raw) === 1) {
             return $raw;
         }
 
-        return self::QUEUE;
+        return TripClosingReturn::sanitize($raw) ?? self::QUEUE;
     }
 
     private function requiredDate(string $key, string $label): DateTimeImmutable

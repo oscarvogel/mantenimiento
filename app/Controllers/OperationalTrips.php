@@ -30,6 +30,7 @@ use App\Application\Trips\UpdateTripLegCommand;
 use App\Application\Trips\UpdateTripOtherEarningCommand;
 use App\Domain\Geography\InvalidLocalityInput;
 use App\Infrastructure\Identity\SessionActorContext;
+use App\Presentation\TripClosingReturn;
 use App\Controllers\Traits\InterpretsTripCostInput;
 use CodeIgniter\HTTP\RedirectResponse;
 use CodeIgniter\HTTP\ResponseInterface;
@@ -64,6 +65,10 @@ final class OperationalTrips extends BaseController
             $page = $requestedPage === false || $requestedPage === null ? 1 : $requestedPage;
             $perPage = $this->perPage($this->request->getGet('por_pagina'));
             $payload = service('listOperationalTrips')->execute($actor, $filters, $page, $perPage);
+            // El panel de cierre usa esta ruta para volver al listado con los
+            // mismos filtros. `cierre` se descarta: el panel lo vuelve a agregar.
+            $query = array_diff_key($this->request->getGet(), ['cierre' => true]);
+            $payload['returnTo'] = '/viajes/operativos' . ($query !== [] ? '?' . http_build_query($query) : '');
 
             return $this->renderApp($actor, 'trips-operations', 'trips-operations', 'Viajes operativos', $payload);
         } catch (Throwable $exception) {
@@ -357,6 +362,8 @@ final class OperationalTrips extends BaseController
      */
     public function markSettlementPaid(int $tripId): RedirectResponse
     {
+        // El panel de cierre del listado manda su propia ruta en `volver`.
+        $location = $this->backFromPanel('/viajes/operativos/' . $tripId);
         try {
             $command = new MarkTripSettlementPaidCommand(
                 $tripId,
@@ -367,14 +374,15 @@ final class OperationalTrips extends BaseController
             );
             service('markTripSettlementPaid')->execute($this->actor(), $command);
 
-            return redirect()->to('/viajes/operativos/' . $tripId)->with('success', 'La liquidación del chofer quedó marcada como pagada.');
+            return redirect()->to($location)->with('success', 'La liquidación del chofer quedó marcada como pagada.');
         } catch (Throwable $exception) {
-            return $this->failure($exception, 'No se pudo marcar el pago de la liquidación.', '/viajes/operativos/' . $tripId);
+            return $this->failure($exception, 'No se pudo marcar el pago de la liquidación.', $location);
         }
     }
 
     public function voidSettlementPayment(int $tripId): RedirectResponse
     {
+        $location = $this->backFromPanel('/viajes/operativos/' . $tripId);
         try {
             service('voidTripSettlementPayment')->execute(
                 $this->actor(),
@@ -382,10 +390,46 @@ final class OperationalTrips extends BaseController
                 trim((string) $this->request->getPost('motivo_anulacion')),
             );
 
-            return redirect()->to('/viajes/operativos/' . $tripId)->with('success', 'El pago de la liquidación quedó revertido.');
+            return redirect()->to($location)->with('success', 'El pago de la liquidación quedó revertido.');
         } catch (Throwable $exception) {
-            return $this->failure($exception, 'No se pudo revertir el pago de la liquidación.', '/viajes/operativos/' . $tripId);
+            return $this->failure($exception, 'No se pudo revertir el pago de la liquidación.', $location);
         }
+    }
+
+    /**
+     * Panel «Cierre del viaje» (JSON): estado de facturación de los tramos,
+     * cuenta corriente del cliente y liquidación del chofer. La autorización y
+     * el alcance los valida el caso de uso con el detalle del viaje.
+     */
+    public function closingSummary(int $tripId): ResponseInterface
+    {
+        try {
+            return $this->response->setJSON(
+                service('getTripClosingSummary')->execute($this->actor(), $tripId),
+            );
+        } catch (Throwable $exception) {
+            $status = $exception instanceof DomainException ? 403 : 500;
+            if ($status === 500) {
+                log_message('error', 'No se pudo cargar el cierre del viaje: {message}', ['message' => $exception->getMessage()]);
+            }
+
+            return $this->response->setStatusCode($status)->setJSON([
+                'message' => $exception instanceof DomainException
+                    ? $exception->getMessage()
+                    : (ENVIRONMENT === 'development'
+                        ? 'No se pudo cargar el cierre del viaje. ' . $exception->getMessage()
+                        : 'No se pudo cargar el cierre del viaje.'),
+            ]);
+        }
+    }
+
+    /**
+     * Destino de regreso tras marcar o revertir el pago: solo se acepta el
+     * listado de viajes operativos con el panel de cierre abierto.
+     */
+    private function backFromPanel(string $fallback): string
+    {
+        return TripClosingReturn::sanitize($this->request->getPost('volver')) ?? $fallback;
     }
 
     public function start(int $tripId): RedirectResponse
@@ -841,7 +885,8 @@ final class OperationalTrips extends BaseController
                 $this->optionalFloat('cantidad') ?? 1.0,
                 trim((string) $this->request->getPost('concepto')),
                 $this->text('observaciones', 500),
-                $this->confirmsRateOne(),
+                $this->confirmsRateOne(),
+
                 $this->changeReason(),
             );
             service('updateTripOtherEarning')->execute($this->actor(), $command);

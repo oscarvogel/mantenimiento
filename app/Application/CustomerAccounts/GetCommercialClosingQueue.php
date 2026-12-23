@@ -9,6 +9,7 @@ use App\Application\CustomerAccounts\Port\ExchangeRateCatalog;
 use App\Application\Identity\ActorContext;
 use App\Domain\CustomerAccounts\ChargeDocument;
 use App\Domain\CustomerAccounts\CustomerCharge;
+use App\Domain\CustomerAccounts\InvoiceChargeShare;
 
 /**
  * Control de cierre comercial: tramos de viajes finalizados y en qué quedó su
@@ -37,12 +38,11 @@ final class GetCommercialClosingQueue
         $rows = array_map(static function (array $row): array {
             if (isset($row['comprobante']) && is_array($row['comprobante'])) {
                 $comprobante = $row['comprobante'];
-                $netoTotal = (float) ($comprobante['importe_neto_total'] ?? 0);
-                $netoTramo = (float) ($comprobante['importe_neto_tramo'] ?? 0);
-                $total = (float) ($comprobante['importe_total'] ?? 0);
-                $comprobante['importe_sugerido'] = $netoTotal > 0 && $netoTramo > 0
-                    ? round($total * $netoTramo / $netoTotal, 2, PHP_ROUND_HALF_UP)
-                    : $total;
+                $comprobante['importe_sugerido'] = InvoiceChargeShare::suggested(
+                    (float) ($comprobante['importe_total'] ?? 0),
+                    (float) ($comprobante['importe_neto_tramo'] ?? 0),
+                    (float) ($comprobante['importe_neto_total'] ?? 0),
+                );
                 $row['comprobante'] = $comprobante;
             }
 

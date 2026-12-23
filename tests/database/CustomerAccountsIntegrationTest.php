@@ -536,6 +536,49 @@ final class CustomerAccountsIntegrationTest extends TestCase
         self::assertCount(1, $this->audited);
     }
 
+    public function testTripLegsReturnsFinishedTripLegsInRouteOrderWithCommercialState(): void
+    {
+        $invoiceId = $this->createInvoice([
+            'tipo_comprobante' => 19,
+            'punto_venta' => 2,
+            'numero' => 7,
+            'moneda' => 'DOL',
+            'cotizacion' => 1192.4520,
+            'imp_total' => 833.75,
+        ]);
+        $this->linkInvoice($invoiceId, 10, 600);
+        $this->formalize(9, 'MEMO_AUTORIZADO', 2800, 'USD', 1530, 'M-1');
+
+        $readModel = $this->readModel();
+        $legs = $readModel->tripLegs(5, null, 16);
+
+        self::assertSame([9, 10, 11], array_keys($legs), 'Ordenados por orden del recorrido.');
+        self::assertSame(16, $legs[9]['viaje_id']);
+        self::assertSame('FORMALIZADO', $legs[9]['estado_comercial']);
+        self::assertSame('M-1', $legs[9]['cargo']['documento_numero']);
+        self::assertSame('PENDIENTE', $legs[10]['estado_comercial']);
+        self::assertSame('FACTURA_E', $legs[10]['comprobante']['tipo']);
+        self::assertSame('SIN_CLIENTE', $legs[11]['estado_comercial']);
+        self::assertNull($legs[11]['comprobante']);
+
+        self::assertSame([], $readModel->tripLegs(5, null, 17), 'Un viaje en curso no tiene cierre comercial.');
+        self::assertSame([], $readModel->tripLegs(5, [3], 16), 'Fuera de la sucursal del actor no devuelve filas.');
+        self::assertSame([], $readModel->tripLegs(6, null, 16), 'Otra empresa no ve los tramos.');
+    }
+
+    public function testTripLegsExcludesAnnulledLegsAndDoesNotMixTrips(): void
+    {
+        $this->db->table('viaje_operativo_tramos')->where('id', 11)->update([
+            'anulado_at' => '2026-11-20 16:00:00', 'motivo_anulacion' => 'Cargado por error',
+        ]);
+
+        $legs = $this->readModel()->tripLegs(5, null, 16);
+
+        self::assertSame([9, 10], array_keys($legs));
+        self::assertArrayNotHasKey(12, $legs, 'Tramo de un viaje en curso.');
+        self::assertArrayNotHasKey(13, $legs, 'Tramo de otro viaje.');
+    }
+
     private function createInvoice(array $overrides = []): int
     {
         $this->invoiceSequence++;

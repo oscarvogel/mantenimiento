@@ -8,6 +8,7 @@ use App\Application\Trips\CreateTripLocality;
 use App\Application\Trips\FinishTrip;
 use App\Application\Trips\GenerateDriverSettlementPdf;
 use App\Application\Trips\GetDriverSettlement;
+use App\Application\Trips\GetTripClosingSummary;
 use App\Application\Trips\GetTripCompanyResult;
 use App\Application\Trips\GenerateOperationalTripSummaryPdf;
 use App\Application\Trips\ListTripLocalityProvinces;
@@ -42,6 +43,22 @@ final class OperationalTripsHttpTest extends CIUnitTestCase
         self::assertInstanceOf(GetTripCompanyResult::class, service('getTripCompanyResult'));
         self::assertInstanceOf(MarkTripSettlementPaid::class, service('markTripSettlementPaid'));
         self::assertInstanceOf(VoidTripSettlementPayment::class, service('voidTripSettlementPayment'));
+        self::assertInstanceOf(GetTripClosingSummary::class, service('getTripClosingSummary'));
+    }
+
+    public function testAnonymousCannotOpenTheTripClosingSummary(): void
+    {
+        $this->get('viajes/operativos/42/cierre')->assertRedirect();
+    }
+
+    public function testTripClosingSummaryRouteRequiresTripsViewPermission(): void
+    {
+        $routes = (string) file_get_contents(APPPATH . 'Config/Routes.php');
+
+        self::assertMatchesRegularExpression(
+            "#'viajes/operativos/\\(:num\\)/cierre',[^\\n]*'auth', 'permission:viajes\\.ver'#",
+            $routes,
+        );
     }
 
     public function testAnonymousCannotOpenTheCompanyResult(): void

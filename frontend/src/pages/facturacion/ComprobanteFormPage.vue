@@ -561,13 +561,13 @@ if (tipoInicial === 19) pedirParametrosExportacionSiFalta()
       eyebrow="Facturación"
       title="Emitir comprobante"
       description="Elegí el cliente, cargá los renglones y revisá los netos antes de autorizar contra ARCA. La referencia de envío evita duplicados si el portal no responde."
-      :back="{ href: links.list ?? '/mantenimiento/facturacion', label: 'Volver a comprobantes' }"
+      :back="data.back ?? { href: links.list ?? '/mantenimiento/facturacion', label: 'Volver a comprobantes' }"
     />
 
     <p v-if="facturandoViaje && prefill" class="mb-4 rounded-xl border border-info/30 bg-info-subtle px-4 py-3 text-sm text-info-strong" data-testid="factura-viaje-prefill">
       Estás facturando {{ tramoIds.length }} {{ tramoIds.length === 1 ? 'tramo' : 'tramos' }} del viaje
       <strong>#{{ prefill?.viaje_numero ?? '' }}</strong>. Los importes son netos en {{ currencyName }}; revisá el tipo de comprobante y el IVA antes de autorizar.
-      <a :href="`${links.trips ?? '/viajes/operativos/'}${viajeId}`" class="font-semibold underline">Volver al viaje</a>
+      <a :href="data.back?.href ?? `${links.trips ?? '/viajes/operativos/'}${viajeId}`" class="font-semibold underline">{{ data.back?.label ?? 'Volver al viaje' }}</a>
     </p>
 
     <form method="post" :action="links.store ?? links.list" data-testid="comprobante-form">

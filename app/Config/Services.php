@@ -1992,6 +1992,23 @@ public static function getEquipmentTelemetry(bool $getShared = true): \App\Appli
         );
     }
 
+    public static function getTripClosingSummary(bool $getShared = true): \App\Application\Trips\GetTripClosingSummary
+    {
+        if ($getShared) {
+            return static::getSharedInstance('getTripClosingSummary');
+        }
+
+        $db = db_connect();
+
+        return new \App\Application\Trips\GetTripClosingSummary(
+            static::getOperationalTrip(),
+            new \App\Infrastructure\Trips\CustomerAccountsTripClosingAccountState(
+                new \App\Infrastructure\CustomerAccounts\CodeIgniterCustomerAccountReadModel($db),
+            ),
+            new \App\Infrastructure\CustomerAccounts\CodeIgniterExchangeRateCatalog($db),
+        );
+    }
+
     public static function generateOperationalTripSummaryPdf(bool $getShared = true): \App\Application\Trips\GenerateOperationalTripSummaryPdf
     {
         if ($getShared) {
