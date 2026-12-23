@@ -59,6 +59,30 @@ final class CodeIgniterEquipmentSearchTest extends CIUnitTestCase
         self::assertSame(0, $search->search(5, null, '%%', null, null, null, null, 1, 10)['total']);
     }
 
+    public function testSearchIgnoresSpacesAndHyphensInCodePlateAndChassis(): void
+    {
+        foreach ([
+            [4, 'HWW968', 'HWW-968', 'CH-HWW-968'],
+            [5, 'ZZ-123', 'ZZ 123 CD', 'CH 123'],
+        ] as [$id, $code, $plate, $chassis]) {
+            $this->database->table('equipos')->insert([
+                'id' => $id, 'empresa_id' => 5, 'sucursal_id' => 10, 'tipo_equipo_id' => 1, 'codigo' => $code,
+                'patente' => $plate, 'chasis' => $chassis, 'estado' => 'ACTIVO', 'fecha_alta' => '2026-01-01', 'deleted_at' => null,
+            ]);
+        }
+        $search = new CodeIgniterEquipmentSearch($this->database);
+        $codes = fn (string $query): array => array_column($search->search(5, null, $query, null, null, null, null, 1, 10)['items'], 'codigo');
+
+        self::assertSame(['HWW968'], $codes('hww 968'));
+        self::assertSame(['HWW968'], $codes('HWW-968'));
+        self::assertSame(['HWW968'], $codes('hww968'));
+        self::assertSame(['HWW968'], $codes('ch hww 968'));
+        self::assertSame(['ZZ-123'], $codes('zz 123'));
+        self::assertSame(['ZZ-123'], $codes('zz-123'));
+        self::assertSame(['ZZ-123'], $codes('zz123cd'));
+        self::assertSame(['ZZ-123'], $codes('ch 123'));
+    }
+
     private function dropTables(): void
     {
         foreach (['equipos', 'lecturas_equipo', 'modelos', 'marcas', 'tipos_equipo', 'sucursales'] as $table) {

@@ -36,7 +36,7 @@ const baseData = () => ({
   results: [],
 })
 
-afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals() })
+afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals() })
 
 describe('QuickReadingsPage', () => {
   it('renderiza una grilla compacta y elimina los controles secundarios de las tarjetas anteriores', () => {
@@ -100,6 +100,80 @@ describe('QuickReadingsPage', () => {
     await search.setValue('ab 499 ok')
     expect(wrapper.findAll('tbody tr')).toHaveLength(1)
     expect(wrapper.text()).toContain('AB-499-OK')
+  })
+
+  it('busca en el servidor con q al escribir, conserva filtros y no arrastra la página', async () => {
+    vi.useFakeTimers()
+    const assign = vi.fn()
+    vi.stubGlobal('location', { ...window.location, origin: window.location.origin, search: window.location.search, assign })
+    const data = baseData()
+    data.filters = { q: '', branchId: '1', typeId: '2', perPage: 50 }
+    const wrapper = mount(QuickReadingsPage, { props: { data } })
+
+    await wrapper.find('input[type="search"]').setValue('HWW968')
+    expect(assign).not.toHaveBeenCalled()
+
+    vi.advanceTimersByTime(350)
+    expect(assign).toHaveBeenCalledTimes(1)
+    const url = new URL(assign.mock.calls[0][0])
+    expect(url.pathname).toBe('/mantenimiento/lecturas/rapidas')
+    expect(url.searchParams.get('q')).toBe('HWW968')
+    expect(url.searchParams.get('sucursal_id')).toBe('1')
+    expect(url.searchParams.get('tipo_id')).toBe('2')
+    expect(url.searchParams.get('per_page')).toBe('50')
+    expect(url.searchParams.has('page')).toBe(false)
+  })
+
+  it('Enter busca inmediatamente y una búsqueda vacía navega sin q', async () => {
+    vi.useFakeTimers()
+    const assign = vi.fn()
+    vi.stubGlobal('location', { ...window.location, origin: window.location.origin, search: window.location.search, assign })
+    const wrapper = mount(QuickReadingsPage, { props: { data: baseData() } })
+    const search = wrapper.find('input[type="search"]')
+
+    await search.setValue('HWW968')
+    await search.trigger('keydown.enter')
+    expect(assign).toHaveBeenCalledTimes(1)
+    expect(new URL(assign.mock.calls[0][0]).searchParams.get('q')).toBe('HWW968')
+
+    vi.advanceTimersByTime(350)
+    expect(assign).toHaveBeenCalledTimes(1)
+
+    await search.setValue('')
+    await search.trigger('keydown.enter')
+    expect(assign).toHaveBeenCalledTimes(2)
+    expect(new URL(assign.mock.calls[1][0]).searchParams.has('q')).toBe(false)
+  })
+
+  it('también busca en servidor en el modo Informar falla', async () => {
+    vi.useFakeTimers()
+    const assign = vi.fn()
+    vi.stubGlobal('location', { ...window.location, origin: window.location.origin, search: '?accion=falla', assign })
+    const wrapper = mount(QuickReadingsPage, { props: { data: baseData() } })
+
+    await wrapper.find('input[type="search"]').setValue('HWW968')
+    vi.advanceTimersByTime(350)
+    expect(assign).toHaveBeenCalledTimes(1)
+    const url = new URL(assign.mock.calls[0][0])
+    expect(url.searchParams.get('q')).toBe('HWW968')
+    expect(url.searchParams.get('accion')).toBe('falla')
+    expect(url.searchParams.has('page')).toBe(false)
+  })
+
+  it('conserva q al cambiar sucursal o tipo', async () => {
+    const assign = vi.fn()
+    vi.stubGlobal('location', { ...window.location, origin: window.location.origin, search: window.location.search, assign })
+    const data = baseData()
+    data.filters = { q: 'HWW968', branchId: '1', typeId: '', perPage: 25 }
+    const wrapper = mount(QuickReadingsPage, { props: { data } })
+
+    await wrapper.findAll('select')[1].setValue('2')
+    expect(assign).toHaveBeenCalledTimes(1)
+    const url = new URL(assign.mock.calls[0][0])
+    expect(url.searchParams.get('q')).toBe('HWW968')
+    expect(url.searchParams.get('sucursal_id')).toBe('1')
+    expect(url.searchParams.get('tipo_id')).toBe('2')
+    expect(url.searchParams.get('per_page')).toBe('25')
   })
 
   it('explica qué dato falta cuando un plan preventivo queda SIN_DATOS', () => {

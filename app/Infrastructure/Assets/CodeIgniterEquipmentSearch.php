@@ -60,12 +60,15 @@ final class CodeIgniterEquipmentSearch implements EquipmentListReadModel, Equipm
     private function filters(BaseBuilder $builder, ?string $query, ?int $typeId, ?int $brandId, ?int $branchId, ?string $status): void
     {
         if ($query !== null) {
+            // La búsqueda ignora espacios y guiones, como el filtro local del frontend:
+            // "hww 968" y "HWW-968" deben encontrar HWW968.
+            $query = preg_replace('/[\s-]+/u', '', mb_strtolower(trim($query), 'UTF-8')) ?? '';
             // like() no escapa % ni _ del valor; sin esto "%%" devolvía toda la flota.
             $query = $this->database->escapeLikeString($query);
             $builder->groupStart()
-                ->like('e.codigo', $query, 'both', null, true)
-                ->orLike('e.patente', $query, 'both', null, true)
-                ->orLike('e.chasis', $query, 'both', null, true)
+                ->like("REPLACE(REPLACE(LOWER(e.codigo), ' ', ''), '-', '')", $query, 'both', null, false)
+                ->orLike("REPLACE(REPLACE(LOWER(e.patente), ' ', ''), '-', '')", $query, 'both', null, false)
+                ->orLike("REPLACE(REPLACE(LOWER(e.chasis), ' ', ''), '-', '')", $query, 'both', null, false)
                 ->groupEnd();
         }
         if ($typeId !== null) { $builder->where('e.tipo_equipo_id', $typeId); }
