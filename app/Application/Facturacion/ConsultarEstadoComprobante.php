@@ -42,6 +42,23 @@ final class ConsultarEstadoComprobante
     public function execute(ActorContext $actor, int $comprobanteId): ComprobanteEmitido
     {
         $companyId = FacturacionAccess::emit($actor);
+
+        return $this->executeParaEmpresa($companyId, $comprobanteId);
+    }
+
+    /**
+     * Consulta el estado de un comprobante para procesos internos confiables
+     * (comando CLI y cron), ya con la empresa resuelta por el llamador.
+     *
+     * La entrada autorizada HTTP/agente sigue siendo `execute(ActorContext, int)`:
+     * este método no evalúa permisos de usuario.
+     */
+    public function executeParaEmpresa(int $companyId, int $comprobanteId): ComprobanteEmitido
+    {
+        if ($companyId <= 0) {
+            throw new DomainException('La empresa indicada no es válida.');
+        }
+
         if ($comprobanteId <= 0) {
             throw new DomainException('El comprobante indicado no es válido.');
         }

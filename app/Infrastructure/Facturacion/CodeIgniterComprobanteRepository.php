@@ -158,6 +158,35 @@ final class CodeIgniterComprobanteRepository implements ComprobanteRepository
         $this->insertarHistorialNuevo($comprobante);
     }
 
+    public function pendientesAnterioresA(DateTimeImmutable $corte, ?int $empresaId = null): array
+    {
+        $sql = 'SELECT c.empresa_id, c.id AS comprobante_id'
+            . ' FROM ' . $this->table('comprobantes_venta') . ' c'
+            . ' WHERE c.estado = ?'
+            . ' AND COALESCE(('
+            . 'SELECT MAX(e.fecha) FROM ' . $this->table('comprobantes_venta_estados') . ' e'
+            . ' WHERE e.comprobante_id = c.id AND e.estado = ?'
+            . '), c.updated_at, c.created_at) < ?';
+        $parametros = [Comprobante::PENDIENTE, Comprobante::PENDIENTE, $corte->format('Y-m-d H:i:s')];
+
+        if ($empresaId !== null) {
+            $sql .= ' AND c.empresa_id = ?';
+            $parametros[] = $empresaId;
+        }
+
+        $sql .= ' ORDER BY c.empresa_id ASC, c.id ASC';
+
+        $rows = $this->database->query($sql, $parametros)->getResultArray();
+
+        return array_map(
+            static fn (array $row): array => [
+                'empresa_id' => (int) $row['empresa_id'],
+                'comprobante_id' => (int) $row['comprobante_id'],
+            ],
+            $rows,
+        );
+    }
+
     /** @param array<string,mixed> $row */
     private function reconstituir(array $row): Comprobante
     {
