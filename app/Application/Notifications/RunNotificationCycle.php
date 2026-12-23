@@ -7,6 +7,7 @@ namespace App\Application\Notifications;
 use App\Application\Notifications\Port\AutomationExecutionRecorder;
 use App\Application\Notifications\Port\NotificationClock;
 use App\Application\Notifications\Port\NotificationProcessControl;
+use App\Application\Facturacion\ReconciliarComprobantesPendientes;
 use App\Application\Telematic\RefreshTelemetryNow;
 use App\Application\PreventiveMaintenance\DetectOverduePlansAutomatically;
 use Throwable;
@@ -25,10 +26,11 @@ final readonly class RunNotificationCycle
         private array $telemetryRefreshes = [],
         private ?NotificationProcessControl $processes = null,
         private ?AutomationExecutionRecorder $recorder = null,
+        private ?ReconciliarComprobantesPendientes $facturacionPendientes = null,
     ) {
     }
 
-    /** @return array{execution_key:string,status:string,stages:list<array<string,mixed>>,overdue:mixed,telemetry:array{companies:int,integration_failures:int},collected:array{events:int,created:int,duplicates:int},dispatched:array<string,int>} */
+    /** @return array{execution_key:string,status:string,stages:list<array<string,mixed>>,overdue:mixed,telemetry:array{companies:int,integration_failures:int},collected:array{events:int,created:int,duplicates:int},dispatched:array<string,int>,facturacion_pendientes:array<string,mixed>} */
     public function execute(?string $executionKey = null, int $lockTtl = 900, int $dispatchLimit = 250): array
     {
         $key = trim((string) $executionKey);
@@ -189,6 +191,23 @@ final readonly class RunNotificationCycle
                 ]);
             }
 
+            $facturacionPendientes = $this->facturacionPendientes === null
+                ? $this->skipStage(
+                    'notificaciones:ciclo:facturacion_pendientes',
+                    $key,
+                    null,
+                    'La etapa no está configurada.',
+                    $stages,
+                )
+                : $this->runStage(
+                    'notificaciones:ciclo:facturacion_pendientes',
+                    $key,
+                    null,
+                    $stages,
+                    fn (): array => $this->facturacionPendientes->execute(max(1, (int) env('facturacion.reconciliacionMinutos', 10))),
+                    [],
+                );
+
             $failedStages = count(array_filter($stages, static fn (array $stage): bool => $stage['state'] === 'FALLIDA'));
             $status = $failedStages > 0 ? 'parcial' : 'completada';
             if ($cycleExecutionId !== null) {
@@ -222,6 +241,7 @@ final readonly class RunNotificationCycle
                 'management_reports' => $managementReports,
                 'management_reading_report' => $managementReadingReport,
                 'dispatched' => $dispatched,
+                'facturacion_pendientes' => $facturacionPendientes,
             ];
         } catch (Throwable $exception) {
             if ($cycleExecutionId !== null) {
@@ -368,6 +388,7 @@ final readonly class RunNotificationCycle
             'management_reports' => null,
             'management_reading_report' => null,
             'dispatched' => ['email_sent' => 0, 'company_email_sent' => 0, 'push_sent' => 0, 'whatsapp_sent' => 0, 'whatsapp_cancelled' => 0, 'failed' => 0, 'retry' => 0, 'expired' => 0, 'skipped' => 0, 'already_completed' => 1],
+            'facturacion_pendientes' => [],
         ];
     }
 }

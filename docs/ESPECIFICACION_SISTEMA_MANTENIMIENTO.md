@@ -850,6 +850,14 @@ importes se guardan con dos decimales y los cálculos intermedios con cuatro, re
 `UNIDAD: <patente>` se asocian al equipo y habilitan el informe de ingresos por unidad comparado con el costo de
 mantenimiento de esa misma unidad.
 
+**Barrido automático de comprobantes pendientes.** Los comprobantes en estado `PENDIENTE` con una antigüedad mayor
+a N minutos se revisan automáticamente mediante el comando `facturacion:reconciliar-pendientes` y la etapa del ciclo
+interno `notificaciones:ciclo:facturacion_pendientes`. N se configura con `facturacion.reconciliacionMinutos` (por
+defecto 10 minutos). Por cada pendiente se consulta el estado ante ARCA usando su referencia externa, sin reemitir
+nunca el comprobante. Si la consulta sigue en `PENDIENTE`, no se cambia el estado ni se liberan los tramos; si ARCA lo
+autoriza, el comprobante pasa a `AUTORIZADO`; si lo rechaza o el portal devuelve `ERROR` definitivo, el comprobante
+queda en `RECHAZADO` o `ERROR` y los tramos vinculados se liberan en la misma transacción.
+
 ### 5.15 Interfaz agéntica (Agentic First)
 
 La plataforma incorpora una interfaz agéntica como interfaz principal de operación, sin duplicar reglas ni reemplazar la interfaz tradicional:

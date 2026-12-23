@@ -97,6 +97,7 @@ use App\Application\Notifications\PublishNotifiableEvent;
 use App\Application\Notifications\RunNotificationDispatch;
 use App\Application\Notifications\RunNotificationCycle;
 use App\Application\Notifications\SendWebPushTest;
+use App\Application\Facturacion\ReconciliarComprobantesPendientes;
 use App\Application\Notifications\UpdateGlobalNotificationSettings;
 use App\Infrastructure\Audit\CodeIgniterAuditTrail;
 use App\Infrastructure\Audit\CodeIgniterAuditTrailReadModel;
@@ -495,6 +496,7 @@ class Services extends BaseService
             static::telematicRefreshesForAllCompanies(),
             static::notificationProcessControl(false),
             static::automationExecutionRecorder(false),
+            static::reconciliarComprobantesPendientes(false),
         );
     }
 
@@ -4029,6 +4031,19 @@ return new AsignarPlan(
             static::arcaGateway(false),
             static::aplicadorResultadoArca(false),
             static::comprobanteViajeRepository(false),
+        );
+    }
+
+    public static function reconciliarComprobantesPendientes(bool $getShared = true): ReconciliarComprobantesPendientes
+    {
+        if ($getShared) {
+            return static::getSharedInstance('reconciliarComprobantesPendientes');
+        }
+
+        return new ReconciliarComprobantesPendientes(
+            static::comprobanteRepository(false),
+            static::consultarEstadoComprobante(false),
+            static::facturacionClock(false),
         );
     }
 

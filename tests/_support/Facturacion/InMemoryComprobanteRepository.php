@@ -6,6 +6,7 @@ namespace Tests\Support\Facturacion;
 
 use App\Application\Facturacion\Port\ComprobanteRepository;
 use App\Domain\Facturacion\Comprobante;
+use DateTimeImmutable;
 use RuntimeException;
 
 /**
@@ -70,6 +71,45 @@ final class InMemoryComprobanteRepository implements ComprobanteRepository
 
         $this->items[$id] = $this->copy($comprobante);
         $this->saveCalls++;
+    }
+
+    public function pendientesAnterioresA(DateTimeImmutable $corte, ?int $empresaId = null): array
+    {
+        $candidatos = [];
+
+        foreach ($this->items as $comprobante) {
+            $id = $comprobante->id();
+            if (
+                $id === null
+                || $comprobante->estado() !== Comprobante::PENDIENTE
+                || ($empresaId !== null && $comprobante->empresaId() !== $empresaId)
+            ) {
+                continue;
+            }
+
+            $ultimaPendiente = null;
+            foreach ($comprobante->historial() as $estado) {
+                if ($estado->estado() === Comprobante::PENDIENTE) {
+                    $ultimaPendiente = $estado;
+                }
+            }
+
+            if ($ultimaPendiente === null || ! ($ultimaPendiente->fecha() < $corte)) {
+                continue;
+            }
+
+            $candidatos[] = [
+                'empresa_id' => $comprobante->empresaId(),
+                'comprobante_id' => $id,
+            ];
+        }
+
+        usort(
+            $candidatos,
+            static fn (array $a, array $b): int => [$a['empresa_id'], $a['comprobante_id']] <=> [$b['empresa_id'], $b['comprobante_id']],
+        );
+
+        return $candidatos;
     }
 
     public function count(): int

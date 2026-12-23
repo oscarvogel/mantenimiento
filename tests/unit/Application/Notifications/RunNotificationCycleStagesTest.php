@@ -19,6 +19,9 @@ use App\Application\Notifications\Port\WebPushGateway;
 use App\Application\Notifications\PublishNotifiableEvent;
 use App\Application\Notifications\RunNotificationCycle;
 use App\Application\Notifications\RunNotificationDispatch;
+use App\Application\Facturacion\AplicadorResultadoArca;
+use App\Application\Facturacion\ConsultarEstadoComprobante;
+use App\Application\Facturacion\ReconciliarComprobantesPendientes;
 use App\Application\PreventiveMaintenance\ConsultarVencimientos;
 use App\Application\PreventiveMaintenance\DetectOverduePlansAutomatically;
 use App\Application\PreventiveMaintenance\MaterializarAvisoVencido;
@@ -37,6 +40,10 @@ use App\Domain\Notifications\NotificationSeverity;
 use App\Domain\Notifications\NotifiableEvent;
 use App\Domain\Notifications\Notification;
 use PHPUnit\Framework\TestCase;
+use Tests\Support\Facturacion\GuionArcaGateway;
+use Tests\Support\Facturacion\InMemoryComprobanteRepository;
+use Tests\Support\Facturacion\InmediataFacturacionUnitOfWork;
+use Tests\Support\Facturacion\RelojFacturacionFijo;
 use Tests\Support\Notifications\FixedNotificationClock;
 
 final class RunNotificationCycleStagesTest extends TestCase
@@ -73,6 +80,9 @@ final class RunNotificationCycleStagesTest extends TestCase
         self::assertSame('COMPLETADA', $this->stageState($recorder->stages, 'notificaciones:ciclo:despacho'));
         self::assertSame('COMPLETADA', $this->stageState($recorder->stages, 'notificaciones:ciclo:recoleccion'));
         self::assertSame('OMITIDA', $this->stageState($recorder->stages, 'notificaciones:ciclo:telefonos_choferes'));
+        self::assertSame('OMITIDA', $this->stageState($recorder->stages, 'notificaciones:ciclo:facturacion_pendientes'));
+        self::assertArrayHasKey('facturacion_pendientes', $result);
+        self::assertNull($result['facturacion_pendientes']);
         self::assertSame(1, $processes->failed);
         self::assertContains('EMAIL', $dispatchQueue->dueCalls);
         self::assertContains('PUSH', $dispatchQueue->dueCalls);
@@ -102,6 +112,47 @@ final class RunNotificationCycleStagesTest extends TestCase
         self::assertSame('completada', $result['status']);
         self::assertSame([], $recorder->stages);
         self::assertSame(1, $processes->started);
+        self::assertSame([], $result['facturacion_pendientes']);
+    }
+
+    public function testFacturacionPendientesStageCompletesWithTheConfiguredReconciler(): void
+    {
+        $recorder = new CycleStageRecorder();
+        $processes = new CycleProcessControl();
+        $repositorio = new InMemoryComprobanteRepository();
+        $reloj = new RelojFacturacionFijo(new DateTimeImmutable('2026-11-05 07:00:00'));
+        $reconciliador = new ReconciliarComprobantesPendientes(
+            $repositorio,
+            new ConsultarEstadoComprobante(
+                $repositorio,
+                new InmediataFacturacionUnitOfWork(),
+                $reloj,
+                new GuionArcaGateway(),
+                new AplicadorResultadoArca(),
+            ),
+            $reloj,
+        );
+
+        $cycle = new RunNotificationCycle(
+            $this->detectOverdue(),
+            $this->collector(),
+            new RunNotificationDispatch(new CycleDeliveryQueue(), new CycleEmailGateway(), new CyclePushGateway(), $processes),
+            new FixedNotificationClock(new DateTimeImmutable('2026-11-05 07:00:00')),
+            null,
+            null,
+            null,
+            [],
+            $processes,
+            $recorder,
+            $reconciliador,
+        );
+
+        $result = $cycle->execute('2026-11-05-07-00');
+
+        self::assertSame('COMPLETADA', $this->stageState($recorder->stages, 'notificaciones:ciclo:facturacion_pendientes'));
+        self::assertArrayHasKey('facturacion_pendientes', $result);
+        self::assertSame(0, $result['facturacion_pendientes']['revisados']);
+        self::assertSame(0, $result['facturacion_pendientes']['fallas']);
     }
 
     public function testConcurrentCycleIsRejectedBeforeAnyStage(): void

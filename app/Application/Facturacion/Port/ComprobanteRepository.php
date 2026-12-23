@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Application\Facturacion\Port;
 
 use App\Domain\Facturacion\Comprobante;
+use DateTimeImmutable;
 
 /**
  * Persistencia del agregado Comprobante: cabecera, renglones e historial de
@@ -26,4 +27,12 @@ interface ComprobanteRepository
 
     /** Actualiza la cabecera y agrega las transiciones de estado nuevas. */
     public function save(Comprobante $comprobante): void;
+
+    /**
+     * Comprobantes en estado PENDIENTE cuya última transición a PENDIENTE es
+     * estrictamente anterior al corte.
+     *
+     * @return list<array{empresa_id:int, comprobante_id:int}>
+     */
+    public function pendientesAnterioresA(DateTimeImmutable $corte, ?int $empresaId = null): array;
 }

@@ -527,6 +527,7 @@ Todas las herramientas son de solo lectura, declaradas en `app/Infrastructure/Ch
 | PRC-03 | Compatibilidad legacy de cron por URL | `NotificationCron::legacyDispatch` | `GET /cron/notificaciones/{segment}` | PR | A | Alias legado; conservar solo por compatibilidad; no exponer al agente |
 | PRC-04 | Sincronización de telemetría (Wialon/Autotrac, buckets, muestras, purga) | Casos/servicios `Telematic`, comandos `Telematic*`, `Telemetria::actualizar` | Cron/comandos y refresco manual | PR/IR | M | Integraciones externas; revisar credenciales, reintentos e idempotencia en Fase 8/9 |
 | PRC-05 | Generación programada de reportes gerenciales y WhatsApp | `ScheduleManagementReports`, `ScheduleManagementReadingReport`, `NotifyAdminsMissingDriverPhones`, `RunNotificationCycle` | Ciclo de notificaciones | PR | M | Reutilizar idempotencia y trazabilidad; no ejecutar escrituras automáticas en Fase 9 sin aprobación |
+| PRC-06 | Barrido automático de comprobantes `PENDIENTE` | `ReconciliarComprobantesPendientes`, `ConsultarEstadoComprobante::executeParaEmpresa`, `FacturacionReconciliarPendientes`, `RunNotificationCycle` | Cron interno (etapa `notificaciones:ciclo:facturacion_pendientes`) / comando `facturacion:reconciliar-pendientes` | PR | M | Proceso interno del cron; no es capacidad de escritura ni se expone al agente; consulta estado por referencia y nunca reemite |
 
 ## 5. Auditoría de seguridad transaccional P0 — confirmación de herramientas
 

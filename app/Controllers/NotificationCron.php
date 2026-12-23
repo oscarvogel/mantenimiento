@@ -200,6 +200,7 @@ final class NotificationCron extends BaseController
         $telemetry = is_array($result['telemetry'] ?? null) ? $result['telemetry'] : [];
         $collected = is_array($result['collected'] ?? null) ? $result['collected'] : [];
         $dispatched = is_array($result['dispatched'] ?? null) ? $result['dispatched'] : [];
+        $facturacionPendientes = is_array($result['facturacion_pendientes'] ?? null) ? $result['facturacion_pendientes'] : [];
 
         $stages = is_array($result['stages'] ?? null) ? $result['stages'] : [];
         $summary = [
@@ -224,6 +225,14 @@ final class NotificationCron extends BaseController
                 'events' => (int) ($collected['events'] ?? 0),
                 'created' => (int) ($collected['created'] ?? 0),
                 'duplicates' => (int) ($collected['duplicates'] ?? 0),
+            ],
+            'facturacion_pendientes' => [
+                'revisados' => (int) ($facturacionPendientes['revisados'] ?? 0),
+                'autorizados' => (int) ($facturacionPendientes['autorizados'] ?? 0),
+                'rechazados' => (int) ($facturacionPendientes['rechazados'] ?? 0),
+                'pendientes' => (int) ($facturacionPendientes['pendientes'] ?? 0),
+                'errores' => (int) ($facturacionPendientes['errores'] ?? 0),
+                'fallas' => (int) ($facturacionPendientes['fallas'] ?? 0),
             ],
             'sent' => (int) ($dispatched['email_sent'] ?? 0)
                 + (int) ($dispatched['company_email_sent'] ?? 0)
