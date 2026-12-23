@@ -1,5 +1,5 @@
 <script setup>
-import { computed, reactive, ref } from 'vue'
+import { computed, onBeforeUnmount, reactive, ref } from 'vue'
 import { ArrowPathIcon, CheckCircleIcon, ChevronDownIcon, ExclamationTriangleIcon, MagnifyingGlassIcon, PrinterIcon, WrenchScrewdriverIcon } from '@heroicons/vue/24/outline'
 import CsrfInput from './components/CsrfInput.vue'
 import EmptyState from './components/EmptyState.vue'
@@ -74,6 +74,26 @@ const statusFilters = computed(() => [
   { key: 'PROBLEMA', label: 'Problemas', count: maintenanceCounts.value.PROBLEMA },
   { key: 'SIN_PLAN', label: 'Sin plan', count: maintenanceCounts.value.SIN_PLAN },
 ])
+let searchTimer = null
+const buildIndexUrl = (branchId = props.data.filters.branchId, typeId = props.data.filters.typeId) => {
+  const url = new URL(props.data.routes.index, window.location.origin)
+  const query = search.value.trim()
+  if (query) url.searchParams.set('q', query)
+  if (branchId) url.searchParams.set('sucursal_id', String(branchId))
+  if (typeId) url.searchParams.set('tipo_id', String(typeId))
+  if (reportFailure) url.searchParams.set('accion', 'falla')
+  url.searchParams.set('per_page', String(props.data.filters.perPage || 50))
+  return url.toString()
+}
+const submitSearch = () => {
+  if (searchTimer) { clearTimeout(searchTimer); searchTimer = null }
+  window.location.assign(buildIndexUrl())
+}
+const scheduleSearch = () => {
+  if (searchTimer) clearTimeout(searchTimer)
+  searchTimer = setTimeout(submitSearch, 350)
+}
+onBeforeUnmount(() => { if (searchTimer) clearTimeout(searchTimer) })
 const normalizeSearch = (value) => String(value ?? '')
   .trim()
   .toLocaleLowerCase('es')
@@ -128,14 +148,9 @@ const preventiveClass = (equipment) => ({ OK: 'border-success/30 bg-success-subt
 const applyCommonRecordedAt = () => props.data.equipment.items.forEach(({ id }) => { rows[id].recordedAt = commonRecordedAt.value })
 const refreshTimestamp = () => { commonRecordedAt.value = nowLocal(); applyCommonRecordedAt() }
 const changeCatalogFilter = (key, value) => {
-  const url = new URL(props.data.routes.index, window.location.origin)
-  if (key === 'branch' && value) url.searchParams.set('sucursal_id', value)
-  if (key === 'type' && value) url.searchParams.set('tipo_id', value)
-  const otherKey = key === 'branch' ? 'tipo_id' : 'sucursal_id'
-  const otherValue = key === 'branch' ? props.data.filters.typeId : props.data.filters.branchId
-  if (otherValue) url.searchParams.set(otherKey, otherValue)
-  url.searchParams.set('per_page', String(props.data.filters.perPage || 50))
-  window.location.assign(url.toString())
+  const branchId = key === 'branch' ? value : props.data.filters.branchId
+  const typeId = key === 'type' ? value : props.data.filters.typeId
+  window.location.assign(buildIndexUrl(branchId, typeId))
 }
 const responsePayload = async (response) => {
   const contentType = response.headers?.get?.('content-type') || ''
@@ -213,7 +228,7 @@ const focusNextReadingInput = (event) => {
       <label class="block text-sm font-semibold text-ink">Buscar por código, patente o chasis
         <span class="relative mt-1 block">
           <MagnifyingGlassIcon class="pointer-events-none absolute left-3 top-1/2 size-5 -translate-y-1/2 text-ink-subtle" aria-hidden="true" />
-          <input v-model="search" type="search" autocomplete="off" :class="`${fieldClass} pl-10`" />
+          <input v-model="search" type="search" autocomplete="off" :class="`${fieldClass} pl-10`" @input="scheduleSearch" @keydown.enter.prevent="submitSearch" />
         </span>
       </label>
       <EmptyState v-if="visibleEquipment.length === 0" class="mt-4" title="No hay coincidencias" description="Probá con otro código, patente o chasis." />
@@ -240,7 +255,7 @@ const focusNextReadingInput = (event) => {
             Buscar equipo
             <span class="relative mt-1 block">
               <MagnifyingGlassIcon class="pointer-events-none absolute left-3 top-1/2 size-5 -translate-y-1/2 text-ink-subtle" aria-hidden="true" />
-              <input v-model="search" data-quick-search type="search" autocomplete="off" placeholder="Código, patente o chasis…" :class="[fieldClass, 'pl-10']" />
+              <input v-model="search" data-quick-search type="search" autocomplete="off" placeholder="Código, patente o chasis…" :class="[fieldClass, 'pl-10']" @input="scheduleSearch" @keydown.enter.prevent="submitSearch" />
             </span>
           </label>
           <button
