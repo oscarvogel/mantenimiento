@@ -106,7 +106,7 @@ final readonly class TramoFacturable
     public function descripcion(int $viajeNumero, int $orden): string
     {
         return sprintf(
-            'Flete viaje #%d tramo %d: %s → %s',
+            'Flete viaje #%d tramo %d: %s - %s',
             $viajeNumero,
             $orden,
             $this->origen,

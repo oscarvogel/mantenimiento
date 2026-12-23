@@ -491,6 +491,22 @@ final class VogelPortalArcaGatewayTest extends TestCase
         self::assertTrue($pendiente->pendiente());
     }
 
+    public function testStatusByReferenceEnProcesoDevuelvePendienteConMensajePorDefecto(): void
+    {
+        $http = new VogelPortalFakeHttpClient();
+        $http->queueGet($this->response(200, ['ok' => false, 'status' => 'en_proceso']));
+
+        $result = $this->gateway($http)->statusByReference(7, 'facturacion-test-0001');
+
+        self::assertFalse($result->aprobado);
+        self::assertTrue($result->pendiente());
+        self::assertSame(AutorizacionResult::ESTADO_PENDIENTE, $result->estado);
+        self::assertSame(
+            'El portal todavia esta procesando el comprobante de esta referencia.',
+            $result->mensaje,
+        );
+    }
+
     public function testStatusByReferenceErrorDevuelveError(): void
     {
         $http = new VogelPortalFakeHttpClient();

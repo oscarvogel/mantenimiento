@@ -485,7 +485,7 @@ final class VogelPortalArcaGateway implements ArcaGateway, ExportacionParametros
      * estado `rechazada` o `error` (`ok: false`): eso no es una caida, es el
      * resultado definitivo de esa referencia. Por eso el 200 no se lee por
      * `ok` sino por `status`: `autorizada` exige CAE y numero; `rechazada`,
-     * `error` y `pendiente` son resultados, no excepciones. Un body
+     * `error`, `pendiente` y `en_proceso` son resultados, no excepciones. Un body
      * ilegible, sin `status` o con un `status` desconocido si es una falla
      * de transporte (`ArcaUnavailableException`).
      *
@@ -505,6 +505,12 @@ final class VogelPortalArcaGateway implements ArcaGateway, ExportacionParametros
                 : $this->autorizado($body, $referenciaExterna, $apiKey),
             'rechazada' => $this->rechazado($body, $referenciaExterna, $apiKey),
             'pendiente' => $this->pendiente($body, $referenciaExterna, $apiKey),
+            'en_proceso' => $this->pendiente(
+                $body,
+                $referenciaExterna,
+                $apiKey,
+                'El portal todavia esta procesando el comprobante de esta referencia.',
+            ),
             'error' => $this->errorResult($body, $referenciaExterna, $apiKey),
             default => throw new ArcaUnavailableException('El portal de facturacion devolvio un estado desconocido.'),
         };
