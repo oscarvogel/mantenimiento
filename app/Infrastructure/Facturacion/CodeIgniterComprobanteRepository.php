@@ -10,6 +10,7 @@ use App\Domain\Facturacion\Cantidad;
 use App\Domain\Facturacion\Comprobante;
 use App\Domain\Facturacion\DetalleComprobante;
 use App\Domain\Facturacion\EstadoComprobante;
+use App\Domain\Facturacion\Exportacion;
 use App\Domain\Facturacion\Importe;
 use App\Domain\Facturacion\PrecioUnitario;
 use App\Domain\Facturacion\ReferenciaExterna;
@@ -86,7 +87,7 @@ final class CodeIgniterComprobanteRepository implements ComprobanteRepository
             'cae_vencimiento' => $comprobante->caeVencimiento()?->format('Y-m-d'),
             'observaciones' => $comprobante->observaciones(),
             'anulado' => 0,
-        ] + $this->snapshotParaPersistir($emisorSnapshot) + [
+        ] + $this->exportacionParaPersistir($comprobante) + $this->snapshotParaPersistir($emisorSnapshot) + [
             'created_at' => $now,
             'updated_at' => $now,
         ]);
@@ -102,6 +103,8 @@ final class CodeIgniterComprobanteRepository implements ComprobanteRepository
 
         $comprobante->asignarId($comprobanteId);
 
+        $esExportacion = $comprobante->tipoComprobante() === 19;
+
         foreach ($comprobante->renglones() as $renglon) {
             $insertado = $this->database->table('comprobantes_venta_detalle')->insert([
                 'comprobante_id' => $comprobanteId,
@@ -110,9 +113,12 @@ final class CodeIgniterComprobanteRepository implements ComprobanteRepository
                 'cantidad' => $renglon->cantidad()->valor(),
                 'precio_unitario' => $renglon->precioUnitario()->valor(),
                 'importe' => $renglon->importe()->valor(),
-                'alicuota_iva_id' => $renglon->alicuotaIvaId(),
-                'alicuota_porcentaje' => $renglon->alicuotaPorcentaje(),
+                'alicuota_iva_id' => $esExportacion ? null : $renglon->alicuotaIvaId(),
+                'alicuota_porcentaje' => $esExportacion ? '0.000' : $renglon->alicuotaPorcentaje(),
                 'equipo_id' => $renglon->equipoId(),
+                'umed' => $renglon->umed(),
+                'codigo_exportacion' => $renglon->codigoExportacion(),
+                'bonificacion' => $renglon->bonificacion()->valor(),
             ]);
 
             if (! $insertado) {
@@ -185,6 +191,74 @@ final class CodeIgniterComprobanteRepository implements ComprobanteRepository
             fechaServicioDesde: $this->fechaOpcional($row['fecha_servicio_desde'] ?? null),
             fechaServicioHasta: $this->fechaOpcional($row['fecha_servicio_hasta'] ?? null),
             fechaVencimientoPago: $this->fechaOpcional($row['fecha_vencimiento_pago'] ?? null),
+            exportacion: $this->exportacionDesdeFila($row),
+        );
+    }
+
+    /**
+     * Columnas de exportación del encabezado. Para comprobantes que no son
+     * Factura E quedan todas en null; `save()` no las modifica.
+     *
+     * @return array<string,mixed>
+     */
+    private function exportacionParaPersistir(Comprobante $comprobante): array
+    {
+        $exportacion = $comprobante->exportacion();
+
+        if ($exportacion === null) {
+            return [
+                'tipo_expo' => null,
+                'dst_cmp' => null,
+                'dst_cmp_nombre' => null,
+                'domicilio_cliente' => null,
+                'cuit_pais_cliente' => null,
+                'id_impositivo' => null,
+                'forma_pago' => null,
+                'incoterms' => null,
+                'incoterms_ds' => null,
+                'idioma_cbte' => null,
+                'fecha_pago' => null,
+                'permiso_existente' => null,
+            ];
+        }
+
+        return [
+            'tipo_expo' => $exportacion->tipoExpo(),
+            'dst_cmp' => $exportacion->dstCmp(),
+            'dst_cmp_nombre' => $exportacion->dstCmpNombre(),
+            'domicilio_cliente' => $exportacion->domicilioCliente(),
+            'cuit_pais_cliente' => $exportacion->cuitPaisCliente(),
+            'id_impositivo' => $exportacion->idImpositivo(),
+            'forma_pago' => $exportacion->formaPago(),
+            'incoterms' => $exportacion->incoterms(),
+            'incoterms_ds' => $exportacion->incotermsDs(),
+            'idioma_cbte' => $exportacion->idiomaCbte(),
+            'fecha_pago' => $exportacion->fechaPago()?->format('Y-m-d'),
+            'permiso_existente' => $exportacion->permisoExistente(),
+        ];
+    }
+
+    /** @param array<string,mixed> $row */
+    private function exportacionDesdeFila(array $row): ?Exportacion
+    {
+        if ((int) ($row['tipo_comprobante'] ?? 0) !== 19) {
+            return null;
+        }
+
+        return Exportacion::desde(
+            tipoExpo: (int) ($row['tipo_expo'] ?? 0),
+            dstCmp: (int) ($row['dst_cmp'] ?? 0),
+            dstCmpNombre: ($row['dst_cmp_nombre'] ?? null) === null ? null : (string) $row['dst_cmp_nombre'],
+            domicilioCliente: (string) ($row['domicilio_cliente'] ?? ''),
+            cuitPaisCliente: ($row['cuit_pais_cliente'] ?? null) === null ? null : (string) $row['cuit_pais_cliente'],
+            idImpositivo: ($row['id_impositivo'] ?? null) === null ? null : (string) $row['id_impositivo'],
+            formaPago: (string) ($row['forma_pago'] ?? ''),
+            incoterms: ($row['incoterms'] ?? null) === null ? null : (string) $row['incoterms'],
+            incotermsDs: ($row['incoterms_ds'] ?? null) === null ? null : (string) $row['incoterms_ds'],
+            idiomaCbte: ($row['idioma_cbte'] ?? null) === null ? 1 : (int) $row['idioma_cbte'],
+            fechaPago: $this->fechaOpcional($row['fecha_pago'] ?? null),
+            permisoExistente: ($row['permiso_existente'] ?? null) === null ? null : (string) $row['permiso_existente'],
+            fechaComprobante: new DateTimeImmutable((string) $row['fecha']),
         );
     }
 
@@ -205,6 +279,12 @@ final class CodeIgniterComprobanteRepository implements ComprobanteRepository
 
         $renglones = [];
         foreach ($rows as $row) {
+            $umed = ($row['umed'] ?? null) === null ? null : (int) $row['umed'];
+            $codigo = ($row['codigo_exportacion'] ?? null) === null ? null : trim((string) $row['codigo_exportacion']);
+            if ($codigo === '') {
+                $codigo = null;
+            }
+
             $renglones[] = DetalleComprobante::reconstituir(
                 (int) $row['id'],
                 (int) $row['secuencia'],
@@ -217,6 +297,9 @@ final class CodeIgniterComprobanteRepository implements ComprobanteRepository
                     $row['alicuota_codigo_arca'] === null ? null : (int) $row['alicuota_codigo_arca'],
                 ),
                 $row['equipo_id'] === null ? null : (int) $row['equipo_id'],
+                $umed,
+                $codigo,
+                $this->importe($row['bonificacion'] ?? null),
             );
         }
 

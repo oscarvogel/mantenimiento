@@ -8,6 +8,8 @@ use App\Domain\Facturacion\AlicuotaIva;
 use App\Domain\Facturacion\Cantidad;
 use App\Domain\Facturacion\Comprobante;
 use App\Domain\Facturacion\DetalleComprobante;
+use App\Domain\Facturacion\Exportacion;
+use App\Domain\Facturacion\Importe;
 use App\Domain\Facturacion\PrecioUnitario;
 use App\Domain\Facturacion\ReferenciaExterna;
 use App\Infrastructure\Facturacion\CodeIgniterComprobanteRepository;
@@ -222,6 +224,116 @@ final class CodeIgniterComprobanteRepositoryTest extends CIUnitTestCase
         self::assertNull($persistido->fechaVencimientoPago());
     }
 
+    public function testPersisteYReconstituyeFacturaEConExportacionEncabezadoYDetalle(): void
+    {
+        $repositorio = new CodeIgniterComprobanteRepository($this->database);
+        $exportacion = Exportacion::desde(
+            tipoExpo: 1,
+            dstCmp: 200,
+            dstCmpNombre: 'Paraguay',
+            domicilioCliente: 'Avda. Mariscal López 1234',
+            cuitPaisCliente: '800123456',
+            idImpositivo: null,
+            formaPago: '1',
+            incoterms: 'FOB',
+            incotermsDs: 'Puerto',
+            idiomaCbte: 1,
+            fechaPago: null,
+            permisoExistente: null,
+            fechaComprobante: new DateTimeImmutable('2026-12-11'),
+        );
+        $comprobante = Comprobante::crearBorrador(
+            empresaId: 7,
+            clienteId: 5,
+            tipoComprobante: 19,
+            puntoVenta: 1,
+            referenciaExterna: ReferenciaExterna::desde('repo-fact-e'),
+            fecha: new DateTimeImmutable('2026-12-11'),
+            concepto: 1,
+            renglones: [
+                new DetalleComprobante(
+                    1,
+                    'Producto de exportación',
+                    Cantidad::desdeString('1.0000'),
+                    PrecioUnitario::desdeString('100.0000'),
+                    new AlicuotaIva(null, '0.000', 3),
+                    null,
+                    null,
+                    1,
+                    'COD-1',
+                    Importe::desdeString('10.00'),
+                ),
+            ],
+            moneda: 'DOL',
+            cotizacion: '1191.7390',
+            exportacion: $exportacion,
+        );
+
+        $id = $repositorio->createDraft($comprobante);
+
+        $cabecera = $this->database->table('comprobantes_venta')->where('id', $id)->get()->getRowArray();
+        self::assertSame(1, (int) $cabecera['tipo_expo']);
+        self::assertSame(200, (int) $cabecera['dst_cmp']);
+        self::assertSame('Paraguay', $cabecera['dst_cmp_nombre']);
+        self::assertSame('Avda. Mariscal López 1234', $cabecera['domicilio_cliente']);
+        self::assertSame('800123456', $cabecera['cuit_pais_cliente']);
+        self::assertNull($cabecera['id_impositivo']);
+        self::assertSame('1', $cabecera['forma_pago']);
+        self::assertSame('FOB', $cabecera['incoterms']);
+        self::assertSame('Puerto', $cabecera['incoterms_ds']);
+        self::assertSame(1, (int) $cabecera['idioma_cbte']);
+        self::assertNull($cabecera['fecha_pago']);
+        self::assertSame('N', $cabecera['permiso_existente']);
+
+        $detalle = $this->database->table('comprobantes_venta_detalle')->where('comprobante_id', $id)->get()->getRowArray();
+        self::assertNull($detalle['alicuota_iva_id']);
+        self::assertSame('0.000', number_format((float) $detalle['alicuota_porcentaje'], 3, '.', ''));
+        self::assertSame(1, (int) $detalle['umed']);
+        self::assertSame('COD-1', $detalle['codigo_exportacion']);
+        self::assertSame('10.00', number_format((float) $detalle['bonificacion'], 2, '.', ''));
+
+        $persistido = $repositorio->findForUpdate(7, $id);
+        self::assertNotNull($persistido);
+        self::assertSame(19, $persistido->tipoComprobante());
+        self::assertSame('DOL', $persistido->moneda());
+        self::assertSame('90.00', $persistido->impTotal()->valor());
+        self::assertSame('0.00', $persistido->impIva()->valor());
+        self::assertNotNull($persistido->exportacion());
+        self::assertSame(200, $persistido->exportacion()?->dstCmp());
+        self::assertSame('N', $persistido->exportacion()?->permisoExistente());
+        self::assertSame(1, $persistido->renglones()[0]->umed());
+        self::assertSame('COD-1', $persistido->renglones()[0]->codigoExportacion());
+        self::assertSame('10.00', $persistido->renglones()[0]->bonificacion()->valor());
+        self::assertSame('90.00', $persistido->renglones()[0]->importe()->valor());
+
+        $persistido->autorizar(42, '74123456789012', null, new DateTimeImmutable('2026-12-11 10:00:00'));
+        $repositorio->save($persistido);
+        $cabeceraPosterior = $this->database->table('comprobantes_venta')->where('id', $id)->get()->getRowArray();
+        self::assertSame(200, (int) $cabeceraPosterior['dst_cmp'], 'save() no cambia los datos de exportación.');
+        self::assertSame('FOB', $cabeceraPosterior['incoterms']);
+    }
+
+    public function testUnComprobanteQueNoEsFacturaEPersisteExportacionEnNullYBonificacionCero(): void
+    {
+        $repositorio = new CodeIgniterComprobanteRepository($this->database);
+        $id = $repositorio->createDraft($this->comprobanteDePrueba());
+
+        $cabecera = $this->database->table('comprobantes_venta')->where('id', $id)->get()->getRowArray();
+        self::assertNull($cabecera['tipo_expo']);
+        self::assertNull($cabecera['dst_cmp']);
+        self::assertNull($cabecera['fecha_pago']);
+
+        $detalle = $this->database->table('comprobantes_venta_detalle')->where('comprobante_id', $id)->orderBy('secuencia', 'ASC')->get()->getRowArray();
+        self::assertNull($detalle['umed']);
+        self::assertNull($detalle['codigo_exportacion']);
+        self::assertSame('0.00', number_format((float) $detalle['bonificacion'], 2, '.', ''));
+
+        $persistido = $repositorio->findForUpdate(7, $id);
+        self::assertNull($persistido?->exportacion());
+        self::assertNull($persistido?->renglones()[0]->umed());
+        self::assertSame('0.00', $persistido?->renglones()[0]->bonificacion()->valor());
+    }
+
     private function comprobanteDePrueba(
         int $empresaId = 7,
         int $clienteId = 5,
@@ -285,7 +397,12 @@ final class CodeIgniterComprobanteRepositoryTest extends CIUnitTestCase
             . 'emisor_cuit VARCHAR(11) NULL, emisor_razon_social VARCHAR(180) NULL, emisor_domicilio VARCHAR(240) NULL,'
             . 'emisor_condicion_iva_id INT NULL, emisor_ingresos_brutos VARCHAR(40) NULL, emisor_inicio_actividades DATE NULL,'
             . 'emisor_cuit_certificado VARCHAR(11) NULL, fecha_servicio_desde DATE NULL, '
-            . 'fecha_servicio_hasta DATE NULL, fecha_vencimiento_pago DATE NULL, created_at DATETIME NULL, updated_at DATETIME NULL)'
+            . 'fecha_servicio_hasta DATE NULL, fecha_vencimiento_pago DATE NULL, '
+            . 'tipo_expo TINYINT NULL, dst_cmp INT NULL, dst_cmp_nombre VARCHAR(100) NULL, '
+            . 'domicilio_cliente VARCHAR(300) NULL, cuit_pais_cliente VARCHAR(11) NULL, id_impositivo VARCHAR(50) NULL, '
+            . 'forma_pago VARCHAR(50) NULL, incoterms VARCHAR(3) NULL, incoterms_ds VARCHAR(20) NULL, '
+            . 'idioma_cbte TINYINT NULL, fecha_pago DATE NULL, permiso_existente VARCHAR(1) NULL, '
+            . 'created_at DATETIME NULL, updated_at DATETIME NULL)'
         );
         $this->database->query(
             'CREATE UNIQUE INDEX uq_comprobantes_venta_numero'
@@ -300,7 +417,8 @@ final class CodeIgniterComprobanteRepositoryTest extends CIUnitTestCase
             . 'id INTEGER PRIMARY KEY AUTOINCREMENT, comprobante_id INTEGER NOT NULL, secuencia INT NOT NULL,'
             . 'descripcion TEXT NOT NULL, cantidad DECIMAL(18,4) NOT NULL,'
             . 'precio_unitario DECIMAL(18,4) NOT NULL, importe DECIMAL(18,2) NOT NULL,'
-            . 'alicuota_iva_id INT NULL, alicuota_porcentaje DECIMAL(6,3) NULL, equipo_id INT NULL)'
+            . 'alicuota_iva_id INT NULL, alicuota_porcentaje DECIMAL(6,3) NULL, equipo_id INT NULL,'
+            . 'umed INT NULL, codigo_exportacion VARCHAR(50) NULL, bonificacion DECIMAL(18,2) NULL)'
         );
         $this->database->query(
             'CREATE UNIQUE INDEX uq_comprobantes_venta_detalle_secuencia'

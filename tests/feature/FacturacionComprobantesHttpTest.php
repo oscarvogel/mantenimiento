@@ -15,8 +15,11 @@ use App\Application\Facturacion\GetComprobanteFicha;
 use App\Application\Facturacion\GetComprobanteForm;
 use App\Application\Facturacion\GenerateComprobantePdf;
 use App\Application\Facturacion\ListComprobantes;
+use App\Application\Facturacion\ObtenerParametrosExportacion;
+use App\Application\Facturacion\ParametrosExportacion;
 use App\Application\Facturacion\Port\ArcaGateway;
 use App\Application\Facturacion\Port\ComprobantePdfRenderer;
+use App\Application\Facturacion\Port\ExportacionParametrosReader;
 use App\Application\Facturacion\PrepararEmisionComprobante;
 use App\Application\Facturacion\PrepararFacturaDeViajeForm;
 use App\Application\Trips\GetOperationalTrip;
@@ -132,6 +135,7 @@ final class FacturacionComprobantesHttpTest extends CIUnitTestCase
         self::assertInstanceOf(GenerateComprobantePdf::class, service('generateComprobantePdf'));
         self::assertInstanceOf(PrepararFacturaDeViajeForm::class, service('prepararFacturaDeViajeForm'));
         self::assertInstanceOf(EmitirFacturaDeViaje::class, service('emitirFacturaDeViaje'));
+        self::assertInstanceOf(ObtenerParametrosExportacion::class, service('obtenerParametrosExportacion'));
     }
 
     public function testAnonymousIsSentToLogin(): void
@@ -139,6 +143,7 @@ final class FacturacionComprobantesHttpTest extends CIUnitTestCase
         $this->get('mantenimiento/facturacion')->assertRedirect();
         $this->get('mantenimiento/facturacion/emitir')->assertRedirect();
         $this->get('mantenimiento/facturacion/clientes?q=Acme')->assertRedirect();
+        $this->get('mantenimiento/facturacion/exportacion/parametros')->assertRedirect();
         $this->get('mantenimiento/facturacion/1')->assertRedirect();
         $this->get('mantenimiento/facturacion/1/imprimir')->assertRedirect();
     }
@@ -150,6 +155,7 @@ final class FacturacionComprobantesHttpTest extends CIUnitTestCase
             "get('facturacion'" => 'facturacion.ver',
             "get('facturacion/emitir'" => 'facturacion.emitir',
             "get('facturacion/clientes'" => 'facturacion.emitir',
+            "get('facturacion/exportacion/parametros'" => 'facturacion.emitir',
             "post('facturacion'" => 'facturacion.emitir',
             "post('facturacion/(:num)/consultar'" => 'facturacion.emitir',
             "get('facturacion/(:num)/imprimir'" => 'facturacion.imprimir',
@@ -1025,6 +1031,195 @@ final class FacturacionComprobantesHttpTest extends CIUnitTestCase
         self::assertCount(3, $this->gateway->authorized);
     }
 
+    public function testFormOffersFacturaEAndExportParametersLink(): void
+    {
+        $this->actingAs(12)->get('mantenimiento/facturacion/emitir')->assertStatus(200);
+        $payload = $this->payload()['data'];
+
+        $tipos = array_column($payload['tipos'], 'label', 'value');
+        self::assertSame('Factura E', $tipos[19] ?? null);
+        self::assertSame(19, $payload['tipos'][array_search(19, array_column($payload['tipos'], 'value'), true)]['value']);
+        self::assertArrayHasKey('exportParameters', $payload['links']);
+        self::assertStringContainsString(
+            'mantenimiento/facturacion/exportacion/parametros',
+            $payload['links']['exportParameters'],
+        );
+    }
+
+    public function testOperatorEmitsFacturaEWithExternalClientExportDataAndReachesTheFicha(): void
+    {
+        $payload = $this->formPayload([
+            'referencia_externa' => 'fact-e-http',
+            'cliente_id' => '18',
+            'tipo_comprobante' => '19',
+            'concepto' => '1',
+            'fecha' => '2026-12-11',
+            'moneda' => 'DOL',
+            'cotizacion' => '1191,7390',
+            'observaciones' => '<u>Exportación conforme</u>',
+            'exportacion' => [
+                'tipo_expo' => '1',
+                'forma_pago' => '1',
+                'incoterms' => 'FOB',
+                'incoterms_ds' => 'Puerto de Asunción',
+                'idioma_cbte' => '1',
+                'fecha_pago' => '',
+                'permiso_existente' => '',
+            ],
+            'renglones' => [[
+                'descripcion' => '<strong>Producto</strong> de exportación',
+                'cantidad' => '1',
+                'precio_unitario' => '100',
+                'alicuota_iva_id' => '2',
+                'umed' => '1',
+                'codigo_exportacion' => 'COD-9',
+                'bonificacion' => '10,00',
+            ]],
+        ]);
+
+        $response = $this->actingAs(12)->post('mantenimiento/facturacion', $this->form($payload));
+
+        $row = $this->database->table('comprobantes_venta')
+            ->where('external_reference', 'fact-e-http')
+            ->get()->getRowArray();
+        self::assertNotNull($row);
+        $response->assertRedirectTo(base_url('mantenimiento/facturacion/' . $row['id']));
+        self::assertSame('AUTORIZADO', $row['estado']);
+        self::assertSame(19, (int) $row['tipo_comprobante']);
+        self::assertSame('DOL', $row['moneda']);
+        self::assertSame('1191.7390', number_format((float) $row['cotizacion'], 4, '.', ''));
+        self::assertSame('90.00', number_format((float) $row['imp_total'], 2, '.', ''));
+        self::assertSame('90.00', number_format((float) $row['imp_neto'], 2, '.', ''));
+        self::assertSame('0.00', number_format((float) $row['imp_iva'], 2, '.', ''));
+        self::assertSame(1, (int) $row['tipo_expo']);
+        self::assertSame(200, (int) $row['dst_cmp']);
+        self::assertSame('Paraguay', $row['dst_cmp_nombre']);
+        self::assertSame('Avda. Mariscal López 1234, Asunción', $row['domicilio_cliente']);
+        self::assertSame('800123456', $row['cuit_pais_cliente']);
+        self::assertSame('1', $row['forma_pago']);
+        self::assertSame('FOB', $row['incoterms']);
+        self::assertSame('Puerto de Asunción', $row['incoterms_ds']);
+        self::assertSame(1, (int) $row['idioma_cbte']);
+        self::assertSame('N', $row['permiso_existente']);
+        self::assertSame('<u>Exportación conforme</u>', $row['observaciones']);
+
+        $detalle = $this->database->table('comprobantes_venta_detalle')
+            ->where('comprobante_id', $row['id'])
+            ->get()->getRowArray();
+        self::assertNotNull($detalle);
+        self::assertNull($detalle['alicuota_iva_id']);
+        self::assertSame('0.000', number_format((float) $detalle['alicuota_porcentaje'], 3, '.', ''));
+        self::assertSame(1, (int) $detalle['umed']);
+        self::assertSame('COD-9', $detalle['codigo_exportacion']);
+        self::assertSame('10.00', number_format((float) $detalle['bonificacion'], 2, '.', ''));
+        self::assertSame('<strong>Producto</strong> de exportación', $detalle['descripcion']);
+
+        $sent = $this->gateway->authorized[0];
+        self::assertSame(19, $sent->tipoComprobante);
+        self::assertSame('DOL', $sent->moneda);
+        self::assertSame(9, $sent->condicionIvaReceptorId);
+        self::assertSame([], $sent->alicuotasIva);
+        self::assertNotNull($sent->exportacion);
+        self::assertSame(200, $sent->exportacion->dstCmp);
+        self::assertSame('N', $sent->exportacion->permisoExistente);
+        self::assertSame('COD-9', $sent->exportacion->items[0]['codigo']);
+        self::assertSame('10.00', $sent->exportacion->items[0]['bonificacion']);
+
+        $this->actingAs(12)->get('mantenimiento/facturacion/' . $row['id'])->assertStatus(200);
+        $ficha = $this->payload()['data'];
+        self::assertSame('Factura E', $ficha['tipo_label']);
+        self::assertSame('Bienes', $ficha['exportacion']['tipo_expo_label']);
+        self::assertSame('Paraguay', $ficha['exportacion']['dst_cmp_nombre']);
+        self::assertSame('FOB', $ficha['exportacion']['incoterms']);
+        self::assertSame(1, $ficha['renglones'][0]['umed']);
+        self::assertSame('COD-9', $ficha['renglones'][0]['codigo_exportacion']);
+    }
+
+    public function testExportParametersEndpointReturnsCataloguesOrHumanErrorAndRequiresPermission(): void
+    {
+        Services::injectMock('obtenerParametrosExportacion', new ObtenerParametrosExportacion(
+            new FacturacionExportParametersFakeReader(new ParametrosExportacion(
+                [['codigo' => '200', 'descripcion' => 'Paraguay']],
+                [['codigo' => '1', 'descripcion' => 'Unidades']],
+                [['codigo' => 'FOB', 'descripcion' => 'Free On Board']],
+                [['codigo' => '1', 'descripcion' => 'Español']],
+                '1191.7390',
+            ))
+        ));
+
+        $ok = $this->actingAs(12)->get('mantenimiento/facturacion/exportacion/parametros');
+        $ok->assertStatus(200);
+        $body = json_decode((string) $ok->getJSON(), true);
+        self::assertSame('Paraguay', $body['countries'][0]['descripcion']);
+        self::assertSame('Unidades', $body['units'][0]['descripcion']);
+        self::assertSame('FOB', $body['incoterms'][0]['codigo']);
+        self::assertSame('Español', $body['languages'][0]['descripcion']);
+        self::assertSame('1191.7390', $body['dol_quotation']);
+
+        $this->actingAs(13)->get('mantenimiento/facturacion/exportacion/parametros')->assertStatus(403);
+        $this->actingAs(13)->get('mantenimiento/facturacion/exportacion/parametros');
+
+        Services::injectMock('obtenerParametrosExportacion', new ObtenerParametrosExportacion(
+            new FacturacionExportParametersFakeReader(null)
+        ));
+        $error = $this->actingAs(12)->get('mantenimiento/facturacion/exportacion/parametros');
+        $error->assertStatus(422);
+        $errorBody = json_decode((string) $error->getJSON(), true);
+        self::assertStringContainsString('facturacion electronica', $errorBody['message'] ?? '');
+    }
+
+    public function testFacturaEInvalidDataPreservesExportFieldsInOldInput(): void
+    {
+        $response = $this->actingAs(12)->post('mantenimiento/facturacion', $this->form($this->formPayload([
+            'referencia_externa' => 'fact-e-old',
+            'cliente_id' => '18',
+            'tipo_comprobante' => '19',
+            'conceder' => '',
+            'moneda' => 'DOL',
+            'cotizacion' => '1191.7390',
+            'exportacion' => [
+                'tipo_expo' => '2',
+                'forma_pago' => '2',
+                'incoterms' => 'FOB',
+                'incoterms_ds' => 'Puerto',
+                'idioma_cbte' => '2',
+                'fecha_pago' => '2026-12-20',
+                'permiso_existente' => '',
+            ],
+            'renglones' => [[
+                'descripcion' => 'Producto exportado',
+                'cantidad' => '-1',
+                'precio_unitario' => '100',
+                'alicuota_iva_id' => '1',
+                'umed' => '1',
+                'codigo_exportacion' => 'COD-OLD',
+                'bonificacion' => '2,50',
+            ]],
+        ])));
+
+        $response->assertRedirectTo(base_url('mantenimiento/facturacion/emitir'));
+        $oldInput = session()->getFlashdata('_ci_old_input');
+        self::assertIsArray($oldInput);
+        self::assertSame('2', (string) ($oldInput['post']['exportacion']['tipo_expo'] ?? ''));
+        self::assertSame('2', (string) ($oldInput['post']['exportacion']['forma_pago'] ?? ''));
+        self::assertSame('FOB', (string) ($oldInput['post']['exportacion']['incoterms'] ?? ''));
+        self::assertSame('1', (string) ($oldInput['post']['renglones'][0]['umed'] ?? ''));
+        self::assertSame('COD-OLD', (string) ($oldInput['post']['renglones'][0]['codigo_exportacion'] ?? ''));
+        self::assertSame('2,50', (string) ($oldInput['post']['renglones'][0]['bonificacion'] ?? ''));
+
+        $this->withSession([
+            'usuario_id' => 12,
+            '_ci_old_input' => $oldInput,
+            '__ci_vars' => ['_ci_old_input' => 'new'],
+        ]);
+        $this->get('mantenimiento/facturacion/emitir')->assertStatus(200);
+        $old = $this->payload()['data']['old'];
+        self::assertSame('2', $old['exportacion']['tipo_expo']);
+        self::assertSame('2026-12-20', $old['exportacion']['fecha_pago']);
+        self::assertSame('COD-OLD', $old['renglones'][0]['codigo_exportacion']);
+        self::assertSame('2,50', $old['renglones'][0]['bonificacion']);
+    }
+
     private function actingAs(int $userId): self
     {
         $this->withSession(['usuario_id' => $userId]);
@@ -1208,7 +1403,10 @@ final class FacturacionComprobantesHttpTest extends CIUnitTestCase
             . 'id INTEGER PRIMARY KEY, empresa_id INTEGER NOT NULL, nombre VARCHAR(255) NOT NULL, '
             . 'identificacion_fiscal VARCHAR(50) NULL, identificacion_fiscal_tipo INT NULL, '
             . 'condicion_iva_receptor_id INT NULL, activo TINYINT DEFAULT 1, deleted_at DATETIME NULL, '
-            . 'direccion VARCHAR(500) NULL, localidad VARCHAR(255) NULL, provincia VARCHAR(255) NULL)'
+            . 'direccion VARCHAR(500) NULL, localidad VARCHAR(255) NULL, provincia VARCHAR(255) NULL, '
+            . 'pais_exportacion_codigo VARCHAR(10) NULL, pais_exportacion_nombre VARCHAR(100) NULL, '
+            . 'domicilio_exportacion VARCHAR(300) NULL, cuit_pais_cliente VARCHAR(11) NULL, '
+            . 'id_impositivo_extranjero VARCHAR(50) NULL)'
         );
         $this->database->query(
             'CREATE TABLE facturacion_referencias_contables ('
@@ -1231,6 +1429,10 @@ final class FacturacionComprobantesHttpTest extends CIUnitTestCase
             . 'emisor_condicion_iva_id INT NULL, emisor_ingresos_brutos VARCHAR(40) NULL, '
             . 'emisor_inicio_actividades DATE NULL, emisor_cuit_certificado VARCHAR(11) NULL, '
             . 'fecha_servicio_desde DATE NULL, fecha_servicio_hasta DATE NULL, fecha_vencimiento_pago DATE NULL, '
+            . 'tipo_expo TINYINT NULL, dst_cmp INT NULL, dst_cmp_nombre VARCHAR(100) NULL, '
+            . 'domicilio_cliente VARCHAR(300) NULL, cuit_pais_cliente VARCHAR(11) NULL, id_impositivo VARCHAR(50) NULL, '
+            . 'forma_pago VARCHAR(50) NULL, incoterms VARCHAR(3) NULL, incoterms_ds VARCHAR(20) NULL, '
+            . 'idioma_cbte TINYINT NULL, fecha_pago DATE NULL, permiso_existente VARCHAR(1) NULL, '
             . 'created_at DATETIME NULL, updated_at DATETIME NULL)'
         );
         $this->database->query('CREATE UNIQUE INDEX uq_comprobantes_venta_referencia ON comprobantes_venta (empresa_id, external_reference)');
@@ -1239,7 +1441,8 @@ final class FacturacionComprobantesHttpTest extends CIUnitTestCase
             . 'id INTEGER PRIMARY KEY AUTOINCREMENT, comprobante_id INTEGER NOT NULL, secuencia INT NOT NULL, '
             . 'descripcion TEXT NOT NULL, cantidad DECIMAL(18,4) NOT NULL, '
             . 'precio_unitario DECIMAL(18,4) NOT NULL, importe DECIMAL(18,2) NOT NULL, '
-            . 'alicuota_iva_id INT NULL, alicuota_porcentaje DECIMAL(6,3) NULL, equipo_id INT NULL)'
+            . 'alicuota_iva_id INT NULL, alicuota_porcentaje DECIMAL(6,3) NULL, equipo_id INT NULL, '
+            . 'umed INT NULL, codigo_exportacion VARCHAR(50) NULL, bonificacion DECIMAL(18,2) NULL)'
         );
         $this->database->query(
             'CREATE TABLE comprobantes_venta_estados ('
@@ -1281,6 +1484,14 @@ final class FacturacionComprobantesHttpTest extends CIUnitTestCase
             ['id' => 11, 'empresa_id' => 7, 'nombre' => 'Cliente Incompleto', 'identificacion_fiscal' => null, 'identificacion_fiscal_tipo' => null, 'condicion_iva_receptor_id' => null, 'activo' => 1, 'deleted_at' => null],
             ['id' => 12, 'empresa_id' => 8, 'nombre' => 'Otra Empresa SRL', 'identificacion_fiscal' => '20111111114', 'identificacion_fiscal_tipo' => 80, 'condicion_iva_receptor_id' => 1, 'activo' => 1, 'deleted_at' => null],
             ['id' => 17, 'empresa_id' => 7, 'nombre' => 'Otro Cliente S.A.', 'identificacion_fiscal' => '20111111116', 'identificacion_fiscal_tipo' => 80, 'condicion_iva_receptor_id' => 1, 'activo' => 1, 'deleted_at' => null],
+        ]);
+        $this->database->table('clientes')->insert([
+            'id' => 18, 'empresa_id' => 7, 'nombre' => 'Exportadora Sur SRL',
+            'identificacion_fiscal' => '123456789', 'identificacion_fiscal_tipo' => 99,
+            'condicion_iva_receptor_id' => 9, 'activo' => 1, 'deleted_at' => null,
+            'pais_exportacion_codigo' => '200', 'pais_exportacion_nombre' => 'Paraguay',
+            'domicilio_exportacion' => 'Avda. Mariscal López 1234, Asunción',
+            'cuit_pais_cliente' => '800123456', 'id_impositivo_extranjero' => 'PY-800123456',
         ]);
         $this->database->table('facturacion_referencias_contables')->insertBatch([
             ['id' => 1, 'empresa_id' => 7, 'codigo_arca' => 3, 'nombre' => 'IVA 0%', 'porcentaje' => '0.000', 'activo' => 1],
@@ -1471,6 +1682,22 @@ final class FacturacionPayloadCapturingRenderer implements RendererInterface
 }
 
 /** PDF falso: el test HTTP verifica ruta, permiso, content type y scope. */
+final class FacturacionExportParametersFakeReader implements ExportacionParametrosReader
+{
+    public function __construct(private readonly ?ParametrosExportacion $parametros)
+    {
+    }
+
+    public function parameters(int $companyId): ParametrosExportacion
+    {
+        if ($this->parametros === null) {
+            throw new ArcaConfigurationException('La empresa no tiene configurada la conexion de facturacion electronica.');
+        }
+
+        return $this->parametros;
+    }
+}
+
 final class FacturacionPdfRendererFake implements ComprobantePdfRenderer
 {
     /** @var array<string,mixed> */

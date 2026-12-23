@@ -32,6 +32,19 @@ final class CodeIgniterComprobanteReadModel implements ComprobanteReadModel
         11 => 'Factura C',
         12 => 'Nota de débito C',
         13 => 'Nota de crédito C',
+        19 => 'Factura E',
+    ];
+
+    private const TIPOS_EXPO = [
+        1 => 'Bienes',
+        2 => 'Servicios',
+        4 => 'Otros',
+    ];
+
+    private const IDIOMAS = [
+        1 => 'Español',
+        2 => 'Inglés',
+        3 => 'Portugués',
     ];
 
     private const ESTADOS = [
@@ -206,6 +219,31 @@ final class CodeIgniterComprobanteReadModel implements ComprobanteReadModel
             ],
             'renglones' => $this->renglones($companyId, $comprobanteId),
             'historial' => $historial,
+            'exportacion' => (int) $row['tipo_comprobante'] === 19 ? $this->exportacion($row) : null,
+        ];
+    }
+
+    /** @param array<string,mixed> $row @return array<string,mixed> */
+    private function exportacion(array $row): array
+    {
+        $tipoExpo = ($row['tipo_expo'] ?? null) === null ? null : (int) $row['tipo_expo'];
+        $idioma = ($row['idioma_cbte'] ?? null) === null ? null : (int) $row['idioma_cbte'];
+
+        return [
+            'tipo_expo' => $tipoExpo,
+            'tipo_expo_label' => $tipoExpo === null ? null : (self::TIPOS_EXPO[$tipoExpo] ?? null),
+            'dst_cmp' => ($row['dst_cmp'] ?? null) === null ? null : (int) $row['dst_cmp'],
+            'dst_cmp_nombre' => $this->textoOpcional($row['dst_cmp_nombre'] ?? null),
+            'domicilio_cliente' => $this->textoOpcional($row['domicilio_cliente'] ?? null),
+            'cuit_pais_cliente' => $this->textoOpcional($row['cuit_pais_cliente'] ?? null),
+            'id_impositivo' => $this->textoOpcional($row['id_impositivo'] ?? null),
+            'forma_pago' => $this->textoOpcional($row['forma_pago'] ?? null),
+            'incoterms' => $this->textoOpcional($row['incoterms'] ?? null),
+            'incoterms_ds' => $this->textoOpcional($row['incoterms_ds'] ?? null),
+            'idioma_cbte' => $idioma,
+            'idioma_label' => $idioma === null ? null : (self::IDIOMAS[$idioma] ?? null),
+            'fecha_pago' => $this->date($row['fecha_pago'] ?? null),
+            'permiso_existente' => $this->textoOpcional($row['permiso_existente'] ?? null),
         ];
     }
 
@@ -218,7 +256,7 @@ final class CodeIgniterComprobanteReadModel implements ComprobanteReadModel
 
         $limit = max(1, min(20, $limit));
         $rows = $this->database->table('clientes')
-            ->select('id, nombre, identificacion_fiscal, identificacion_fiscal_tipo, condicion_iva_receptor_id')
+            ->select(self::CLIENTE_FISCAL_COLUMNS)
             ->where('empresa_id', $companyId)
             ->where('deleted_at', null)
             ->where('activo', 1)
@@ -231,22 +269,7 @@ final class CodeIgniterComprobanteReadModel implements ComprobanteReadModel
             ->get()
             ->getResultArray();
 
-        return array_map(function (array $row): array {
-            $tipo = $row['identificacion_fiscal_tipo'] === null ? null : (int) $row['identificacion_fiscal_tipo'];
-            $documento = $row['identificacion_fiscal'] === null ? null : (string) $row['identificacion_fiscal'];
-            $condicion = $row['condicion_iva_receptor_id'] === null ? null : (int) $row['condicion_iva_receptor_id'];
-
-            return [
-                'id' => (int) $row['id'],
-                'nombre' => (string) $row['nombre'],
-                'documento' => $documento,
-                'tipo_documento' => $tipo,
-                'tipo_documento_label' => $tipo === null ? null : (self::DOCUMENTOS[$tipo] ?? 'Otro'),
-                'condicion_iva_id' => $condicion,
-                'condicion_iva_label' => $condicion === null ? null : (self::CONDICIONES_IVA[$condicion] ?? null),
-                'puede_facturar' => $this->puedeFacturar($tipo, $documento, $condicion),
-            ];
-        }, $rows);
+        return array_map(fn (array $row): array => $this->clienteFila($row), $rows);
     }
 
     public function cliente(int $companyId, int $clienteId): ?array
@@ -256,7 +279,7 @@ final class CodeIgniterComprobanteReadModel implements ComprobanteReadModel
         }
 
         $row = $this->database->table('clientes')
-            ->select('id, nombre, identificacion_fiscal, identificacion_fiscal_tipo, condicion_iva_receptor_id')
+            ->select(self::CLIENTE_FISCAL_COLUMNS)
             ->where('empresa_id', $companyId)
             ->where('id', $clienteId)
             ->where('deleted_at', null)
@@ -267,9 +290,25 @@ final class CodeIgniterComprobanteReadModel implements ComprobanteReadModel
             return null;
         }
 
+        return $this->clienteFila($row);
+    }
+
+    private const CLIENTE_FISCAL_COLUMNS = 'id, nombre, identificacion_fiscal, identificacion_fiscal_tipo, '
+        . 'condicion_iva_receptor_id, pais_exportacion_codigo, pais_exportacion_nombre, domicilio_exportacion, '
+        . 'direccion, cuit_pais_cliente, id_impositivo_extranjero';
+
+    /** @param array<string,mixed> $row @return array<string,mixed> */
+    private function clienteFila(array $row): array
+    {
         $tipo = $row['identificacion_fiscal_tipo'] === null ? null : (int) $row['identificacion_fiscal_tipo'];
         $documento = $row['identificacion_fiscal'] === null ? null : (string) $row['identificacion_fiscal'];
         $condicion = $row['condicion_iva_receptor_id'] === null ? null : (int) $row['condicion_iva_receptor_id'];
+        $paisCodigo = $this->textoOpcional($row['pais_exportacion_codigo'] ?? null);
+        $paisNombre = $this->textoOpcional($row['pais_exportacion_nombre'] ?? null);
+        $domicilioExportacion = $this->textoOpcional($row['domicilio_exportacion'] ?? null);
+        $direccion = $this->textoOpcional($row['direccion'] ?? null);
+        $cuitPais = $this->textoOpcional($row['cuit_pais_cliente'] ?? null);
+        $idImpositivo = $this->textoOpcional($row['id_impositivo_extranjero'] ?? null);
 
         return [
             'id' => (int) $row['id'],
@@ -279,7 +318,22 @@ final class CodeIgniterComprobanteReadModel implements ComprobanteReadModel
             'tipo_documento_label' => $tipo === null ? null : (self::DOCUMENTOS[$tipo] ?? 'Otro'),
             'condicion_iva_id' => $condicion,
             'condicion_iva_label' => $condicion === null ? null : (self::CONDICIONES_IVA[$condicion] ?? null),
+            'pais_exportacion_codigo' => $paisCodigo,
+            'pais_exportacion_nombre' => $paisNombre,
+            'domicilio_exportacion' => $domicilioExportacion,
+            'direccion' => $direccion,
+            'cuit_pais_cliente' => $cuitPais,
+            'id_impositivo_extranjero' => $idImpositivo,
             'puede_facturar' => $this->puedeFacturar($tipo, $documento, $condicion),
+            'puede_facturar_exportacion' => $this->puedeFacturarExportacion(
+                $condicion,
+                $paisCodigo,
+                $domicilioExportacion,
+                $direccion,
+                $cuitPais,
+                $idImpositivo,
+                $documento,
+            ),
         ];
     }
 
@@ -378,6 +432,9 @@ final class CodeIgniterComprobanteReadModel implements ComprobanteReadModel
             'alicuota_iva_id' => $row['alicuota_iva_id'] === null ? null : (int) $row['alicuota_iva_id'],
             'alicuota_nombre' => $row['alicuota_nombre'] === null ? null : (string) $row['alicuota_nombre'],
             'alicuota_porcentaje' => $row['alicuota_porcentaje'] === null ? null : $this->decimal($row['alicuota_porcentaje'], 3, '0.000'),
+            'umed' => ($row['umed'] ?? null) === null ? null : (int) $row['umed'],
+            'codigo_exportacion' => $this->textoOpcional($row['codigo_exportacion'] ?? null),
+            'bonificacion' => $this->money($row['bonificacion'] ?? null),
         ], $rows);
     }
 
@@ -428,6 +485,54 @@ final class CodeIgniterComprobanteReadModel implements ComprobanteReadModel
         }
 
         return true;
+    }
+
+    private function puedeFacturarExportacion(
+        ?int $condicionIva,
+        ?string $paisCodigo,
+        ?string $domicilioExportacion,
+        ?string $direccion,
+        ?string $cuitPais,
+        ?string $idImpositivo,
+        ?string $identificacionFiscal,
+    ): bool {
+        if ($condicionIva !== 9) {
+            return false;
+        }
+
+        $pais = trim((string) $paisCodigo);
+        if ($pais === '' || preg_match('/^\d+$/', $pais) !== 1 || (int) $pais <= 0) {
+            return false;
+        }
+
+        $domicilio = trim((string) $domicilioExportacion);
+        if ($domicilio === '') {
+            $domicilio = trim((string) $direccion);
+        }
+        if ($domicilio === '') {
+            return false;
+        }
+
+        $cuit = trim((string) $cuitPais);
+        if ($cuit !== '' && preg_match('/^\d{1,11}$/', $cuit) === 1) {
+            return true;
+        }
+
+        if (trim((string) $idImpositivo) !== '') {
+            return true;
+        }
+
+        return trim((string) $identificacionFiscal) !== '';
+    }
+
+    private function textoOpcional(mixed $valor): ?string
+    {
+        if ($valor === null) {
+            return null;
+        }
+        $texto = trim((string) $valor);
+
+        return $texto === '' ? null : $texto;
     }
 
     private function money(mixed $value): string

@@ -10,6 +10,7 @@ use App\Application\Facturacion\Port\EmisorFiscalReader;
 use App\Application\Facturacion\Port\FacturacionConnectionStore;
 use App\Application\Identity\ActorContext;
 use App\Domain\Facturacion\Comprobante;
+use App\Domain\Facturacion\DocumentoFiscal;
 use DomainException;
 
 /**
@@ -85,6 +86,22 @@ final class GenerateComprobantePdf
         $faltantes = $this->faltantes($emisor);
         $homologacion = ($emisor['cuit'] ?? '') !== '' && $emisor['cuit'] !== $cuitCertificado;
 
+        $documentoQrTipo = (int) ($ficha['cliente']['tipo_documento'] ?? 99);
+        $documentoQrNumero = (string) ($ficha['cliente']['documento'] ?? '');
+        if ((int) $ficha['tipo_comprobante'] === 19) {
+            try {
+                $documentoQr = DocumentoFiscal::desde(
+                    isset($ficha['cliente']['tipo_documento']) ? (int) $ficha['cliente']['tipo_documento'] : null,
+                    $ficha['cliente']['documento'] ?? null,
+                );
+                $documentoQrTipo = $documentoQr->tipo();
+                $documentoQrNumero = $documentoQr->numero();
+            } catch (DomainException) {
+                $documentoQrTipo = 99;
+                $documentoQrNumero = '0';
+            }
+        }
+
         $qrUrl = QrFiscal::url([
             'fecha' => (string) $ficha['fecha'],
             'cuit' => $cuitCertificado,
@@ -94,8 +111,8 @@ final class GenerateComprobantePdf
             'importe' => (string) $ficha['imp_total'],
             'moneda' => (string) $ficha['moneda'],
             'cotizacion' => (string) $ficha['cotizacion'],
-            'tipo_documento' => (int) ($ficha['cliente']['tipo_documento'] ?? 99),
-            'documento' => (string) ($ficha['cliente']['documento'] ?? ''),
+            'tipo_documento' => $documentoQrTipo,
+            'documento' => $documentoQrNumero,
             'cae' => $cae,
         ]);
 

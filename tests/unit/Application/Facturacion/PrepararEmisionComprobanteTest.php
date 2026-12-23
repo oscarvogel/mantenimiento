@@ -139,7 +139,7 @@ final class PrepararEmisionComprobanteTest extends TestCase
     public function testRechazaUnTipoQueLaPantallaNoOfrece(): void
     {
         $this->expectException(DomainException::class);
-        $this->expectExceptionMessage('Factura A, B o C');
+        $this->expectExceptionMessage('Factura A, B, C o E');
 
         $this->preparer()->execute($this->actor(), $this->input([
             new ComprobanteLineaInput('Servicio', '1', '100', 2),
@@ -302,6 +302,154 @@ final class PrepararEmisionComprobanteTest extends TestCase
         ], tipo: 6, moneda: 'EUR', cotizacion: '1'));
     }
 
+    public function testFacturaEUsaAlicuotaCeroIgnoraElCatalogoYNormalizaLaOperacion(): void
+    {
+        $command = $this->preparer()->execute($this->actor(), $this->input(
+            [new ComprobanteLineaInput(
+                'Servicio de exportación',
+                '2',
+                '100',
+                0,
+                umed: 1,
+                codigoExportacion: '  COD-1  ',
+                bonificacion: '10,50',
+            )],
+            tipo: 19,
+            moneda: 'DOL',
+            cotizacion: '1191,7390',
+            exportacion: new \App\Application\Facturacion\ExportacionInput(
+                tipoExpo: 1,
+                formaPago: '1',
+                incoterms: 'FOB',
+                incotermsDs: 'Puerto',
+                idiomaCbte: 1,
+                permisoExistente: null,
+            ),
+        ));
+
+        self::assertSame(19, $command->tipoComprobante);
+        self::assertSame('DOL', $command->moneda);
+        self::assertSame('1191.7390', $command->cotizacion);
+        self::assertNull($command->renglones[0]->alicuotaIvaId);
+        self::assertSame('0.000', $command->renglones[0]->alicuotaIvaPorcentaje);
+        self::assertSame(3, $command->renglones[0]->alicuotaIvaCodigoArca);
+        self::assertSame(1, $command->renglones[0]->umed);
+        self::assertSame('COD-1', $command->renglones[0]->codigoExportacion);
+        self::assertSame('10.50', $command->renglones[0]->bonificacion);
+        self::assertNotNull($command->exportacion);
+        self::assertSame(1, $command->exportacion->tipoExpo);
+        self::assertSame('N', $command->exportacion->permisoExistente);
+        self::assertNull($command->exportacion->fechaPago);
+        self::assertNull($command->fechaServicioDesde);
+        self::assertNull($command->fechaServicioHasta);
+        self::assertNull($command->fechaVencimientoPago);
+    }
+
+    public function testFacturaEExigeDatosDeExportacionYMonedaDol(): void
+    {
+        try {
+            $this->preparer()->execute($this->actor(), $this->input(
+                [new ComprobanteLineaInput('Servicio', '1', '100', 0, umed: 1)],
+                tipo: 19,
+                moneda: 'DOL',
+                cotizacion: '1191.7390',
+            ));
+            self::fail('La Factura E sin datos de exportación no debe prepararse.');
+        } catch (DomainException $exception) {
+            self::assertStringContainsString('necesita los datos de exportación', $exception->getMessage());
+        }
+
+        $this->expectException(DomainException::class);
+        $this->expectExceptionMessage('solo se emite en dólares (DOL)');
+
+        $this->preparer()->execute($this->actor(), $this->input(
+            [new ComprobanteLineaInput('Servicio', '1', '100', 0, umed: 1)],
+            tipo: 19,
+            moneda: 'PES',
+            cotizacion: '1.0000',
+            exportacion: new \App\Application\Facturacion\ExportacionInput(1, '1', 'FOB', null),
+        ));
+    }
+
+    public function testFacturaEValidaLosCamposDeOperacion(): void
+    {
+        $casos = [
+            'incoterm obligatorio para bienes' => [new \App\Application\Facturacion\ExportacionInput(1, '1', null, null), 'incoterm'],
+            'fecha de pago obligatoria para servicios' => [new \App\Application\Facturacion\ExportacionInput(2, '1', null, null), 'fecha de pago'],
+            'fecha de pago no anterior' => [new \App\Application\Facturacion\ExportacionInput(2, '1', null, null, fechaPago: new DateTimeImmutable('2026-12-10')), 'anterior a la fecha'],
+            'idioma válido' => [new \App\Application\Facturacion\ExportacionInput(1, '1', 'FOB', null, idiomaCbte: 9), 'idioma'],
+            'permiso solo N para bienes' => [new \App\Application\Facturacion\ExportacionInput(1, '1', 'FOB', null, permisoExistente: 'S'), 'permiso'],
+            'forma de pago obligatoria' => [new \App\Application\Facturacion\ExportacionInput(1, '', 'FOB', null), 'forma de pago'],
+        ];
+
+        foreach ($casos as $nombre => [$exportacion, $mensaje]) {
+            try {
+                $this->preparer()->execute($this->actor(), $this->input(
+                    [new ComprobanteLineaInput('Servicio', '1', '100', 0, umed: 1)],
+                    tipo: 19,
+                    moneda: 'DOL',
+                    cotizacion: '1191.7390',
+                    exportacion: $exportacion,
+                ));
+                self::fail('Debió rechazar: ' . $nombre);
+            } catch (DomainException $exception) {
+                self::assertStringContainsString($mensaje, $exception->getMessage(), $nombre);
+            }
+        }
+    }
+
+    public function testFacturaEExigeUnidadDeMedidaPorRenglonYNoPideFechasDeServicio(): void
+    {
+        try {
+            $this->preparer()->execute($this->actor(), $this->input(
+                [new ComprobanteLineaInput('Servicio', '1', '100', 0)],
+                tipo: 19,
+                moneda: 'DOL',
+                cotizacion: '1191.7390',
+                exportacion: new \App\Application\Facturacion\ExportacionInput(2, '1', null, null, fechaPago: new DateTimeImmutable('2026-12-20')),
+            ));
+            self::fail('La Factura E sin unidad de medida no debe prepararse.');
+        } catch (DomainException $exception) {
+            self::assertStringContainsString('unidad de medida', $exception->getMessage());
+        }
+
+        $command = $this->preparer()->execute($this->actor(), $this->input(
+            [new ComprobanteLineaInput('Servicio', '1', '100', 0, umed: 2)],
+            tipo: 19,
+            concepto: 2,
+            moneda: 'DOL',
+            cotizacion: '1191.7390',
+            exportacion: new \App\Application\Facturacion\ExportacionInput(2, '1', null, null, fechaPago: new DateTimeImmutable('2026-12-20')),
+        ));
+
+        self::assertSame(2, $command->concepto);
+        self::assertNull($command->fechaServicioDesde);
+        self::assertNull($command->fechaServicioHasta);
+        self::assertNull($command->fechaVencimientoPago);
+    }
+
+    public function testUnComprobanteQueNoEsFacturaERechazaDatosDeExportacion(): void
+    {
+        try {
+            $this->preparer()->execute($this->actor(), $this->input(
+                [new ComprobanteLineaInput('Servicio', '1', '100', 2)],
+                tipo: 6,
+                exportacion: new \App\Application\Facturacion\ExportacionInput(1, '1', 'FOB', null),
+            ));
+            self::fail('Los datos de exportación no aplican a una Factura B.');
+        } catch (DomainException $exception) {
+            self::assertStringContainsString('solo aplican a una Factura E', $exception->getMessage());
+        }
+
+        $this->expectException(DomainException::class);
+        $this->expectExceptionMessage('renglones solo aplican a una Factura E');
+
+        $this->preparer()->execute($this->actor(), $this->input(
+            [new ComprobanteLineaInput('Servicio', '1', '100', 2, umed: 1)],
+            tipo: 6,
+        ));
+    }
+
     private function preparer(): PrepararEmisionComprobante
     {
         return new PrepararEmisionComprobante(new FacturacionReadModelStub());
@@ -323,6 +471,7 @@ final class PrepararEmisionComprobanteTest extends TestCase
         string $moneda = 'PES',
         string $cotizacion = '1.0000',
         ?string $observaciones = null,
+        ?\App\Application\Facturacion\ExportacionInput $exportacion = null,
     ): ComprobanteEmisionInput {
         return new ComprobanteEmisionInput(
             clienteId: 10,
@@ -338,6 +487,7 @@ final class PrepararEmisionComprobanteTest extends TestCase
             fechaServicioHasta: $hasta,
             fechaVencimientoPago: $vencimiento,
             observaciones: $observaciones,
+            exportacion: $exportacion,
         );
     }
 }

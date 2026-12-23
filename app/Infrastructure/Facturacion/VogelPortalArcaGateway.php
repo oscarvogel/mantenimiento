@@ -8,11 +8,15 @@ use App\Application\Facturacion\ArcaConfigurationException;
 use App\Application\Facturacion\ArcaUnavailableException;
 use App\Application\Facturacion\AutorizacionResult;
 use App\Application\Facturacion\ComprobanteParaAutorizar;
+use App\Application\Facturacion\ExportacionParaAutorizar;
 use App\Application\Facturacion\FacturacionConnection;
+use App\Application\Facturacion\ParametrosExportacion;
 use App\Application\Facturacion\Port\ArcaGateway;
+use App\Application\Facturacion\Port\ExportacionParametrosReader;
 use App\Application\Facturacion\Port\FacturacionConnectionStore;
 use CodeIgniter\HTTP\CURLRequest;
 use DateTimeImmutable;
+use InvalidArgumentException;
 use Throwable;
 
 /**
@@ -27,7 +31,7 @@ use Throwable;
  * La API key de la empresa viaja unicamente en el header `X-API-Key`: nunca
  * en el body, nunca en un mensaje de excepcion ni en un resultado.
  */
-final class VogelPortalArcaGateway implements ArcaGateway
+final class VogelPortalArcaGateway implements ArcaGateway, ExportacionParametrosReader
 {
     public function __construct(
         private readonly FacturacionConnectionStore $connections,
@@ -149,6 +153,58 @@ final class VogelPortalArcaGateway implements ArcaGateway
         return $this->resultFromOkBody($body, $externalReference, $connection->apiKey);
     }
 
+    public function parameters(int $companyId): ParametrosExportacion
+    {
+        $connection = $this->connectionFor($companyId);
+        $url = rtrim($connection->baseUrl, '/')
+            . '/api/v1/facturacion/exportacion/parametros?environment='
+            . rawurlencode($connection->ambiente);
+
+        try {
+            $response = $this->client()->get($url, [
+                'timeout' => max(1, $connection->timeoutSegundos),
+                'http_errors' => false,
+                'headers' => [
+                    'Accept' => 'application/json',
+                    'X-API-Key' => $connection->apiKey,
+                ],
+            ]);
+        } catch (Throwable $exception) {
+            $detail = $this->sanitize($exception->getMessage(), $connection->apiKey);
+            throw new ArcaUnavailableException(
+                'No se pudo contactar el portal de facturacion para obtener los parametros de exportacion.'
+                . ($detail === '' ? '' : ' Detalle: ' . $detail),
+                0,
+                $exception,
+            );
+        }
+
+        $statusCode = $response->getStatusCode();
+        $body = $this->decode((string) $response->getBody());
+
+        if ($statusCode === 200) {
+            return $this->parametrosFromOkBody($body);
+        }
+
+        if (in_array($statusCode, [400, 401, 403], true)) {
+            throw new ArcaConfigurationException(
+                $this->parametrosConfigMessage($statusCode, $body, $connection->apiKey)
+            );
+        }
+
+        $detail = $body !== null ? $this->portalMessage($body, $connection->apiKey) : null;
+        $mensaje = match ($statusCode) {
+            422 => 'El portal rechazo la solicitud de parametros de exportacion.',
+            503 => 'El portal de facturacion no pudo comunicarse con ARCA.',
+            default => 'El portal de facturacion respondio de forma inesperada al pedir los parametros de exportacion'
+                . ' (HTTP ' . $statusCode . ').',
+        };
+
+        throw new ArcaUnavailableException(
+            $mensaje . ($detail === null || $detail === '' ? '' : ' Detalle: ' . $detail)
+        );
+    }
+
     private function client(): CURLRequest
     {
         return $this->httpClient ?? service('curlrequest');
@@ -182,6 +238,8 @@ final class VogelPortalArcaGateway implements ArcaGateway
             'condicion_iva_receptor_id' => $comprobante->condicionIvaReceptorId,
         ];
 
+        $esExportacion = $comprobante->tipoComprobante === 19;
+
         $payload = [
             'environment' => $connection->ambiente,
             'pto_vta' => $comprobante->puntoVenta,
@@ -212,23 +270,33 @@ final class VogelPortalArcaGateway implements ArcaGateway
                     $comprobante->alicuotasIva,
                 )
                 : [],
-            'tributos' => array_map(
-                static fn (array $tributo): array => [
-                    'id' => (int) $tributo['id'],
-                    'desc' => (string) $tributo['descripcion'],
-                    'base_imp' => (string) $tributo['baseImponible'],
-                    'alic' => (string) $tributo['alicuota'],
-                    'importe' => (string) $tributo['importe'],
-                ],
-                $comprobante->tributos,
-            ),
+            'tributos' => $esExportacion
+                ? []
+                : array_map(
+                    static fn (array $tributo): array => [
+                        'id' => (int) $tributo['id'],
+                        'desc' => (string) $tributo['descripcion'],
+                        'base_imp' => (string) $tributo['baseImponible'],
+                        'alic' => (string) $tributo['alicuota'],
+                        'importe' => (string) $tributo['importe'],
+                    ],
+                    $comprobante->tributos,
+                ),
             'metadata' => (object) [],
         ];
 
+        if ($esExportacion) {
+            if ($comprobante->exportacion === null) {
+                throw new InvalidArgumentException('La Factura E necesita los datos de exportacion.');
+            }
+            $payload['exportacion'] = $this->exportacionPayload($comprobante->exportacion);
+        }
+
         // ARCA exige el período del servicio y el vencimiento del pago con
         // concepto 2 o 3 (rechazo 10049). Con concepto 1 se ignoran y no se
-        // envían, tal como indica el contrato del portal.
-        if (in_array($comprobante->concepto, [2, 3], true)) {
+        // envían, tal como indica el contrato del portal. La Factura E
+        // tampoco envía fechas de servicio aunque el concepto sea 2 o 3.
+        if (in_array($comprobante->concepto, [2, 3], true) && ! $esExportacion) {
             $payload['fch_serv_desde'] = $comprobante->fechaServicioDesde?->format('Ymd');
             $payload['fch_serv_hasta'] = $comprobante->fechaServicioHasta?->format('Ymd');
             $payload['fch_vto_pago'] = $comprobante->fechaVencimientoPago?->format('Ymd');
@@ -267,7 +335,138 @@ final class VogelPortalArcaGateway implements ArcaGateway
      */
     private function discriminaIva(int $tipoComprobante): bool
     {
-        return ! in_array($tipoComprobante, [11, 12, 13], true);
+        return ! in_array($tipoComprobante, [11, 12, 13, 19], true);
+    }
+
+    /**
+     * Bloque `exportacion` del contrato del portal para la Factura E.
+     *
+     * @return array<string,mixed>
+     */
+    private function exportacionPayload(ExportacionParaAutorizar $exportacion): array
+    {
+        $payload = [
+            'tipo_expo' => $exportacion->tipoExpo,
+            'dst_cmp' => $exportacion->dstCmp,
+            'domicilio_cliente' => $exportacion->domicilioCliente,
+        ];
+
+        if ($exportacion->cuitPaisCliente !== null && trim($exportacion->cuitPaisCliente) !== '') {
+            $payload['cuit_pais_cliente'] = $exportacion->cuitPaisCliente;
+        }
+
+        if ($exportacion->idImpositivo !== null && trim($exportacion->idImpositivo) !== '') {
+            $payload['id_impositivo'] = $exportacion->idImpositivo;
+        }
+
+        $payload['forma_pago'] = $exportacion->formaPago;
+
+        if ($exportacion->incoterms !== null && trim($exportacion->incoterms) !== '') {
+            $payload['incoterms'] = $exportacion->incoterms;
+        }
+
+        if ($exportacion->incotermsDs !== null && trim($exportacion->incotermsDs) !== '') {
+            $payload['incoterms_ds'] = $exportacion->incotermsDs;
+        }
+
+        $payload['idioma_cbte'] = $exportacion->idiomaCbte;
+
+        if ($exportacion->fechaPago !== null && trim($exportacion->fechaPago) !== '') {
+            $payload['fecha_pago'] = $exportacion->fechaPago;
+        }
+
+        $payload['permiso_existente'] = $exportacion->tipoExpo === 1 ? 'N' : '';
+
+        $items = [];
+        foreach ($exportacion->items as $item) {
+            $fila = [
+                'descripcion' => $item['descripcion'],
+                'cantidad' => $item['cantidad'],
+                'precio_unitario' => $item['precioUnitario'],
+                'umed' => $item['umed'],
+            ];
+
+            if ($item['codigo'] !== null && trim($item['codigo']) !== '') {
+                $fila['codigo'] = $item['codigo'];
+            }
+
+            $fila['bonificacion'] = $item['bonificacion'];
+            $items[] = $fila;
+        }
+
+        $payload['items'] = $items;
+
+        return $payload;
+    }
+
+    /** @param array<string,mixed>|null $body */
+    private function parametrosFromOkBody(?array $body): ParametrosExportacion
+    {
+        if ($body === null) {
+            throw new ArcaUnavailableException('El portal de facturacion devolvio parametros de exportacion ilegibles.');
+        }
+
+        $dol = $body['dol_quotation'] ?? null;
+        if ((! is_string($dol) && ! is_int($dol) && ! is_float($dol)) || trim((string) $dol) === '') {
+            throw new ArcaUnavailableException('El portal de facturacion devolvio parametros de exportacion ilegibles.');
+        }
+
+        return new ParametrosExportacion(
+            countries: $this->catalogoParametros($body['countries'] ?? null),
+            units: $this->catalogoParametros($body['units'] ?? null),
+            incoterms: $this->catalogoParametros($body['incoterms'] ?? null),
+            languages: $this->catalogoParametros($body['languages'] ?? null),
+            dolQuotation: trim((string) $dol),
+        );
+    }
+
+    /**
+     * @return list<array{codigo:string,descripcion:string}>
+     */
+    private function catalogoParametros(mixed $valor): array
+    {
+        if (! is_array($valor) || ! array_is_list($valor)) {
+            throw new ArcaUnavailableException('El portal de facturacion devolvio parametros de exportacion ilegibles.');
+        }
+
+        $resultado = [];
+        foreach ($valor as $item) {
+            if (
+                ! is_array($item)
+                || ! array_key_exists('codigo', $item)
+                || ! array_key_exists('descripcion', $item)
+                || ! is_scalar($item['codigo'])
+                || ! is_scalar($item['descripcion'])
+            ) {
+                throw new ArcaUnavailableException(
+                    'El portal de facturacion devolvio parametros de exportacion ilegibles.'
+                );
+            }
+
+            $resultado[] = [
+                'codigo' => (string) $item['codigo'],
+                'descripcion' => (string) $item['descripcion'],
+            ];
+        }
+
+        return $resultado;
+    }
+
+    /** @param array<string,mixed>|null $body */
+    private function parametrosConfigMessage(int $statusCode, ?array $body, string $apiKey): string
+    {
+        if ($statusCode === 401) {
+            return 'La clave de facturacion de la empresa fue rechazada por el portal.';
+        }
+
+        if ($statusCode === 403) {
+            return 'La clave de facturacion de la empresa no tiene permiso para consultar los parametros de exportacion en el portal.';
+        }
+
+        $detail = $body !== null ? $this->portalMessage($body, $apiKey) : null;
+
+        return 'El portal rechazo la solicitud de parametros de exportacion por datos invalidos.'
+            . ($detail === null || $detail === '' ? '' : ' Detalle: ' . $detail);
     }
 
     /** @return array<string, mixed>|null */

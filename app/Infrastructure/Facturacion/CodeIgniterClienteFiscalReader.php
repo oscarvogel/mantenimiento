@@ -30,7 +30,11 @@ final class CodeIgniterClienteFiscalReader implements ClienteFiscalReader
         }
 
         $row = $this->database->table('clientes')
-            ->select('id, nombre, identificacion_fiscal, identificacion_fiscal_tipo, condicion_iva_receptor_id')
+            ->select(
+                'id, nombre, identificacion_fiscal, identificacion_fiscal_tipo, condicion_iva_receptor_id, '
+                . 'pais_exportacion_codigo, pais_exportacion_nombre, domicilio_exportacion, direccion, '
+                . 'cuit_pais_cliente, id_impositivo_extranjero'
+            )
             ->where('empresa_id', $companyId)
             ->where('id', $clienteId)
             ->where('deleted_at', null)
@@ -47,6 +51,12 @@ final class CodeIgniterClienteFiscalReader implements ClienteFiscalReader
             identificacionFiscal: $row['identificacion_fiscal'] === null ? null : (string) $row['identificacion_fiscal'],
             identificacionFiscalTipo: $row['identificacion_fiscal_tipo'] === null ? null : (int) $row['identificacion_fiscal_tipo'],
             condicionIvaReceptorId: $row['condicion_iva_receptor_id'] === null ? null : (int) $row['condicion_iva_receptor_id'],
+            paisExportacionCodigo: ($row['pais_exportacion_codigo'] ?? null) === null ? null : (string) $row['pais_exportacion_codigo'],
+            paisExportacionNombre: ($row['pais_exportacion_nombre'] ?? null) === null ? null : (string) $row['pais_exportacion_nombre'],
+            domicilioExportacion: ($row['domicilio_exportacion'] ?? null) === null ? null : (string) $row['domicilio_exportacion'],
+            direccion: ($row['direccion'] ?? null) === null ? null : (string) $row['direccion'],
+            cuitPaisCliente: ($row['cuit_pais_cliente'] ?? null) === null ? null : (string) $row['cuit_pais_cliente'],
+            idImpositivoExtranjero: ($row['id_impositivo_extranjero'] ?? null) === null ? null : (string) $row['id_impositivo_extranjero'],
         );
     }
 }

@@ -12,6 +12,7 @@ use App\Application\Facturacion\DetalleComprobanteInput;
 use App\Application\Facturacion\EmitirComprobante;
 use App\Application\Facturacion\EmitirComprobanteCommand;
 use App\Application\Facturacion\EmisorFiscal;
+use App\Application\Facturacion\ExportacionInput;
 use App\Application\Facturacion\FacturacionConnection;
 use App\Application\Identity\ActorContext;
 use App\Domain\Facturacion\Comprobante;
@@ -405,6 +406,127 @@ final class EmitirComprobanteTest extends TestCase
         self::assertNull($enviado->fechaVencimientoPago);
     }
 
+    public function testEmiteFacturaEConDatosDelClienteExteriorYRechazaSiElClienteNoEsDelExterior(): void
+    {
+        $clientes = new InMemoryClienteFiscalReader();
+        $clientes->registrar(7, $this->clienteExterior());
+        [$caso, $repositorio, $arca] = $this->armar(clientes: $clientes);
+        $arca->encolarAutorizacion($this->autorizado('fact-e-1'));
+
+        $resultado = $caso->execute($this->actor(), $this->comandoFacturaE('fact-e-1'));
+
+        self::assertSame(Comprobante::AUTORIZADO, $resultado->estado);
+        $enviado = $arca->authorizeCalls[0];
+        self::assertSame(19, $enviado->tipoComprobante);
+        self::assertSame('DOL', $enviado->moneda);
+        self::assertSame(9, $enviado->condicionIvaReceptorId);
+        self::assertSame([], $enviado->alicuotasIva);
+        self::assertSame('0.00', $enviado->impIva);
+        self::assertSame('90.00', $enviado->impNeto);
+        self::assertSame('90.00', $enviado->impTotal);
+        self::assertSame(99, $enviado->docTipo, 'Sin documento local válido viaja 99.');
+        self::assertSame('0', $enviado->docNro);
+        self::assertNotNull($enviado->exportacion);
+        self::assertSame(1, $enviado->exportacion->tipoExpo);
+        self::assertSame(200, $enviado->exportacion->dstCmp);
+        self::assertSame('Paraguay', $enviado->exportacion->dstCmpNombre);
+        self::assertSame('Avda. Mariscal López 1234', $enviado->exportacion->domicilioCliente);
+        self::assertSame('800123456', $enviado->exportacion->cuitPaisCliente);
+        self::assertNull($enviado->exportacion->idImpositivo);
+        self::assertSame('N', $enviado->exportacion->permisoExistente);
+        self::assertCount(1, $enviado->exportacion->items);
+        self::assertSame('Servicio exportado', $enviado->exportacion->items[0]['descripcion']);
+        self::assertSame('1.0000', $enviado->exportacion->items[0]['cantidad']);
+        self::assertSame('100.0000', $enviado->exportacion->items[0]['precioUnitario']);
+        self::assertSame(1, $enviado->exportacion->items[0]['umed']);
+        self::assertSame('COD-1', $enviado->exportacion->items[0]['codigo']);
+        self::assertSame('10.00', $enviado->exportacion->items[0]['bonificacion']);
+
+        $persistido = $repositorio->findForUpdate(7, $resultado->comprobanteId);
+        self::assertNotNull($persistido?->exportacion());
+        self::assertSame(1, $persistido?->renglones()[0]->umed());
+
+        $noExterior = new InMemoryClienteFiscalReader();
+        $noExterior->registrar(7, $this->clienteExterior(['condicionIvaReceptorId' => 5]));
+        [$casoError, $repoError, $arcaError] = $this->armar(clientes: $noExterior);
+        try {
+            $casoError->execute($this->actor(), $this->comandoFacturaE('fact-e-no-exterior'));
+            self::fail('La Factura E exige condición de IVA Cliente del Exterior.');
+        } catch (DomainException $exception) {
+            self::assertStringContainsString('clientes del exterior', $exception->getMessage());
+            self::assertSame(0, $repoError->count());
+            self::assertCount(0, $arcaError->authorizeCalls);
+        }
+    }
+
+    public function testFacturaERechazaClienteExteriorIncompleto(): void
+    {
+        $sinPais = new InMemoryClienteFiscalReader();
+        $sinPais->registrar(7, $this->clienteExterior(['paisExportacionCodigo' => null]));
+        [$caso, $repositorio, $arca] = $this->armar(clientes: $sinPais);
+
+        try {
+            $caso->execute($this->actor(), $this->comandoFacturaE('fact-e-sin-pais'));
+            self::fail('Sin país destino no se emite Factura E.');
+        } catch (DomainException $exception) {
+            self::assertStringContainsString('país destino', $exception->getMessage());
+            self::assertSame(0, $repositorio->count());
+            self::assertCount(0, $arca->authorizeCalls);
+        }
+
+        $sinDomicilio = new InMemoryClienteFiscalReader();
+        $sinDomicilio->registrar(7, $this->clienteExterior(['domicilioExportacion' => null, 'direccion' => null]));
+        [$caso, $repositorio, $arca] = $this->armar(clientes: $sinDomicilio);
+
+        try {
+            $caso->execute($this->actor(), $this->comandoFacturaE('fact-e-sin-domicilio'));
+            self::fail('Sin domicilio no se emite Factura E.');
+        } catch (DomainException $exception) {
+            self::assertStringContainsString('domicilio', $exception->getMessage());
+            self::assertSame(0, $repositorio->count());
+            self::assertCount(0, $arca->authorizeCalls);
+        }
+    }
+
+    public function testFacturaEUsaElDocumentoValidoDelClienteYEsIdempotente(): void
+    {
+        $clientes = new InMemoryClienteFiscalReader();
+        $clientes->registrar(7, $this->clienteExterior([
+            'identificacionFiscalTipo' => 80,
+            'identificacionFiscal' => '30-71234567-8',
+            'cuitPaisCliente' => null,
+            'idImpositivoExtranjero' => null,
+        ]));
+        [$caso, $repositorio, $arca] = $this->armar(clientes: $clientes);
+        $arca->encolarAutorizacion($this->autorizado('fact-e-doc'));
+
+        $primero = $caso->execute($this->actor(), $this->comandoFacturaE('fact-e-doc'));
+        $segundo = $caso->execute($this->actor(), $this->comandoFacturaE('fact-e-doc'));
+
+        self::assertFalse($primero->existente);
+        self::assertTrue($segundo->existente);
+        self::assertSame(1, $repositorio->count());
+        self::assertCount(1, $arca->authorizeCalls);
+        $enviado = $arca->authorizeCalls[0];
+        self::assertSame(80, $enviado->docTipo);
+        self::assertSame('30712345678', $enviado->docNro);
+        self::assertSame('30-71234567-8', $enviado->exportacion?->idImpositivo);
+    }
+
+    public function testFacturaERechazadaSeGuardaComoResultado(): void
+    {
+        $clientes = new InMemoryClienteFiscalReader();
+        $clientes->registrar(7, $this->clienteExterior());
+        [$caso, $repositorio, $arca] = $this->armar(clientes: $clientes);
+        $arca->encolarAutorizacion($this->rechazado('fact-e-rechazo'));
+
+        $resultado = $caso->execute($this->actor(), $this->comandoFacturaE('fact-e-rechazo'));
+
+        self::assertSame(Comprobante::RECHAZADO, $resultado->estado);
+        self::assertSame(1, $repositorio->count());
+        self::assertNull($resultado->cae);
+    }
+
     /**
      * @return array{EmitirComprobante, InMemoryComprobanteRepository, GuionArcaGateway}
      */
@@ -483,6 +605,71 @@ final class EmitirComprobanteTest extends TestCase
             fechaServicioHasta: $hasta,
             fechaVencimientoPago: $vencimientoPago,
             observaciones: $observaciones,
+        );
+    }
+
+    /** @param array<string,mixed> $overrides */
+    private function clienteExterior(array $overrides = []): ClienteFiscal
+    {
+        $valores = array_merge([
+            'id' => 5,
+            'nombre' => 'Exportadora Sur SRL',
+            'identificacionFiscal' => null,
+            'identificacionFiscalTipo' => null,
+            'condicionIvaReceptorId' => 9,
+            'paisExportacionCodigo' => '200',
+            'paisExportacionNombre' => 'Paraguay',
+            'domicilioExportacion' => 'Avda. Mariscal López 1234',
+            'direccion' => null,
+            'cuitPaisCliente' => '800123456',
+            'idImpositivoExtranjero' => null,
+        ], $overrides);
+
+        return new ClienteFiscal(
+            $valores['id'],
+            $valores['nombre'],
+            $valores['identificacionFiscal'],
+            $valores['identificacionFiscalTipo'],
+            $valores['condicionIvaReceptorId'],
+            $valores['paisExportacionCodigo'],
+            $valores['paisExportacionNombre'],
+            $valores['domicilioExportacion'],
+            $valores['direccion'],
+            $valores['cuitPaisCliente'],
+            $valores['idImpositivoExtranjero'],
+        );
+    }
+
+    private function comandoFacturaE(string $referencia = 'fact-e-1'): EmitirComprobanteCommand
+    {
+        return new EmitirComprobanteCommand(
+            clienteId: 5,
+            tipoComprobante: 19,
+            puntoVenta: 1,
+            fecha: new DateTimeImmutable('2026-12-11'),
+            referenciaExterna: $referencia,
+            renglones: [
+                new DetalleComprobanteInput(
+                    'Servicio exportado',
+                    '1.0000',
+                    '100.0000',
+                    null,
+                    '0.000',
+                    alicuotaIvaCodigoArca: 3,
+                    umed: 1,
+                    codigoExportacion: 'COD-1',
+                    bonificacion: '10.00',
+                ),
+            ],
+            concepto: 1,
+            moneda: 'DOL',
+            cotizacion: '1191.7390',
+            exportacion: new ExportacionInput(
+                tipoExpo: 1,
+                formaPago: '1',
+                incoterms: 'FOB',
+                incotermsDs: 'Puerto',
+            ),
         );
     }
 

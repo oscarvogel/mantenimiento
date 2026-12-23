@@ -43,6 +43,66 @@ final class GenerateComprobantePdfTest extends TestCase
         self::assertSame(200, $qr['importe']);
     }
 
+    public function testFacturaEUsaElQrConTipo19MonedaDolYFallbackSinDocumento(): void
+    {
+        $ficha = $this->fichaConSnapshot([
+            'tipo_comprobante' => 19,
+            'tipo_label' => 'Factura E',
+            'moneda' => 'DOL',
+            'cotizacion' => '1191.7390',
+            'imp_neto' => '90.00',
+            'imp_iva' => '0.00',
+            'imp_total' => '90.00',
+            'cliente' => [
+                'tipo_documento' => null,
+                'documento' => null,
+                'condicion_iva_id' => 9,
+                'condicion_iva_label' => 'Cliente del Exterior',
+            ],
+            'exportacion' => [
+                'tipo_expo' => 1,
+                'tipo_expo_label' => 'Bienes',
+                'dst_cmp' => 200,
+                'dst_cmp_nombre' => 'Paraguay',
+                'domicilio_cliente' => 'Asunción',
+                'forma_pago' => '1',
+                'incoterms' => 'FOB',
+                'incoterms_ds' => null,
+                'idioma_cbte' => 1,
+                'idioma_label' => 'Español',
+                'fecha_pago' => null,
+                'permiso_existente' => 'N',
+            ],
+            'renglones' => [[
+                'id' => 1,
+                'secuencia' => 1,
+                'descripcion' => 'Servicio exportado',
+                'cantidad' => '1.0000',
+                'precio_unitario' => '90.0000',
+                'importe' => '90.00',
+                'alicuota_iva_id' => null,
+                'alicuota_nombre' => null,
+                'alicuota_porcentaje' => '0.000',
+                'umed' => 1,
+                'codigo_exportacion' => 'COD-1',
+                'bonificacion' => '0.00',
+            ]],
+        ]);
+        $renderer = new ComprobantePdfRendererFake();
+        $caso = $this->caso($ficha, renderer: $renderer);
+
+        $caso->execute($this->actor(), 2);
+
+        $json = base64_decode(urldecode(substr($renderer->recibido['qr_url'], strlen('https://www.afip.gob.ar/fe/qr/?p='))), true);
+        $qr = json_decode((string) $json, true);
+        self::assertSame(19, $qr['tipoCmp']);
+        self::assertSame('DOL', $qr['moneda']);
+        self::assertSame(99, $qr['tipoDocRec']);
+        self::assertSame(0, $qr['nroDocRec']);
+        self::assertSame('Factura E', $renderer->recibido['comprobante']['tipo_label']);
+        self::assertSame('Bienes', $renderer->recibido['comprobante']['exportacion']['tipo_expo_label']);
+    }
+
     public function testNoImprimeUnComprobantePendienteORechazado(): void
     {
         foreach (['PENDIENTE', 'RECHAZADO', 'BORRADOR', 'ERROR'] as $estado) {

@@ -20,6 +20,12 @@ final readonly class ClienteFiscal
         public ?string $identificacionFiscal,
         public ?int $identificacionFiscalTipo,
         public ?int $condicionIvaReceptorId,
+        public ?string $paisExportacionCodigo = null,
+        public ?string $paisExportacionNombre = null,
+        public ?string $domicilioExportacion = null,
+        public ?string $direccion = null,
+        public ?string $cuitPaisCliente = null,
+        public ?string $idImpositivoExtranjero = null,
     ) {
     }
 }
