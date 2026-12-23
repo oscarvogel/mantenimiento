@@ -64,6 +64,57 @@ describe('cierre comercial', () => {
     wrapper.unmount()
   })
 
+  it('ofrece formalizar con la factura electrónica vinculada y prellena el formulario', async () => {
+    const comprobante = {
+      id: 71, tipo: 'FACTURA_A', punto_venta: 1, numero: 18, numero_documento: '0001-00000018',
+      fecha: '2026-12-23', moneda: 'ARS', cotizacion: null,
+      importe_neto_tramo: 500000, importe_neto_total: 500000, importe_total: 605000,
+      importe_proporcional: false, importe_sugerido: 605000,
+    }
+    const row = { ...pendingLeg, comprobante }
+    const wrapper = mount(TripCommercialClosingPage, { props: { data: queueData({ rows: [row] }) }, attachTo: document.body })
+
+    expect(wrapper.get('[data-testid="closing-row-9"]').findAll('button').map((button) => button.text())).toEqual(['Formalizar con factura electrónica', 'No cobrable'])
+    expect(wrapper.get('[data-testid="closing-card-9"]').findAll('button').map((button) => button.text())).toEqual(['Formalizar con factura electrónica', 'No cobrable'])
+
+    await wrapper.findAll('button').find((button) => button.text() === 'Formalizar con factura electrónica').trigger('click')
+    await nextTick()
+
+    const form = wrapper.get('[data-testid="formalize-form"]')
+    expect(form.get('select[name="modalidad"]').element.value).toBe('FACTURA_EMITIDA')
+    expect(form.get('select[name="documento_tipo"]').element.value).toBe('FACTURA_A')
+    expect(form.get('input[name="documento_numero"]').element.value).toBe('0001-00000018')
+    expect(form.get('input[name="documento_fecha"]').element.value).toBe('2026-12-23')
+    expect(form.get('select[name="moneda"]').element.value).toBe('ARS')
+    expect(form.find('input[name="cotizacion"]').exists()).toBe(false)
+    expect(form.get('input[name="importe"]').element.value).toBe('605000')
+    expect(form.get('input[name="comprobante_id"]').element.value).toBe('71')
+    expect(wrapper.get('[data-testid="formalize-invoice-source"]').text()).toContain('Factura electrónica autorizada: Factura A 0001-00000018 · 23/12/2026')
+
+    await form.get('select[name="modalidad"]').setValue('MEMO_AUTORIZADO')
+    expect(form.find('input[name="comprobante_id"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('aclara cuando el importe sugerido es proporcional al neto facturado del tramo', async () => {
+    const comprobante = {
+      id: 72, tipo: 'FACTURA_B', punto_venta: 1, numero: 19, numero_documento: '0001-00000019',
+      fecha: '2026-12-23', moneda: 'ARS', cotizacion: null,
+      importe_neto_tramo: 300000, importe_neto_total: 500000, importe_total: 605000,
+      importe_proporcional: true, importe_sugerido: 363000,
+    }
+    const wrapper = mount(TripCommercialClosingPage, { props: { data: queueData({ rows: [{ ...pendingLeg, comprobante }] }) }, attachTo: document.body })
+    await wrapper.findAll('button').find((button) => button.text() === 'Formalizar con factura electrónica').trigger('click')
+    await nextTick()
+
+    const form = wrapper.get('[data-testid="formalize-form"]')
+    expect(form.get('input[name="importe"]').element.value).toBe('363000')
+    const notice = wrapper.get('[data-testid="formalize-invoice-source"]')
+    expect(notice.text()).toContain('Factura electrónica autorizada: Factura B 0001-00000019 · 23/12/2026')
+    expect(notice.text()).toContain('parte proporcional del total de la factura según el neto facturado del tramo')
+    wrapper.unmount()
+  })
+
   it('formaliza con la cotización vigente sugerida y muestra el cargo en ARS', async () => {
     const wrapper = mount(TripCommercialClosingPage, { props: { data: queueData() }, attachTo: document.body })
     await wrapper.findAll('button').find((button) => button.text() === 'Formalizar').trigger('click')

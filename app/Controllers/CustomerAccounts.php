@@ -58,6 +58,7 @@ final class CustomerAccounts extends BaseController
                 $this->currency(),
                 $this->optionalRate(),
                 $this->text('observaciones', 500),
+                $this->optionalPositiveInt('comprobante_id', 'El comprobante indicado no es válido.'),
             );
             service('formalizeLegCharge')->execute($this->actor(), $command);
 
@@ -358,6 +359,19 @@ final class CustomerAccounts extends BaseController
         $value = trim((string) $this->request->getPost($key));
 
         return $value === '' ? null : mb_substr($value, 0, $max);
+    }
+
+    private function optionalPositiveInt(string $key, string $message): ?int
+    {
+        $raw = trim((string) $this->request->getPost($key));
+        if ($raw === '') {
+            return null;
+        }
+        if (preg_match('/^[1-9][0-9]*$/', $raw) !== 1 || filter_var($raw, FILTER_VALIDATE_INT) === false) {
+            throw new DomainException($message);
+        }
+
+        return (int) $raw;
     }
 
     private function actor(): ActorContext

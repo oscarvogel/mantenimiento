@@ -18,6 +18,7 @@ final readonly class FormalizeLegChargeCommand
         public string $currency,
         public ?float $exchangeRate,
         public ?string $notes = null,
+        public ?int $invoiceComprobanteId = null,
     ) {
     }
 }

@@ -58,19 +58,37 @@ const estimate = (row) => {
 // Formalizar
 const formalizeDialog = ref(null)
 const selected = ref(null)
+const sourceComprobanteId = ref(null)
 const form = ref({})
+const invoiceTypeLabel = (type) => String(type ?? '').replace('_', ' ').replace('FACTURA', 'Factura')
 const openFormalize = (row) => {
   selected.value = row
-  const currency = row.moneda ?? 'ARS'
-  form.value = {
-    modalidad: 'MEMO_AUTORIZADO',
-    documento_fecha: today(),
-    documento_numero: '',
-    documento_tipo: 'FACTURA_A',
-    importe: row.flete_estimado ?? '',
-    moneda: currency,
-    cotizacion: currency === 'ARS' ? '' : (currentRates.value[currency] ?? ''),
-    observaciones: '',
+  const comprobante = row.comprobante ?? null
+  if (comprobante) {
+    sourceComprobanteId.value = comprobante.id
+    form.value = {
+      modalidad: 'FACTURA_EMITIDA',
+      documento_fecha: comprobante.fecha,
+      documento_tipo: comprobante.tipo,
+      documento_numero: comprobante.numero_documento,
+      importe: comprobante.importe_sugerido ?? comprobante.importe_total,
+      moneda: comprobante.moneda,
+      cotizacion: comprobante.moneda === 'ARS' ? '' : (comprobante.cotizacion ?? currentRates.value[comprobante.moneda] ?? ''),
+      observaciones: '',
+    }
+  } else {
+    sourceComprobanteId.value = null
+    const currency = row.moneda ?? 'ARS'
+    form.value = {
+      modalidad: 'MEMO_AUTORIZADO',
+      documento_fecha: today(),
+      documento_numero: '',
+      documento_tipo: 'FACTURA_A',
+      importe: row.flete_estimado ?? '',
+      moneda: currency,
+      cotizacion: currency === 'ARS' ? '' : (currentRates.value[currency] ?? ''),
+      observaciones: '',
+    }
   }
   nextTick(() => formalizeDialog.value?.showModal())
 }
@@ -149,7 +167,7 @@ const openReason = (kind, row) => {
           <p v-else-if="row.motivo_no_cobrable" class="text-xs text-ink-muted">Motivo: {{ row.motivo_no_cobrable }}</p>
           <div v-if="hasActions" class="flex flex-wrap gap-2">
             <template v-if="status === 'PENDIENTE' && canFormalize">
-              <button type="button" :class="primaryButton" @click="openFormalize(row)">Formalizar</button>
+              <button type="button" :class="primaryButton" @click="openFormalize(row)">{{ row.comprobante ? 'Formalizar con factura electrónica' : 'Formalizar' }}</button>
               <button type="button" :class="secondaryButton" @click="openReason('no-cobrable', row)">No cobrable</button>
             </template>
             <template v-else-if="status === 'SIN_CLIENTE'">
@@ -194,7 +212,7 @@ const openReason = (kind, row) => {
               <td v-if="hasActions" class="whitespace-nowrap px-3 py-2">
                 <div class="flex gap-2">
                   <template v-if="status === 'PENDIENTE' && canFormalize">
-                    <button type="button" :class="primaryButton" @click="openFormalize(row)">Formalizar</button>
+                    <button type="button" :class="primaryButton" @click="openFormalize(row)">{{ row.comprobante ? 'Formalizar con factura electrónica' : 'Formalizar' }}</button>
                     <button type="button" :class="secondaryButton" @click="openReason('no-cobrable', row)">No cobrable</button>
                   </template>
                   <template v-else-if="status === 'SIN_CLIENTE'">
@@ -215,8 +233,13 @@ const openReason = (kind, row) => {
       <form v-if="selected" method="post" :action="`${links.legsBase}${selected.tramo_id}/formalizar`" class="p-5 sm:p-6" data-testid="formalize-form">
         <input type="hidden" :name="csrf.name" :value="csrf.hash" />
         <input type="hidden" name="volver" :value="data.returnTo" />
+        <input v-if="sourceComprobanteId && form.modalidad === 'FACTURA_EMITIDA'" type="hidden" name="comprobante_id" :value="sourceComprobanteId" />
         <h2 id="formalize-title" class="text-lg font-bold text-ink">Formalizar el cobro · Viaje #{{ selected.numero }} · Tramo {{ selected.orden }}</h2>
         <p class="mt-1 text-sm text-ink-muted">{{ selected.cliente }} · {{ selected.origen }} → {{ selected.destino }} · Estimado del viaje: {{ estimate(selected) }}</p>
+        <p v-if="sourceComprobanteId && selected.comprobante && form.modalidad === 'FACTURA_EMITIDA'" class="mt-4 rounded-lg border border-info/30 bg-info-subtle px-3 py-2 text-sm text-info-strong" data-testid="formalize-invoice-source">
+          Factura electrónica autorizada: {{ invoiceTypeLabel(selected.comprobante.tipo) }} {{ selected.comprobante.numero_documento }} · {{ fmtDate(selected.comprobante.fecha) }}
+          <span v-if="selected.comprobante.importe_proporcional" class="mt-1 block text-xs">El importe sugerido es la parte proporcional del total de la factura según el neto facturado del tramo. Podés ajustarlo antes de confirmar.</span>
+        </p>
 
         <div class="mt-4 grid gap-3 sm:grid-cols-2">
           <label class="block sm:col-span-2"><span class="mb-1 block text-xs font-semibold text-ink-muted">Cómo se formaliza</span>

@@ -34,8 +34,23 @@ final class GetCommercialClosingQueue
         $search = $search === null ? null : (trim($search) === '' ? null : mb_substr(trim($search), 0, 80));
         $queue = $this->readModel->commercialClosingQueue($companyId, $branchIds, $status, $search);
 
+        $rows = array_map(static function (array $row): array {
+            if (isset($row['comprobante']) && is_array($row['comprobante'])) {
+                $comprobante = $row['comprobante'];
+                $netoTotal = (float) ($comprobante['importe_neto_total'] ?? 0);
+                $netoTramo = (float) ($comprobante['importe_neto_tramo'] ?? 0);
+                $total = (float) ($comprobante['importe_total'] ?? 0);
+                $comprobante['importe_sugerido'] = $netoTotal > 0 && $netoTramo > 0
+                    ? round($total * $netoTramo / $netoTotal, 2, PHP_ROUND_HALF_UP)
+                    : $total;
+                $row['comprobante'] = $comprobante;
+            }
+
+            return $row;
+        }, $queue['rows']);
+
         $currencies = [];
-        foreach ($queue['rows'] as $row) {
+        foreach ($rows as $row) {
             $currency = strtoupper((string) ($row['moneda'] ?? 'ARS'));
             if ($currency !== 'ARS') {
                 $currencies[$currency] = $this->rates->currentRate($companyId, $currency);
@@ -45,7 +60,7 @@ final class GetCommercialClosingQueue
         return [
             'status' => $status,
             'search' => $search,
-            'rows' => $queue['rows'],
+            'rows' => $rows,
             'counts' => $queue['counts'],
             'currentRates' => $currencies,
             'modalities' => array_map(
