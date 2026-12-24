@@ -278,6 +278,114 @@ describe('panel Cierre del viaje', () => {
     const unavailable = wrapper.get('[data-testid="closing-settlement-unavailable"]').text()
     expect(unavailable).toContain('un solo chofer')
     expect(wrapper.find('[data-testid="closing-settlement-pay"]').exists()).toBe(false)
+    const action = wrapper.get('[data-testid="closing-pending-action-liquidacion"]')
+    expect(action.text()).toBe('Revisar liquidación')
+    expect(action.attributes('href')).toBe(`${detailHref}#viaje-liquidacion`)
+  })
+
+  it('la guía lleva directo a facturar los tramos del mismo cliente y vuelve al panel', async () => {
+    const { wrapper } = await mountPanel()
+    track(wrapper)
+
+    const action = wrapper.get('[data-testid="closing-pending-action-facturacion"]')
+    expect(action.element.tagName).toBe('A')
+    expect(action.text()).toBe('Facturar 2 tramos')
+    const url = new URL(action.attributes('href'), 'http://localhost')
+    expect(url.pathname).toBe('/mantenimiento/facturacion/emitir')
+    expect(url.searchParams.get('viaje')).toBe('42')
+    expect(url.searchParams.getAll('tramos[]')).toEqual(['9', '10'])
+    expect(url.searchParams.get('volver')).toBe(returnPath)
+  })
+
+  it('la guía factura solo los tramos del primer cliente facturable', async () => {
+    const payload = summary({
+      legs: [
+        leg(),
+        leg({ id: 10, orden: 2, cliente_id: 5, cliente: 'Otro Cliente', cliente_facturacion_id: 5 }),
+        leg({ id: 11, orden: 3, cliente_id: 5, cliente: 'Otro Cliente', cliente_facturacion_id: 5 }),
+      ],
+    })
+    const { wrapper } = await mountPanel(payload)
+    track(wrapper)
+
+    const action = wrapper.get('[data-testid="closing-pending-action-facturacion"]')
+    expect(action.text()).toBe('Facturar')
+    const url = new URL(action.attributes('href'), 'http://localhost')
+    expect(url.searchParams.getAll('tramos[]')).toEqual(['9'])
+    expect(url.searchParams.get('volver')).toBe(returnPath)
+  })
+
+  it('la guía enlaza al comprobante en proceso de ARCA cuando no hay tramos para facturar', async () => {
+    const payload = summary({
+      legs: [leg({
+        facturacion: { comprobante_id: 71, numero_visible: null, estado: 'PENDIENTE' },
+        puede_facturar: false,
+        cuenta_corriente: accountRow({
+          estado_comercial: 'NO_COBRABLE', estado_comercial_label: 'No cobrable', puede_formalizar: false,
+        }),
+      })],
+      facturacion: { estado: 'en_proceso', estado_label: 'En proceso', puede_emitir: true },
+    })
+    const { wrapper } = await mountPanel(payload)
+    track(wrapper)
+
+    const action = wrapper.get('[data-testid="closing-pending-action-facturacion"]')
+    expect(action.element.tagName).toBe('A')
+    expect(action.text()).toBe('Ver comprobante')
+    expect(action.attributes('href')).toBe('/mantenimiento/facturacion/71')
+  })
+
+  it('la guía formaliza el tramo pendiente directo en el diálogo', async () => {
+    const { wrapper } = await mountPanel()
+    track(wrapper)
+
+    await wrapper.get('[data-testid="closing-pending-action-cc-pendiente"]').trigger('click')
+    await nextTick()
+
+    const form = wrapper.get('[data-testid="formalize-form"]')
+    expect(form.attributes('action')).toBe('/mantenimiento/viajes/cierre-comercial/tramos/9/formalizar')
+    expect(form.get('input[name="volver"]').element.value).toBe(returnPath)
+  })
+
+  it('no ofrece formalizar en la guía sin permiso para el tramo pendiente', async () => {
+    const payload = summary({
+      legs: [leg({ cuenta_corriente: accountRow({ puede_formalizar: false }) })],
+    })
+    const { wrapper } = await mountPanel(payload)
+    track(wrapper)
+
+    expect(wrapper.find('[data-testid="closing-pending-action-cc-pendiente"]').exists()).toBe(false)
+    expect(wrapper.get('[data-testid="closing-pending-cc-pendiente"]').text())
+      .toContain('Falta formalizar tramos en la cuenta corriente del cliente.')
+  })
+
+  it('la guía enlaza el tramo sin cliente con la carga del cliente en el viaje', async () => {
+    const payload = summary({
+      legs: [leg({
+        cuenta_corriente: accountRow({
+          estado_comercial: 'SIN_CLIENTE', estado_comercial_label: 'Sin cliente', puede_formalizar: false,
+        }),
+      })],
+    })
+    const { wrapper } = await mountPanel(payload)
+    track(wrapper)
+
+    const action = wrapper.get('[data-testid="closing-pending-action-cc-sin-cliente"]')
+    expect(action.element.tagName).toBe('A')
+    expect(action.text()).toBe('Cargar cliente')
+    expect(action.attributes('href')).toBe(`${detailHref}#viaje-tramos`)
+  })
+
+  it('la guía marca pagada la liquidación directo en el modal', async () => {
+    const { wrapper } = await mountPanel()
+    track(wrapper)
+
+    await wrapper.get('[data-testid="closing-pending-action-liquidacion"]').trigger('click')
+    await nextTick()
+
+    const modal = document.body.querySelector('[data-testid="trip-settlement-payment-modal"]')
+    expect(modal).not.toBeNull()
+    expect(modal.querySelector('form').getAttribute('action')).toBe('/mantenimiento/viajes/operativos/42/liquidacion/pagar')
   })
 
   it('muestra el error del servidor y reintenta al pedirlo', async () => {
