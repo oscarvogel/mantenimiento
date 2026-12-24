@@ -86,7 +86,7 @@
     "isDynamicEntry": true
   },
   "src/main.js": {
-    "file": "assets/main-CVJe7qXU.js",
+    "file": "assets/main-BSG5CX6s.js",
     "name": "main",
     "src": "src/main.js",
     "isEntry": true,
@@ -136,7 +136,7 @@
     ]
   },
   "src/profiles/cliente_piloto/profile.js": {
-    "file": "assets/profile-Heu9MYm5.js",
+    "file": "assets/profile-C6ePJq9J.js",
     "name": "profile",
     "src": "src/profiles/cliente_piloto/profile.js",
     "isDynamicEntry": true,
@@ -152,7 +152,7 @@
     ]
   },
   "src/profiles/platform/profile.js": {
-    "file": "assets/profile-Be3yv84z.js",
+    "file": "assets/profile-DZeHO8PL.js",
     "name": "profile",
     "src": "src/profiles/platform/profile.js",
     "isDynamicEntry": true,
@@ -165,7 +165,7 @@
     ]
   },
   "src/profiles/vogel/profile.js": {
-    "file": "assets/profile-DqwNgyxg.js",
+    "file": "assets/profile-DqfqWpwT.js",
     "name": "profile",
     "src": "src/profiles/vogel/profile.js",
     "isDynamicEntry": true,

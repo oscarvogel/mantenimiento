@@ -329,6 +329,7 @@ describe('pago de liquidación desde el listado', () => {
     expect(estadoCell.text()).toContain('Pago pendiente')
     expect(estadoCell.find('[data-testid="mark-settlement-paid-from-list"]').exists()).toBe(false)
     expect(actionsCell.findAll('a, button').map((item) => item.text())).toEqual(['Ver viaje', 'Cierre del viaje', 'Marcar pagado'])
+    expect(actionsCell.find('div').classes()).toContain('whitespace-nowrap')
   })
 })
 

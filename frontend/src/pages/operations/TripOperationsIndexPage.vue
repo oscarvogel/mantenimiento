@@ -237,7 +237,7 @@ onMounted(() => {
               <td class="px-4 py-3 text-ink-muted">{{ (trip.choferes ?? []).join(' · ') || 'Sin chofer' }}</td>
               <td class="px-4 py-3 text-right text-ink-muted">{{ trip.paradas }}</td>
               <td class="px-4 py-3 text-right">
-                <div class="flex flex-col items-end gap-1">
+                <div class="flex flex-col items-end gap-1 whitespace-nowrap">
                   <a :href="detailUrl(trip.id)" class="font-semibold text-primary hover:text-primary-hover">Ver viaje</a>
                   <button
                     v-if="trip.estado === 'FINALIZADO'"
