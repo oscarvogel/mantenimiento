@@ -725,6 +725,13 @@ class Services extends BaseService
             db_connect(),
             static::driverNotificationEligibilityReader(false),
             static::auditTrail(false),
+            eventSource: new CodeIgniterOperationalNotificationEventSource(
+                static::notificationClock(false),
+                (int) env('alerts.lecturasVencidasDias', 30),
+                (int) env('alerts.ordenDemoradaDias', 5),
+                2,
+                db_connect(),
+            ),
         );
     }
 
