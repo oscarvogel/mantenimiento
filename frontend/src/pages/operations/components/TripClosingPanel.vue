@@ -11,7 +11,7 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 import XMarkIcon from '@heroicons/vue/24/outline/XMarkIcon'
 import { formatDate } from '../../../ui/format.js'
-import { primaryButton, secondaryButton } from '../helpers.js'
+import { primaryButton, primaryButtonSm, secondaryButton, secondaryButtonSm } from '../helpers.js'
 import {
   billingStateLabel,
   billingStateTone,
@@ -64,6 +64,29 @@ const facturarSeleccionadosUrl = computed(() => withReturn(facturaDeViajeUrl(
 )))
 const facturarUnoUrl = (leg) => withReturn(facturaDeViajeUrl(links.value.billingCreate, props.tripId, [leg.id]))
 const facturaLink = (leg) => comprobanteUrl(links.value.billingBase, leg.facturacion?.comprobante_id)
+// Ancla la sección del detalle que resuelve un pendiente sin acción directa.
+const detailWithSection = (section) => (props.detailHref ? `${props.detailHref}${section}` : '')
+
+// La guía lleva directo a facturar: arranca por los tramos facturables del
+// primer cliente (un cliente por comprobante, la misma regla que la tabla).
+const tramosFacturables = computed(() => legs.value.filter((leg) => puedeSeleccionarTramo(leg)))
+const facturaDirecta = computed(() => {
+  if (!canInvoice.value) return null
+  const lista = tramosFacturables.value
+  if (lista.length === 0) return null
+  const primero = lista[0]
+  const clienteId = primero.cliente_facturacion_id ?? primero.cliente_id
+  const tramos = (clienteId === null || clienteId === undefined || clienteId === '')
+    ? [primero]
+    : lista.filter((leg) => puedeSeleccionarAhora(leg, [primero]))
+  return {
+    tramos,
+    url: withReturn(facturaDeViajeUrl(links.value.billingCreate, props.tripId, tramos.map((leg) => leg.id))),
+  }
+})
+const tramoEnProceso = computed(() => legs.value.find(
+  (leg) => leg.facturacion?.comprobante_id && leg.facturacion.estado !== 'AUTORIZADO',
+) ?? null)
 
 const moneyOrDash = (value) => (value === null || value === undefined ? '—' : money(value))
 
@@ -87,39 +110,104 @@ const settlementUnavailableReason = computed(() => {
   return 'Todavía no se puede calcular la liquidación de este viaje.'
 })
 
-// Guía «Qué falta»: resume los pasos pendientes del cierre en una lista corta.
+const openFormalize = (row) => formalizeDialog.value?.open(row)
+const openSettlement = (mode) => { settlementDialog.value = mode }
+
+// Guía «Qué falta»: resume los pasos pendientes del cierre. Cada paso enlaza
+// directo con la acción o la sección del sistema que permite resolverlo, con
+// las mismas reglas y permisos que el resto del panel.
 const pendientes = computed(() => {
   const current = summary.value
   if (!current) return []
   const items = []
   const estadoFact = current.facturacion?.estado
   if (['sin_facturar', 'parcial', 'en_proceso'].includes(estadoFact)) {
-    items.push({
+    const item = {
       key: 'facturacion',
       text: estadoFact === 'parcial'
         ? 'Faltan facturar tramos del viaje.'
         : (estadoFact === 'en_proceso'
           ? 'Hay comprobantes en proceso de autorización en ARCA.'
           : 'Falta facturar los tramos del viaje.'),
-    })
+    }
+    if (facturaDirecta.value) {
+      item.action = {
+        label: facturaDirecta.value.tramos.length > 1
+          ? `Facturar ${facturaDirecta.value.tramos.length} tramos`
+          : 'Facturar',
+        href: facturaDirecta.value.url,
+        testid: 'closing-pending-action-facturacion',
+        tone: 'primary',
+      }
+    } else if (tramoEnProceso.value) {
+      item.action = {
+        label: 'Ver comprobante',
+        href: facturaLink(tramoEnProceso.value),
+        testid: 'closing-pending-action-facturacion',
+        tone: 'secondary',
+      }
+    } else if (current.facturacion?.puede_emitir && props.detailHref) {
+      item.action = {
+        label: 'Revisar los tramos',
+        href: detailWithSection('#viaje-tramos'),
+        testid: 'closing-pending-action-facturacion',
+        tone: 'secondary',
+      }
+    }
+    items.push(item)
   }
   if (current.cuentaCorriente?.visible) {
     const rows = (current.legs ?? []).map((leg) => leg.cuenta_corriente).filter(Boolean)
     if (rows.some((row) => row.estado_comercial === 'PENDIENTE')) {
-      items.push({ key: 'cc-pendiente', text: 'Falta formalizar tramos en la cuenta corriente del cliente.' })
+      const item = { key: 'cc-pendiente', text: 'Falta formalizar tramos en la cuenta corriente del cliente.' }
+      const row = rows.find((candidate) => candidate.estado_comercial === 'PENDIENTE' && candidate.puede_formalizar)
+      if (canFormalize.value && row) {
+        item.action = {
+          label: 'Formalizar',
+          testid: 'closing-pending-action-cc-pendiente',
+          tone: 'primary',
+          run: () => openFormalize(row),
+        }
+      }
+      items.push(item)
     }
     if (rows.some((row) => row.estado_comercial === 'SIN_CLIENTE')) {
-      items.push({ key: 'cc-sin-cliente', text: 'Hay tramos sin cliente: cargá el cliente en el viaje para poder cobrarlos.' })
+      const item = { key: 'cc-sin-cliente', text: 'Hay tramos sin cliente: cargá el cliente en el viaje para poder cobrarlos.' }
+      if (current.cuentaCorriente?.canOperateTrips && props.detailHref) {
+        item.action = {
+          label: 'Cargar cliente',
+          href: detailWithSection('#viaje-tramos'),
+          testid: 'closing-pending-action-cc-sin-cliente',
+          tone: 'secondary',
+        }
+      }
+      items.push(item)
     }
   }
   const currentSettlement = current.settlement ?? {}
   if (!currentSettlement.paid) {
-    items.push({
+    const item = {
       key: 'liquidacion',
       text: currentSettlement.available
         ? 'Falta marcar como pagada la liquidación del chofer.'
         : 'La liquidación del chofer todavía no se puede calcular.',
-    })
+    }
+    if (currentSettlement.available && currentSettlement.canMarkSettlementPaid) {
+      item.action = {
+        label: 'Marcar pagado',
+        testid: 'closing-pending-action-liquidacion',
+        tone: 'primary',
+        run: () => openSettlement('pay'),
+      }
+    } else if (!currentSettlement.available && props.detailHref) {
+      item.action = {
+        label: 'Revisar liquidación',
+        href: detailWithSection('#viaje-liquidacion'),
+        testid: 'closing-pending-action-liquidacion',
+        tone: 'secondary',
+      }
+    }
+    items.push(item)
   }
   return items
 })
@@ -147,8 +235,6 @@ const load = async () => {
 
 onMounted(load)
 
-const openFormalize = (row) => formalizeDialog.value?.open(row)
-const openSettlement = (mode) => { settlementDialog.value = mode }
 const settlementModalData = computed(() => ({
   links: {
     markSettlementPaid: links.value.markSettlementPaid,
@@ -205,8 +291,28 @@ const settlementModalData = computed(() => ({
             data-testid="closing-pending-guide"
           >
             <p class="text-sm font-bold">{{ pendientes.length === 0 ? 'El viaje está cerrado' : 'Qué falta para cerrar el viaje' }}</p>
-            <ul v-if="pendientes.length" class="mt-2 list-disc space-y-1 pl-5 text-sm">
-              <li v-for="item in pendientes" :key="item.key">{{ item.text }}</li>
+            <ul v-if="pendientes.length" class="mt-2 space-y-2 text-sm">
+              <li
+                v-for="item in pendientes"
+                :key="item.key"
+                class="flex flex-wrap items-center justify-between gap-x-3 gap-y-2"
+                :data-testid="`closing-pending-${item.key}`"
+              >
+                <span class="min-w-0 flex-1">{{ item.text }}</span>
+                <a
+                  v-if="item.action?.href"
+                  :href="item.action.href"
+                  :class="item.action.tone === 'primary' ? primaryButtonSm : secondaryButtonSm"
+                  :data-testid="item.action.testid"
+                >{{ item.action.label }}</a>
+                <button
+                  v-else-if="item.action"
+                  type="button"
+                  :class="item.action.tone === 'primary' ? primaryButtonSm : secondaryButtonSm"
+                  :data-testid="item.action.testid"
+                  @click="item.action.run"
+                >{{ item.action.label }}</button>
+              </li>
             </ul>
             <p v-else class="mt-1 text-sm">No quedan pasos pendientes: facturación, cuenta corriente y liquidación del chofer están resueltas.</p>
           </section>

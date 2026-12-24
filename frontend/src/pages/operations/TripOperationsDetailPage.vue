@@ -998,6 +998,11 @@ const measureHeader = () => {
 }
 onMounted(() => {
   measureHeader()
+  // El cierre del viaje puede enlazar a una sección puntual
+  // (`#viaje-tramos`, `#viaje-liquidacion`): la pantalla se monta con Vue y el
+  // navegador no alcanza a saltar al ancla por sí solo.
+  const hashTarget = window.location.hash.replace('#', '')
+  if (hashTarget) nextTick(() => jumpTo(hashTarget))
   // El listado puede pedir el pago directo (`pagar-liquidacion=1`): se abre
   // el mismo modal solo si este usuario puede marcar el pago. El parámetro
   // se limpia siempre al leerlo, así un refresh no lo vuelve a abrir y el

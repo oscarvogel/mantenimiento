@@ -1636,6 +1636,25 @@ describe('cargas del viaje y mapa de secciones', () => {
     wrapper.unmount()
     window.history.replaceState({}, '', '/')
   })
+
+  it('salta a la sección pedida por hash al abrir el detalle desde el cierre del viaje', async () => {
+    const calls = []
+    const original = Element.prototype.scrollIntoView
+    Element.prototype.scrollIntoView = function (options) { calls.push({ id: this.id, options }) }
+    window.history.replaceState({}, '', '/viajes/operativos/42#viaje-tramos')
+    const wrapper = mount(TripOperationsDetailPage, { props: { data }, attachTo: document.body })
+    try {
+      await nextTick()
+      await nextTick()
+
+      expect(calls.at(-1)?.id).toBe('viaje-tramos')
+    } finally {
+      wrapper.unmount()
+      document.body.innerHTML = ''
+      Element.prototype.scrollIntoView = original
+      window.history.replaceState({}, '', '/')
+    }
+  })
 })
 
 describe('importación de consumos de gasoil', () => {
