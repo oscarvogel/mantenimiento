@@ -313,6 +313,23 @@ describe('pago de liquidación desde el listado', () => {
     expect(wrapper.find('[data-testid="settlement-paid-badge"]').exists()).toBe(true)
     expect(wrapper.find('[data-testid="mark-settlement-paid-from-list"]').exists()).toBe(false)
   })
+
+  it('agrupa las acciones de la fila en la columna Acciones y deja Estado solo con los badges', () => {
+    const wrapper = mount(TripOperationsIndexPage, {
+      props: { data: pagedData(pagination, { canMarkSettlementPaid: true }) },
+    })
+
+    const headers = wrapper.findAll('thead th').map((th) => th.text())
+    expect(headers[headers.length - 1]).toBe('Acciones')
+    expect(headers).not.toContain('Detalle')
+
+    const cells = wrapper.findAll('tbody tr')[0].findAll('td')
+    const estadoCell = cells[1]
+    const actionsCell = cells[cells.length - 1]
+    expect(estadoCell.text()).toContain('Pago pendiente')
+    expect(estadoCell.find('[data-testid="mark-settlement-paid-from-list"]').exists()).toBe(false)
+    expect(actionsCell.findAll('a, button').map((item) => item.text())).toEqual(['Ver viaje', 'Cierre del viaje', 'Marcar pagado'])
+  })
 })
 
 describe('panel Cierre del viaje desde el listado', () => {
