@@ -22,6 +22,7 @@ final readonly class NotifiableEvent
         private ?string $url,
         private DateTimeImmutable $occurredAt,
         private ?array $recipientUserIds = null,
+        private ?NotificationBrief $brief = null,
     ) {
         if ($companyId <= 0 || ($branchId !== null && $branchId <= 0)) {
             throw new InvalidArgumentException('El evento notificable requiere un alcance válido.');
@@ -54,4 +55,5 @@ final readonly class NotifiableEvent
     public function url(): ?string { return $this->url; }
     public function occurredAt(): DateTimeImmutable { return $this->occurredAt; }
     /** @return list<int>|null */ public function recipientUserIds(): ?array { return $this->recipientUserIds; }
+    public function brief(): ?NotificationBrief { return $this->brief; }
 }

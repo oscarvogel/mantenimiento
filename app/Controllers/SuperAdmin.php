@@ -11,6 +11,7 @@ use App\Application\Organization\CreateCompanyAdministratorCommand;
 use App\Application\Organization\CreateCompanyAdministratorHandler;
 use App\Application\Organization\GetOrganizationOverview;
 use App\Application\Organization\UpdateCompanyHandler;
+use App\Domain\Notifications\NotificationSeverity;
 use App\Domain\Notifications\WhatsAppPhone;
 use App\Infrastructure\Identity\SessionActorContext;
 use App\Infrastructure\Notifications\CodeIgniterCompanyNotificationRecipientResolver;
@@ -730,7 +731,7 @@ final class SuperAdmin extends BaseController
                 'sucursal_id' => (int) ($equipment['sucursal_id'] ?? 0) ?: null,
                 'usuario_id' => $userId,
                 'tipo_evento' => 'equipo.vencimiento_vencido',
-                'severidad' => 'WARNING',
+                'severidad' => NotificationSeverity::WARNING->value,
                 'titulo' => $label . ' · Vencimiento de prueba',
                 'resumen' => 'El vencimiento documental de prueba del equipo ' . $label . ' requiere revisión. Este aviso fue generado desde Superadmin para validar el resumen diario por WhatsApp.',
                 'entidad_tipo' => 'equipo',

@@ -8,8 +8,11 @@ use App\Application\Notifications\Port\NotificationClock;
 use App\Application\Notifications\Port\OperationalNotificationEventSource;
 use App\Domain\Measurement\ReadingAttentionPolicy;
 use App\Domain\Notifications\NotifiableEvent;
+use App\Domain\Notifications\NotificationBrief;
 use App\Domain\Notifications\NotificationSeverity;
+use App\Domain\PreventiveMaintenance\CriterioPlan;
 use App\Domain\PreventiveMaintenance\EstadoPlan;
+use App\Domain\PreventiveMaintenance\EvaluacionPlan;
 use App\Domain\PreventiveMaintenance\EvaluadorVencimiento;
 use App\Domain\PreventiveMaintenance\PlanMantenimiento;
 use App\Domain\PreventiveMaintenance\UsoActual;
@@ -121,6 +124,13 @@ final class CodeIgniterOperationalNotificationEventSource implements Operational
                 "{$type}:vencimiento:{$row['id']}:fecha:{$expiresDate->format('Ymd')}",
                 $url,
                 $now,
+                null,
+                new NotificationBrief(
+                    $subjectName,
+                    trim((string) $row['tipo_nombre']),
+                    $this->expirationDetail($days),
+                    $overdue ? abs($days) : -$days,
+                ),
             );
         }
 
@@ -155,6 +165,8 @@ final class CodeIgniterOperationalNotificationEventSource implements Operational
                 $evaluation = (new EvaluadorVencimiento())->evaluar($plan, new UsoActual($this->integer($row['km_actual']), $this->tenths($row['horas_actuales'])), $this->clock->now());
                 if (! in_array($evaluation->estado(), [EstadoPlan::PROXIMO, EstadoPlan::VENCIDO], true)) { continue; }
                 $overdue = $evaluation->estado() === EstadoPlan::VENCIDO;
+                $now = $this->clock->now();
+                $today = new DateTimeImmutable($now->format('Y-m-d'));
                 $cycle = implode(':', [$row['proximo_km'] ?? '-', $row['proximas_horas'] ?? '-', $row['proxima_fecha'] ?? '-']);
                 $type = $overdue ? 'preventivo.vencido' : 'preventivo.proximo';
                 $events[] = new NotifiableEvent(
@@ -163,7 +175,14 @@ final class CodeIgniterOperationalNotificationEventSource implements Operational
                     ($overdue ? 'Mantenimiento vencido' : 'Mantenimiento próximo') . ': ' . $row['equipo_codigo'],
                     (string) $row['servicio_nombre'] . ' · criterios: ' . implode(', ', $evaluation->criteriosDisparadores()),
                     'plan_mantenimiento', (string) $row['id'], "{$type}:plan:{$row['id']}:ciclo:{$cycle}",
-                    $this->path('mantenimiento/planes') . '?equipo_id=' . (int) $row['equipo_id'], $this->clock->now(),
+                    $this->path('mantenimiento/planes') . '?equipo_id=' . (int) $row['equipo_id'], $now,
+                    null,
+                    new NotificationBrief(
+                        $this->equipmentCode(['id' => $row['equipo_id'], 'codigo' => $row['equipo_codigo']]),
+                        trim((string) $row['servicio_nombre']),
+                        $this->preventiveDetail($evaluation, $plan, $row, $today),
+                        $this->preventiveUrgency($evaluation, $plan, $row, $today),
+                    ),
                 );
             } catch (Throwable $domainError) {
                 log_message('warning', 'Se omitió el plan {plan} de la empresa {company} por datos inválidos: {message}', [
@@ -227,6 +246,13 @@ final class CodeIgniterOperationalNotificationEventSource implements Operational
                 'equipo', (string) $row['id'],
                 "equipo_sin_lectura:equipo:{$row['id']}:dim:{$attention->dimension}:ultima:{$cycle}",
                 $this->path('mantenimiento/equipos/' . $row['id']), $now,
+                null,
+                new NotificationBrief(
+                    $this->equipmentCode($row),
+                    null,
+                    $attention->detail(),
+                    (int) ($attention->daysSinceReading ?? 0),
+                ),
             );
         }
         return $events;
@@ -247,12 +273,22 @@ final class CodeIgniterOperationalNotificationEventSource implements Operational
         foreach ($rows as $row) {
             $target = $row['responsable_usuario_id'] === null ? null : [(int) $row['responsable_usuario_id']];
             $orderUrl = $this->path('mantenimiento/ordenes') . '?orden_id=' . (int) $row['id'];
+            $orderSubject = trim((string) ($row['numero'] ?? ''));
+            if ($orderSubject === '') {
+                $orderSubject = 'Orden #' . (int) $row['id'];
+            }
 
             if ($target !== null) {
                 $events[] = new NotifiableEvent(
                     (int) $row['empresa_id'], (int) $row['sucursal_id'], 'orden.asignada', NotificationSeverity::INFO,
                     'Orden asignada: ' . $row['numero'], 'Equipo ' . $row['equipo_codigo'], 'orden_trabajo', (string) $row['id'],
                     "orden_asignada:ot:{$row['id']}:usuario:{$row['responsable_usuario_id']}", $orderUrl, $now, $target,
+                    new NotificationBrief(
+                        $orderSubject,
+                        null,
+                        'Equipo ' . trim((string) $row['equipo_codigo']),
+                        0,
+                    ),
                 );
             }
 
@@ -264,6 +300,12 @@ final class CodeIgniterOperationalNotificationEventSource implements Operational
                     'Equipo ' . $row['equipo_codigo'] . ' · objetivo ' . $objective->format('d/m/Y H:i'),
                     'orden_trabajo', (string) $row['id'], "orden_proxima_objetivo:ot:{$row['id']}:objetivo:{$objective->format('YmdHi')}",
                     $orderUrl, $now, $target,
+                    new NotificationBrief(
+                        $orderSubject,
+                        null,
+                        'Equipo ' . trim((string) $row['equipo_codigo']) . ' · objetivo ' . $objective->format('d/m'),
+                        -$this->minutesBetween($now, $objective),
+                    ),
                 );
             }
 
@@ -275,6 +317,12 @@ final class CodeIgniterOperationalNotificationEventSource implements Operational
                     'Equipo ' . $row['equipo_codigo'] . ($reason === '' ? '' : ' · ' . $reason),
                     'orden_trabajo', (string) $row['id'], "orden_espera_repuestos:ot:{$row['id']}:estado:" . WorkOrderStatus::WAITING_FOR_PARTS->value,
                     $orderUrl, $now, $target,
+                    new NotificationBrief(
+                        $orderSubject,
+                        null,
+                        'Equipo ' . trim((string) $row['equipo_codigo']) . ($reason === '' ? '' : ' · ' . $reason),
+                        0,
+                    ),
                 );
             }
 
@@ -287,6 +335,12 @@ final class CodeIgniterOperationalNotificationEventSource implements Operational
                     'Orden demorada: ' . $row['numero'], 'Equipo ' . $row['equipo_codigo'] . ' · estado ' . $row['estado'],
                     'orden_trabajo', (string) $row['id'], "orden_demorada:ot:{$row['id']}:referencia:{$delayReference->format('YmdHi')}",
                     $orderUrl, $now, $target,
+                    new NotificationBrief(
+                        $orderSubject,
+                        null,
+                        'Equipo ' . trim((string) $row['equipo_codigo']) . ' · estado ' . $this->workOrderStatusLabel((string) $row['estado']),
+                        max(0, $this->minutesBetween($delayReference, $now)),
+                    ),
                 );
             }
         }
@@ -309,31 +363,214 @@ final class CodeIgniterOperationalNotificationEventSource implements Operational
         foreach ($rows as $row) {
             $reasons = [];
             $critical = false;
+            $urgencyValues = [];
+            $dateToken = 'none';
             if ($row['garantia_fecha'] !== null) {
                 $date = new DateTimeImmutable((string) $row['garantia_fecha']);
+                $dateToken = $date->format('Ymd');
                 $days = (int) $today->diff($date)->format('%r%a');
-                if ($days <= 30) { $reasons[] = 'fecha ' . $date->format('d/m/Y'); $critical = $days < 0; }
+                if ($days <= 30) {
+                    $reasons[] = 'fecha ' . $date->format('d/m/Y');
+                    $critical = $critical || $days < 0;
+                    $urgencyValues[] = -$days;
+                }
             }
             if ($row['garantia_km'] !== null && $row['km_actual'] !== null) {
                 $remaining = (int) $row['garantia_km'] - (int) $row['km_actual'];
-                if ($remaining <= 1000) { $reasons[] = 'km restantes ' . max(0, $remaining); $critical = $remaining < 0; }
+                if ($remaining <= 1000) {
+                    $reasons[] = 'km restantes ' . max(0, $remaining);
+                    $critical = $critical || $remaining < 0;
+                    $urgencyValues[] = -$remaining;
+                }
             }
             if ($row['garantia_horas'] !== null && $row['horas_actuales'] !== null) {
                 $remaining = (float) $row['garantia_horas'] - (float) $row['horas_actuales'];
-                if ($remaining <= 100) { $reasons[] = 'horas restantes ' . max(0, $remaining); $critical = $remaining < 0; }
+                if ($remaining <= 100) {
+                    $reasons[] = 'horas restantes ' . max(0, $remaining);
+                    $critical = $critical || $remaining < 0;
+                    $urgencyValues[] = (int) round(-$remaining);
+                }
             }
             if ($reasons === []) continue;
             $type = 'garantia.proxima';
+            // La clave depende del repuesto, del estado y de los límites configurados;
+            // nunca de los km/horas restantes, que cambian con cada lectura.
+            $logicalKey = 'garantia.proxima:repuesto:' . (int) $row['id']
+                . ':estado:' . ($critical ? 'vencida' : 'proxima')
+                . ':limite_fecha:' . $dateToken
+                . ':limite_km:' . ($row['garantia_km'] !== null ? (string) (int) $row['garantia_km'] : 'none')
+                . ':limite_horas:' . $this->warrantyHoursToken($row['garantia_horas']);
+            $equipmentCode = $this->equipmentCode(['id' => $row['equipo_id'], 'codigo' => $row['equipo_codigo']]);
+            $description = trim((string) $row['descripcion']);
             $events[] = new NotifiableEvent(
                 (int) $row['empresa_id'], (int) $row['sucursal_id'], $type,
                 $critical ? NotificationSeverity::CRITICAL : NotificationSeverity::WARNING,
                 ($critical ? 'Garantía vencida: ' : 'Garantía próxima a vencer: ') . $row['equipo_codigo'],
                 (string) $row['descripcion'] . ' · ' . implode(', ', $reasons),
-                'orden_repuesto', (string) $row['id'], "{$type}:repuesto:{$row['id']}:" . implode('|', $reasons),
+                'orden_repuesto', (string) $row['id'], $logicalKey,
                 $this->path('mantenimiento/ordenes?orden_id=' . (int) $row['orden_id']), $now,
+                null,
+                new NotificationBrief(
+                    $equipmentCode,
+                    null,
+                    ($description === '' ? '' : $description . ' · ') . implode(', ', $reasons),
+                    $urgencyValues === [] ? 0 : max($urgencyValues),
+                ),
             );
         }
         return $events;
+    }
+
+    private function expirationDetail(int $days): string
+    {
+        if ($days <= -2) {
+            return 'hace ' . abs($days) . ' días';
+        }
+        if ($days === -1) {
+            return 'venció ayer';
+        }
+        if ($days === 0) {
+            return 'vence hoy';
+        }
+        if ($days === 1) {
+            return 'vence mañana';
+        }
+        return 'faltan ' . $days . ' días';
+    }
+
+    /** @param array<string,mixed> $row */
+    private function preventiveDetail(EvaluacionPlan $evaluation, PlanMantenimiento $plan, array $row, DateTimeImmutable $today): string
+    {
+        $parts = [];
+        foreach ($evaluation->criteriosDisparadores() as $criterio) {
+            $text = match ($criterio) {
+                CriterioPlan::KILOMETRAJE->value => $this->kilometresDetail($plan->proximoKm(), $this->integer($row['km_actual'] ?? null)),
+                CriterioPlan::HOROMETRO->value => $this->hoursDetail($plan->proximasHorasDecimas(), $this->tenths($row['horas_actuales'] ?? null)),
+                CriterioPlan::FECHA->value => $this->dateDetail($plan->proximaFecha(), $today),
+                default => null,
+            };
+            if ($text !== null && $text !== '') {
+                $parts[] = $text;
+            }
+        }
+        return implode(' / ', $parts);
+    }
+
+    /** @param array<string,mixed> $row */
+    private function preventiveUrgency(EvaluacionPlan $evaluation, PlanMantenimiento $plan, array $row, DateTimeImmutable $today): int
+    {
+        $values = [];
+        foreach ($evaluation->criteriosDisparadores() as $criterio) {
+            if ($criterio === CriterioPlan::KILOMETRAJE->value) {
+                $objective = $plan->proximoKm();
+                $current = $this->integer($row['km_actual'] ?? null);
+                if ($objective !== null && $current !== null) {
+                    $values[] = $current - $objective;
+                }
+            } elseif ($criterio === CriterioPlan::HOROMETRO->value) {
+                $objective = $plan->proximasHorasDecimas();
+                $current = $this->tenths($row['horas_actuales'] ?? null);
+                if ($objective !== null && $current !== null) {
+                    $values[] = (int) round(($current - $objective) / 10);
+                }
+            } elseif ($criterio === CriterioPlan::FECHA->value) {
+                $objective = $plan->proximaFecha();
+                if ($objective !== null) {
+                    $days = (int) $today->diff($objective->setTime(0, 0))->format('%r%a');
+                    $values[] = -$days;
+                }
+            }
+        }
+        return $values === [] ? 0 : max($values);
+    }
+
+    private function kilometresDetail(?int $target, ?int $current): ?string
+    {
+        if ($target === null || $current === null) {
+            return null;
+        }
+        $remaining = $target - $current;
+        if ($remaining < 0) {
+            return 'pasado por ' . number_format(abs($remaining), 0, ',', '.') . ' km';
+        }
+        if ($remaining === 0) {
+            return 'llegó al límite de km';
+        }
+        return 'faltan ' . number_format($remaining, 0, ',', '.') . ' km';
+    }
+
+    private function hoursDetail(?int $targetTenths, ?int $currentTenths): ?string
+    {
+        if ($targetTenths === null || $currentTenths === null) {
+            return null;
+        }
+        $remaining = $targetTenths - $currentTenths;
+        if ($remaining < 0) {
+            return 'pasado por ' . $this->formatHours(abs($remaining)) . ' h';
+        }
+        if ($remaining === 0) {
+            return 'llegó al límite de horas';
+        }
+        return 'faltan ' . $this->formatHours($remaining) . ' h';
+    }
+
+    private function dateDetail(?DateTimeImmutable $target, DateTimeImmutable $today): ?string
+    {
+        if ($target === null) {
+            return null;
+        }
+        $days = (int) $today->diff($target->setTime(0, 0))->format('%r%a');
+        if ($days < 0) {
+            $overdue = abs($days);
+            return 'venció hace ' . $overdue . ' día' . ($overdue === 1 ? '' : 's');
+        }
+        if ($days === 0) {
+            return 'vence hoy';
+        }
+        if ($days === 1) {
+            return 'vence mañana';
+        }
+        return 'vence en ' . $days . ' días';
+    }
+
+    private function formatHours(int $tenths): string
+    {
+        $absolute = abs($tenths);
+        $formatted = number_format(intdiv($absolute, 10), 0, ',', '.');
+        $fraction = $absolute % 10;
+        return $fraction === 0 ? $formatted : $formatted . ',' . $fraction;
+    }
+
+    private function minutesBetween(DateTimeImmutable $from, DateTimeImmutable $to): int
+    {
+        return (int) round(($to->getTimestamp() - $from->getTimestamp()) / 60);
+    }
+
+    private function warrantyHoursToken(mixed $value): string
+    {
+        if ($value === null || $value === '') {
+            return 'none';
+        }
+        $normalized = rtrim(rtrim(number_format((float) $value, 2, '.', ''), '0'), '.');
+        return $normalized === '' ? '0' : $normalized;
+    }
+
+    private function workOrderStatusLabel(string $status): string
+    {
+        return match ($status) {
+            WorkOrderStatus::DRAFT->value => 'borrador',
+            WorkOrderStatus::ISSUED->value => 'emitida',
+            WorkOrderStatus::IN_PROGRESS->value => 'en proceso',
+            WorkOrderStatus::WAITING_FOR_PARTS->value => 'esperando repuestos',
+            default => mb_strtolower(str_replace('_', ' ', trim($status)), 'UTF-8'),
+        };
+    }
+
+    /** @param array<string,mixed> $row */
+    private function equipmentCode(array $row): string
+    {
+        $code = trim((string) ($row['codigo'] ?? ''));
+        return $code !== '' ? $code : 'Equipo #' . (int) ($row['id'] ?? 0);
     }
 
     private function integer(mixed $value): ?int { return $value === null ? null : (int) $value; }

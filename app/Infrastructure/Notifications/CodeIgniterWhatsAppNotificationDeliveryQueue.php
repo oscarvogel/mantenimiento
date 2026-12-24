@@ -12,16 +12,21 @@ use App\Application\Expirations\Port\DriverExpirationDigestReader;
 use App\Application\Expirations\Port\ExpirationPublicLinkRepository;
 use App\Application\Notifications\Port\DriverNotificationEligibilityReader;
 use App\Application\Notifications\Port\ExpirationProposalNoticeQueue;
+use App\Application\Notifications\DailyDigest;
+use App\Application\Notifications\PendingDigestNotification;
 use App\Application\Notifications\Port\GlobalNotificationSettingsStore;
 use App\Application\Notifications\Port\NotificationClock;
+use App\Application\Notifications\Port\OperationalNotificationEventSource;
 use App\Application\Notifications\Port\WhatsAppNotificationDeliveryQueue;
 use App\Application\Notifications\Port\WhatsAppNotificationGateway;
 use App\Application\Notifications\ReadingReminderMessageBuilder;
 use App\Application\Notifications\ScheduleManagementReadingReport;
+use App\Application\Notifications\UserDailyDigestAssembler;
 use App\Application\Notifications\UserWhatsAppDigestSchedule;
 use App\Domain\Notifications\DriverNotificationEligibility;
 use App\Domain\Notifications\DriverNotificationTypes;
 use App\Domain\Notifications\NotifiableEvent;
+use App\Domain\Notifications\NotificationSeverity;
 use App\Infrastructure\Audit\CodeIgniterAuditTrail;
 use App\Infrastructure\Expirations\CodeIgniterDriverExpirationDigestReader;
 use App\Infrastructure\Expirations\CodeIgniterExpirationPublicLinkRepository;
@@ -40,6 +45,8 @@ final class CodeIgniterWhatsAppNotificationDeliveryQueue implements WhatsAppNoti
 
     private readonly ExpirationPublicLinkRepository $expirationPublicLinks;
 
+    private readonly OperationalNotificationEventSource $eventSource;
+
     /** @var array<string,int> */
     private array $lastCancellationSummary = ['total' => 0];
 
@@ -54,6 +61,7 @@ final class CodeIgniterWhatsAppNotificationDeliveryQueue implements WhatsAppNoti
         ?AuditTrail $audit = null,
         ?DriverExpirationDigestReader $expirationDigestReader = null,
         ?ExpirationPublicLinkRepository $expirationPublicLinks = null,
+        ?OperationalNotificationEventSource $eventSource = null,
     ) {
         $this->db ??= Database::connect();
         $this->eligibility = $eligibility ?? new CodeIgniterDriverNotificationEligibilityReader($this->db);
@@ -62,6 +70,13 @@ final class CodeIgniterWhatsAppNotificationDeliveryQueue implements WhatsAppNoti
             ?? new CodeIgniterDriverExpirationDigestReader($this->db, $this->eligibility);
         $this->expirationPublicLinks = $expirationPublicLinks
             ?? new CodeIgniterExpirationPublicLinkRepository($this->db);
+        $this->eventSource = $eventSource ?? new CodeIgniterOperationalNotificationEventSource(
+            $this->clock,
+            (int) env('alerts.lecturasVencidasDias', 30),
+            (int) env('alerts.ordenDemoradaDias', 5),
+            2,
+            $this->db,
+        );
     }
 
     public function scheduleUserDailyDigests(): int
@@ -186,6 +201,17 @@ final class CodeIgniterWhatsAppNotificationDeliveryQueue implements WhatsAppNoti
 
         $previews = [];
         $now = $this->clock->now();
+        $events = null;
+        if ($users !== []) {
+            try {
+                $events = $this->eventSource->collect();
+            } catch (Throwable $exception) {
+                log_message('error', 'No se pudo recolectar eventos para la vista previa del resumen diario ({type}).', [
+                    'type' => $exception::class,
+                ]);
+                return [];
+            }
+        }
         foreach ($users as $user) {
             $realPhone = $this->gateway->normalizePhone((string) ($user['telefono'] ?? ''));
             $targetPhone = $pilotEnabled ? $pilotPhone : $realPhone;
@@ -194,35 +220,8 @@ final class CodeIgniterWhatsAppNotificationDeliveryQueue implements WhatsAppNoti
             }
 
             $userId = (int) $user['id'];
-            $regularizedIds = [
-                ...(new WeeklyReadingNotificationRevalidator($this->db))->notificationIdsToRegularize($companyId, $userId, $now),
-                ...(new PreventiveNotificationRevalidator($this->db))->notificationIdsToRegularize($companyId, $userId, $now),
-            ];
-            $notifications = $this->db->table('notificaciones')
-                ->select('id, titulo, resumen, severidad')
-                ->where('empresa_id', $companyId)
-                ->where('usuario_id', $userId)
-                ->where('estado', 'PENDIENTE')
-                ->orderBy('id', 'ASC')
-                ->get()->getResultArray();
-            usort($notifications, static function (array $left, array $right): int {
-                $rank = static fn (array $notification): int => match (strtoupper((string) ($notification['severidad'] ?? 'INFO'))) {
-                    'CRITICAL' => 0,
-                    'WARNING' => 1,
-                    default => 2,
-                };
-                return $rank($left) <=> $rank($right) ?: ((int) $left['id'] <=> (int) $right['id']);
-            });
-            if ($regularizedIds !== []) {
-                $regularized = array_fill_keys($regularizedIds, true);
-                $notifications = array_values(array_filter(
-                    $notifications,
-                    static fn (array $notification): bool => ! isset($regularized[(int) $notification['id']]),
-                ));
-            }
-
-            $count = count($notifications);
-            if ($count === 0) {
+            $digest = $this->buildUserDailyDigest($companyId, $userId, $now, $events ?? []);
+            if (! $digest->shouldSend()) {
                 continue;
             }
 
@@ -231,17 +230,8 @@ final class CodeIgniterWhatsAppNotificationDeliveryQueue implements WhatsAppNoti
                 'userId' => $userId,
                 'userName' => $name === '' ? 'Usuario #' . $userId : $name,
                 'target' => $pilotEnabled ? 'Teléfono piloto' : 'Celular del usuario',
-                'itemCount' => $count,
-                'message' => (new UserDailyDigestMessageBuilder())->build(
-                    $companyName,
-                    $name,
-                    array_slice($notifications, 0, 12),
-                    $count,
-                    $pilotEnabled,
-                    $realPhone !== null,
-                    base_url('notificaciones'),
-                    $now,
-                ),
+                'itemCount' => $digest->totalItemCount(),
+                'message' => $this->digestMessage($companyName, $name, $digest, $pilotEnabled, $realPhone !== null, $now),
             ];
         }
 
@@ -1026,7 +1016,7 @@ final class CodeIgniterWhatsAppNotificationDeliveryQueue implements WhatsAppNoti
                 'sucursal_id' => $branchId,
                 'usuario_id' => $userId,
                 'tipo_evento' => 'equipo.lectura_semanal_incumplida',
-                'severidad' => 'WARNING',
+                'severidad' => NotificationSeverity::WARNING->value,
                 'titulo' => 'Kilometraje semanal pendiente',
                 'resumen' => $summary,
                 'entidad_tipo' => 'equipo',
@@ -1200,17 +1190,35 @@ final class CodeIgniterWhatsAppNotificationDeliveryQueue implements WhatsAppNoti
         // equivalente en este mismo batch, el duplicado se omite con auditoría.
         $seenWeekly = [];
         $dispatchable = [];
+        $events = null;
+        $collectionFailed = false;
         foreach ($rows as $row) {
             if (count($dispatchable) >= $dispatchLimit) {
                 break;
             }
 
             if ((string) ($row['tipo_evento'] ?? '') === 'usuario.resumen_diario') {
-                $digest = $this->hydrateUserDailyDigest($row);
+                // La recolección se hace una sola vez por lote. Si falla, el resumen
+                // queda PENDIENTE para reintentar y el resto de las entregas sigue.
+                if ($events === null && ! $collectionFailed) {
+                    try {
+                        $events = $this->eventSource->collect();
+                    } catch (Throwable $exception) {
+                        $collectionFailed = true;
+                        log_message('error', 'No se pudo recolectar eventos para el resumen diario ({type}); las entregas quedan pendientes.', [
+                            'type' => $exception::class,
+                        ]);
+                    }
+                }
+                if ($collectionFailed) {
+                    continue;
+                }
+                $skipReason = null;
+                $digest = $this->hydrateUserDailyDigest($row, $events ?? [], $skipReason);
                 if ($digest === null) {
                     $this->skipped(
                         (int) ($row['id'] ?? 0),
-                        'Sin notificaciones pendientes para incluir en el resumen diario.',
+                        $skipReason ?? 'Sin notificaciones pendientes para incluir en el resumen diario.',
                     );
                     continue;
                 }
@@ -1571,7 +1579,7 @@ final class CodeIgniterWhatsAppNotificationDeliveryQueue implements WhatsAppNoti
                 'sucursal_id' => isset($delivery['sucursal_id']) ? (int) $delivery['sucursal_id'] : null,
                 'usuario_id' => $userId,
                 'tipo_evento' => 'whatsapp.entrega_fallida',
-                'severidad' => 'WARNING',
+                'severidad' => NotificationSeverity::WARNING->value,
                 'titulo' => 'Falló una notificación WhatsApp',
                 'resumen' => $summary,
                 'entidad_tipo' => 'empleado',
@@ -1636,12 +1644,16 @@ final class CodeIgniterWhatsAppNotificationDeliveryQueue implements WhatsAppNoti
             . "_Aviso automático del Sistema de Mantenimiento._";
     }
 
-    /** @param array<string,mixed> $row */
-    private function hydrateUserDailyDigest(array $row): ?array
+    /**
+     * @param array<string,mixed> $row
+     * @param list<NotifiableEvent> $events
+     */
+    private function hydrateUserDailyDigest(array $row, array $events = [], ?string &$skipReason = null): ?array
     {
         $userId = (int) ($row['usuario_id'] ?? 0);
         $companyId = (int) ($row['empresa_id'] ?? 0);
         if ($userId <= 0 || $companyId <= 0) {
+            $skipReason = 'La entrega del resumen diario no tiene un destinatario válido.';
             return null;
         }
 
@@ -1655,11 +1667,12 @@ final class CodeIgniterWhatsAppNotificationDeliveryQueue implements WhatsAppNoti
             ->get()
             ->getRowArray();
         if ($user === null) {
+            $skipReason = 'El usuario del resumen diario no está activo o fue eliminado.';
             return null;
         }
 
-        // Las notificaciones semanales persisten hasta que alguien las lee.
-        // Una lectura posterior puede regularizar la deuda antes de enviar el digest.
+        // Las notificaciones semanales y preventivas persisten hasta que alguien
+        // las lee; una lectura posterior puede regularizar la deuda antes de enviar.
         (new WeeklyReadingNotificationRevalidator($this->db))
             ->revalidate($companyId, $userId, $this->clock->now());
         (new PreventiveNotificationRevalidator($this->db))
@@ -1671,20 +1684,18 @@ final class CodeIgniterWhatsAppNotificationDeliveryQueue implements WhatsAppNoti
             ->where('estado', 'PENDIENTE')
             ->countAllResults();
         if ($count <= 0) {
+            $skipReason = 'Sin notificaciones pendientes para incluir en el resumen diario.';
             return null;
         }
 
-        $items = $this->db->table('notificaciones')
-            ->select('titulo, resumen, severidad')
-            ->where('empresa_id', $companyId)
-            ->where('usuario_id', $userId)
-            ->where('estado', 'PENDIENTE')
-            ->orderBy("FIELD(severidad, 'CRITICAL', 'WARNING', 'INFO')", '', false)
-            ->orderBy('id', 'ASC')
-            ->limit(12)
-            ->get()
-            ->getResultArray();
-        if ($items === []) {
+        $now = $this->clock->now();
+        $digest = $this->buildUserDailyDigest($companyId, $userId, $now, $events, (int) ($row['id'] ?? 0));
+        if ($digest->isEmpty()) {
+            $skipReason = 'Sin notificaciones pendientes para incluir en el resumen diario.';
+            return null;
+        }
+        if (! $digest->shouldSend()) {
+            $skipReason = 'El resumen diario no tiene temas urgentes ni nuevos para enviar.';
             return null;
         }
 
@@ -1696,26 +1707,152 @@ final class CodeIgniterWhatsAppNotificationDeliveryQueue implements WhatsAppNoti
         if ($companyName === '') {
             $companyName = trim((string) ($user['razon_social'] ?? 'Empresa'));
         }
-        $message = (new UserDailyDigestMessageBuilder())->build(
-            $companyName,
-            $name,
-            $items,
-            $count,
-            $pilotEnabled,
-            $realPhone !== null,
-            base_url('notificaciones'),
-            $this->clock->now(),
-        );
+        $message = $this->digestMessage($companyName, $name, $digest, $pilotEnabled, $realPhone !== null, $now);
 
         $this->db->table('notificacion_whatsapp_entregas')
             ->where('id', (int) ($row['id'] ?? 0))
             ->update([
                 'mensaje' => $message,
-                'updated_at' => $this->clock->now()->format('Y-m-d H:i:s'),
+                'updated_at' => $now->format('Y-m-d H:i:s'),
             ]);
         $row['mensaje'] = $message;
 
         return $row;
+    }
+
+    /**
+     * Camino único de armado compartido por la vista previa y el envío.
+     *
+     * @param list<NotifiableEvent> $events
+     */
+    private function buildUserDailyDigest(
+        int $companyId,
+        int $userId,
+        \DateTimeImmutable $now,
+        array $events,
+        ?int $excludeDeliveryId = null,
+    ): DailyDigest {
+        $regularizedIds = [
+            ...(new WeeklyReadingNotificationRevalidator($this->db))->notificationIdsToRegularize($companyId, $userId, $now),
+            ...(new PreventiveNotificationRevalidator($this->db))->notificationIdsToRegularize($companyId, $userId, $now),
+        ];
+        $regularized = array_fill_keys($regularizedIds, true);
+
+        $rows = $this->db->table('notificaciones')
+            ->select('id, tipo_evento, clave_evento, entidad_tipo, entidad_id, created_at')
+            ->where('empresa_id', $companyId)
+            ->where('usuario_id', $userId)
+            ->where('estado', 'PENDIENTE')
+            ->get()
+            ->getResultArray();
+
+        $pending = [];
+        foreach ($rows as $notification) {
+            if (isset($regularized[(int) ($notification['id'] ?? 0)])) {
+                continue;
+            }
+            $type = trim((string) ($notification['tipo_evento'] ?? ''));
+            $logicalKey = trim((string) ($notification['clave_evento'] ?? ''));
+            if ($type === '' || $logicalKey === '') {
+                continue;
+            }
+            $entityType = isset($notification['entidad_tipo']) ? trim((string) $notification['entidad_tipo']) : null;
+            $entityId = isset($notification['entidad_id']) ? trim((string) $notification['entidad_id']) : null;
+            $subject = null;
+            if ($type === 'equipo.lectura_semanal_incumplida') {
+                $subject = $entityId === null ? null : $this->activeEquipmentCode($companyId, $entityId);
+                if ($subject === null) {
+                    continue;
+                }
+            }
+            $pending[] = new PendingDigestNotification(
+                $companyId,
+                $type,
+                $logicalKey,
+                $this->dateTimeOrNull($notification['created_at'] ?? null),
+                $entityType,
+                $entityId,
+                $subject,
+            );
+        }
+
+        $lastDigestAt = $this->lastUserDigestAt($companyId, $userId, $excludeDeliveryId);
+        return (new UserDailyDigestAssembler())->assemble($events, $pending, $now, $lastDigestAt);
+    }
+
+    private function lastUserDigestAt(int $companyId, int $userId, ?int $excludeDeliveryId = null): ?\DateTimeImmutable
+    {
+        $builder = $this->db->table('notificacion_whatsapp_entregas')
+            ->select('created_at')
+            ->where('empresa_id', $companyId)
+            ->where('usuario_id', $userId)
+            ->where('tipo_evento', 'usuario.resumen_diario')
+            ->whereIn('estado', ['ACEPTADA', 'PENDIENTE_CONFIRMACION']);
+        if ($excludeDeliveryId !== null && $excludeDeliveryId > 0) {
+            $builder->where('id !=', $excludeDeliveryId);
+        }
+        $row = $builder
+            ->orderBy('created_at', 'DESC')
+            ->orderBy('id', 'DESC')
+            ->limit(1)
+            ->get()
+            ->getRowArray();
+        if ($row === null) {
+            return null;
+        }
+        return $this->dateTimeOrNull($row['created_at'] ?? null);
+    }
+
+    private function activeEquipmentCode(int $companyId, string $entityId): ?string
+    {
+        $equipmentId = filter_var($entityId, FILTER_VALIDATE_INT);
+        if ($equipmentId === false || $equipmentId <= 0) {
+            return null;
+        }
+        $equipment = $this->db->table('equipos')
+            ->select('codigo')
+            ->where('id', $equipmentId)
+            ->where('empresa_id', $companyId)
+            ->where('estado', 'ACTIVO')
+            ->where('deleted_at', null)
+            ->get()
+            ->getRowArray();
+        if ($equipment === null) {
+            return null;
+        }
+        $code = trim((string) ($equipment['codigo'] ?? ''));
+        return $code === '' ? 'Equipo #' . $equipmentId : $code;
+    }
+
+    private function dateTimeOrNull(mixed $value): ?\DateTimeImmutable
+    {
+        if ($value === null || trim((string) $value) === '') {
+            return null;
+        }
+        try {
+            return new \DateTimeImmutable((string) $value);
+        } catch (Throwable) {
+            return null;
+        }
+    }
+
+    private function digestMessage(
+        string $companyName,
+        string $name,
+        DailyDigest $digest,
+        bool $pilotEnabled,
+        bool $realPhoneValid,
+        \DateTimeImmutable $now,
+    ): string {
+        return (new UserDailyDigestMessageBuilder())->build(
+            $companyName,
+            $name,
+            $digest,
+            $pilotEnabled,
+            $realPhoneValid,
+            base_url('notificaciones'),
+            $now,
+        );
     }
 
     private function normalizeLocale(string $locale): string
