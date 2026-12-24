@@ -179,25 +179,30 @@ const openExpiration = (employee) => {
                   </div>
                 </td>
                 <td class="px-5 py-4">
-                  <div v-if="data.canEdit && employee.active" class="flex justify-end gap-2">
-                    <a :href="employee.historyUrl" :class="secondaryButton">
-                      <ClockIcon class="mr-1.5 size-4" aria-hidden="true" />Historial
+                  <div class="flex flex-wrap justify-end gap-2">
+                    <a v-if="data.canViewDriverAccounts && employee.driverAccountUrl" :href="employee.driverAccountUrl" :class="secondaryButton" data-testid="employee-driver-account">
+                      Ver cuenta
                     </a>
-                    <button type="button" :class="secondaryButton" @click="openExpiration(employee)">
-                      Vencimiento
-                    </button>
-                    <button type="button" :class="secondaryButton" @click="openEdit(employee)">
-                      <PencilSquareIcon class="mr-1.5 size-4" aria-hidden="true" />Editar
-                    </button>
-                    <button
-                      type="button"
-                      
-                      @click="openTerminate(employee)"
-                     :class="dangerButton">
-                      <UserMinusIcon class="mr-1.5 size-4" aria-hidden="true" />Baja
-                    </button>
+                    <template v-if="data.canEdit && employee.active">
+                      <a :href="employee.historyUrl" :class="secondaryButton">
+                        <ClockIcon class="mr-1.5 size-4" aria-hidden="true" />Historial
+                      </a>
+                      <button type="button" :class="secondaryButton" @click="openExpiration(employee)">
+                        Vencimiento
+                      </button>
+                      <button type="button" :class="secondaryButton" @click="openEdit(employee)">
+                        <PencilSquareIcon class="mr-1.5 size-4" aria-hidden="true" />Editar
+                      </button>
+                      <button
+                        type="button"
+
+                        @click="openTerminate(employee)"
+                       :class="dangerButton">
+                        <UserMinusIcon class="mr-1.5 size-4" aria-hidden="true" />Baja
+                      </button>
+                    </template>
+                    <span v-if="!(data.canEdit && employee.active) && !(data.canViewDriverAccounts && employee.driverAccountUrl)" class="text-right text-xs text-ink-muted">Sin acciones</span>
                   </div>
-                  <div v-else class="text-right text-xs text-ink-muted">Sin acciones</div>
                 </td>
               </tr>
             </tbody>
@@ -242,12 +247,15 @@ const openExpiration = (employee) => {
             >
               Registrar vencimiento
             </button>
+            <a v-if="data.canViewDriverAccounts && employee.driverAccountUrl" :href="employee.driverAccountUrl" :class="`${secondaryButton} mt-4 w-full`" data-testid="employee-driver-account-mobile">
+              Ver cuenta
+            </a>
             <div class="mt-4 flex gap-2">
               <a :href="employee.historyUrl" :class="secondaryButton" class="flex-1">Historial</a>
               <button v-if="data.canEdit && employee.active" type="button" :class="secondaryButton" class="flex-1" @click="openEdit(employee)">Editar</button>
               <button
                 type="button"
-                
+
                 @click="openTerminate(employee)"
                :class="[dangerButton, 'flex-1']">
                 Dar de baja

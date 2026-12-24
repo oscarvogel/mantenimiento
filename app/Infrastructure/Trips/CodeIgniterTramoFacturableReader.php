@@ -34,6 +34,33 @@ final class CodeIgniterTramoFacturableReader implements TramoFacturableReader
     {
     }
 
+    public function bloquearViaje(int $companyId, int $viajeId, ?array $branchIds): bool
+    {
+        if ($companyId <= 0 || $viajeId <= 0 || $branchIds === []) {
+            return false;
+        }
+
+        $sql = 'SELECT id FROM ' . $this->db->prefixTable('viajes_operativos')
+            . ' WHERE id = ? AND empresa_id = ?';
+        $parametros = [$viajeId, $companyId];
+
+        if ($branchIds !== null) {
+            $marcadores = implode(', ', array_fill(0, count($branchIds), '?'));
+            $sql .= ' AND sucursal_id IN (' . $marcadores . ')';
+            foreach ($branchIds as $branchId) {
+                $parametros[] = (int) $branchId;
+            }
+        }
+
+        if ($this->db->DBDriver !== 'SQLite3') {
+            $sql .= ' FOR UPDATE';
+        }
+
+        $row = $this->db->query($sql, $parametros)->getRowArray();
+
+        return $row !== null;
+    }
+
     public function tramosDeViaje(int $companyId, int $viajeId, ?array $branchIds = null): array
     {
         if ($companyId <= 0 || $viajeId <= 0 || $branchIds === []) {

@@ -41,6 +41,27 @@ final class ChatbotEntityLinkBuilder
     }
 
     /** @return array<string, string> */
+    public function driverAccount(int $driverId): array
+    {
+        return ['detail' => $this->url('viajes/cuentas-choferes/' . $driverId)];
+    }
+
+    /** @return array<string, string> */
+    public function driverAccounts(): array
+    {
+        return ['list' => $this->url('viajes/cuentas-choferes')];
+    }
+
+    /** @return array<string, string> */
+    public function trip(int $tripId): array
+    {
+        return [
+            'detail' => $this->url('viajes/operativos/' . $tripId),
+            'settlement' => $this->url('viajes/operativos/' . $tripId . '/liquidacion-chofer'),
+        ];
+    }
+
+    /** @return array<string, string> */
     public function workOrder(int $workOrderId, ?int $equipmentId = null): array
     {
         $links = [

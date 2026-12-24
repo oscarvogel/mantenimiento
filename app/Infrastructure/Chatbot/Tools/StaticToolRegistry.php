@@ -17,6 +17,7 @@ final class StaticToolRegistry implements ToolRegistry
         $modules = [
             AssetsCapabilities::definitions(),
             MeasurementCapabilities::definitions(),
+            TripsCapabilities::definitions(),
             PreventiveMaintenanceCapabilities::definitions(),
             WorkOrdersCapabilities::definitions(),
             NotificationsCapabilities::definitions(),

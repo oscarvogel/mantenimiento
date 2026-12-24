@@ -29,6 +29,18 @@ use App\Application\Facturacion\TramoFacturable;
 interface TramoFacturableReader
 {
     /**
+     * Bloquea la fila del viaje en `viajes_operativos` para que la reserva de
+     * tramos no compita con los casos de uso de Viajes.
+     *
+     * Debe ser la primera sentencia de la transacción. En SQLite no hay
+     * `FOR UPDATE` y la consulta se ejecuta sin él.
+     *
+     * @param list<int>|null $branchIds null = todas las sucursales del actor; [] = ninguna
+     * @return bool true si el viaje existe para la empresa y las sucursales autorizadas
+     */
+    public function bloquearViaje(int $companyId, int $viajeId, ?array $branchIds): bool;
+
+    /**
      * @param list<int>|null $branchIds null = todas las sucursales del actor; [] = ninguna
      * @return array<int, TramoFacturable> indexado por id de tramo, ordenado por `orden`
      */

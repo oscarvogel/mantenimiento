@@ -42,7 +42,7 @@ final readonly class AppShellPayload
         $navigation = match ($active) {
             'chatbot' => [],
             'command-center' => $this->platformNavigation($actor, $availableModules),
-            'trip-masters', 'trips-dashboard', 'trips-operations-dashboard', 'trips-operations', 'trip-operations-create', 'trip-operations-detail', 'trips-fuel-pending', 'trips-profitability', 'trips-commercial-closing', 'customer-accounts', 'customer-account-detail', 'customer-receipts', 'customer-receipt-form', 'customer-receipt-detail' => array_values(array_filter([
+            'trip-masters', 'trips-dashboard', 'trips-operations-dashboard', 'trips-operations', 'trip-operations-create', 'trip-operations-detail', 'trips-fuel-pending', 'trips-profitability', 'trips-commercial-closing', 'customer-accounts', 'customer-account-detail', 'driver-accounts', 'driver-account-detail', 'customer-receipts', 'customer-receipt-form', 'customer-receipt-detail' => array_values(array_filter([
                 $actor->hasPermission('viajes.ver')
                     ? $this->item('trips-operations-dashboard', 'Resumen', 'viajes/operativos/dashboard', 'chart', $active)
                     : null,
@@ -63,6 +63,9 @@ final readonly class AppShellPayload
                     : null,
                 $actor->hasPermission('clientes.cc.ver')
                     ? $this->item('customer-accounts', 'Cuenta corriente clientes', 'clientes/cuenta-corriente', 'users', $active === 'customer-account-detail' ? 'customer-accounts' : $active)
+                    : null,
+                $actor->hasPermission('viajes.liquidacion_chofer.ver')
+                    ? $this->item('driver-accounts', 'Cuentas de choferes', 'viajes/cuentas-choferes', 'wallet', $active === 'driver-account-detail' ? 'driver-accounts' : $active)
                     : null,
                 $actor->hasPermission('clientes.recibos.ver')
                     ? $this->item('customer-receipts', 'Recibos de cobranza', 'clientes/recibos', 'audit', in_array($active, ['customer-receipt-form', 'customer-receipt-detail'], true) ? 'customer-receipts' : $active)
@@ -90,10 +93,10 @@ final readonly class AppShellPayload
                 'chatbot' => 'ai',
                 'automations' => 'automations',
                 'reports' => 'reports',
-                'trip-masters', 'trips-dashboard', 'trips-operations-dashboard', 'trips-operations', 'trip-operations-create', 'trip-operations-detail', 'trips-fuel-pending', 'trips-profitability', 'trips-commercial-closing', 'customer-accounts', 'customer-account-detail', 'customer-receipts', 'customer-receipt-form', 'customer-receipt-detail' => 'trips',
+                'trip-masters', 'trips-dashboard', 'trips-operations-dashboard', 'trips-operations', 'trip-operations-create', 'trip-operations-detail', 'trips-fuel-pending', 'trips-profitability', 'trips-commercial-closing', 'customer-accounts', 'customer-account-detail', 'driver-accounts', 'driver-account-detail', 'customer-receipts', 'customer-receipt-form', 'customer-receipt-detail' => 'trips',
                 default => 'maintenance',
             });
-        $isTripPage = in_array($active, ['trip-masters', 'trips-dashboard', 'trips-operations-dashboard', 'trips-operations', 'trip-operations-create', 'trip-operations-detail', 'trips-fuel-pending', 'trips-profitability', 'trips-commercial-closing', 'customer-accounts', 'customer-account-detail', 'customer-receipts', 'customer-receipt-form', 'customer-receipt-detail'], true);
+        $isTripPage = in_array($active, ['trip-masters', 'trips-dashboard', 'trips-operations-dashboard', 'trips-operations', 'trip-operations-create', 'trip-operations-detail', 'trips-fuel-pending', 'trips-profitability', 'trips-commercial-closing', 'customer-accounts', 'customer-account-detail', 'driver-accounts', 'driver-account-detail', 'customer-receipts', 'customer-receipt-form', 'customer-receipt-detail'], true);
         $isModulePage = in_array($active, ['chatbot', 'theoretical-cost-km', 'fleet-board', 'trips-result', 'fuel-module', 'tire-registry', 'tire-detail', 'tire-deposit', 'tire-masters', 'tire-assembly', 'reports', 'automations', 'facturacion-comprobantes', 'facturacion-comprobante-form', 'facturacion-comprobante-ficha', 'facturacion-configuracion'], true);
         if ($active !== 'command-center' && ! $isModulePage && ! $isTripPage && $actor->isSuperAdmin()) {
             $navigation[] = $this->item('superadmin', 'Administración global', 'superadmin', 'building', $active);

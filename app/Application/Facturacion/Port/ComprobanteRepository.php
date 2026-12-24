@@ -12,8 +12,10 @@ use DateTimeImmutable;
  * estados.
  *
  * Todas las lecturas y escrituras se filtran por `empresa_id`. El historial
- * es append-only: solo se insertan los estados todavía sin identidad, nunca
- * se actualizan ni se borran.
+ * es append-only durante la vida del comprobante: solo se insertan los estados
+ * todavía sin identidad, nunca se actualizan. La única excepción es el
+ * descarte completo de un comprobante recién creado que sigue PENDIENTE,
+ * cuando ARCA no llegó a recibir la emisión.
  */
 interface ComprobanteRepository
 {
@@ -27,6 +29,12 @@ interface ComprobanteRepository
 
     /** Actualiza la cabecera y agrega las transiciones de estado nuevas. */
     public function save(Comprobante $comprobante): void;
+
+    /**
+     * Borra el comprobante recién creado y sus filas dependientes solo si
+     * sigue PENDIENTE, sin CAE y sin número. Devuelve true si lo borró.
+     */
+    public function descartarPendiente(int $companyId, int $comprobanteId): bool;
 
     /**
      * Comprobantes en estado PENDIENTE cuya última transición a PENDIENTE es

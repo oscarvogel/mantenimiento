@@ -7,6 +7,7 @@ namespace Tests\Support\Facturacion;
 use App\Application\Facturacion\AutorizacionResult;
 use App\Application\Facturacion\ComprobanteParaAutorizar;
 use App\Application\Facturacion\Port\ArcaGateway;
+use Closure;
 use RuntimeException;
 use Throwable;
 
@@ -29,6 +30,9 @@ final class GuionArcaGateway implements ArcaGateway
     /** @var list<array{0:int,1:string}> */
     public array $statusCalls = [];
 
+    /** @var (Closure(ComprobanteParaAutorizar): void)|null */
+    public ?Closure $onAuthorize = null;
+
     public function encolarAutorizacion(AutorizacionResult|Throwable $respuesta): void
     {
         $this->autorizaciones[] = $respuesta;
@@ -42,6 +46,10 @@ final class GuionArcaGateway implements ArcaGateway
     public function authorize(ComprobanteParaAutorizar $comprobante): AutorizacionResult
     {
         $this->authorizeCalls[] = $comprobante;
+
+        if ($this->onAuthorize !== null) {
+            ($this->onAuthorize)($comprobante);
+        }
 
         return $this->siguiente($this->autorizaciones, 'autorización');
     }

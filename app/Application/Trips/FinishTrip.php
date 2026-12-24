@@ -49,6 +49,14 @@ final class FinishTrip
                 );
             }
 
+            $missingEndDates = $this->legs->ordersWithMissingEndDate($trip->companyId(), $tripId);
+            if ($missingEndDates !== []) {
+                throw new DomainException(
+                    'Cargá la fecha de fin de todos los tramos antes de cerrar el viaje. '
+                    . 'Faltan los tramos: ' . implode(', ', $missingEndDates) . '.',
+                );
+            }
+
             $returnAt = ($at ?? $this->clock->now())->setTime(0, 0);
             $trip->finish($returnAt, $returnKm);
             $this->trips->save($trip, $actor->userId());

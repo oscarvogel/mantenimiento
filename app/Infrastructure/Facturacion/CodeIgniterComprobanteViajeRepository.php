@@ -8,6 +8,7 @@ use App\Application\Facturacion\EstadoTramoFacturado;
 use App\Application\Facturacion\Port\ComprobanteViajeRepository;
 use App\Application\Facturacion\TramoFacturable;
 use CodeIgniter\Database\BaseConnection;
+use DomainException;
 use RuntimeException;
 
 /**
@@ -15,8 +16,8 @@ use RuntimeException;
  *
  * - `vincular` es idempotente para el mismo comprobante: un reintento con la
  *   misma referencia no vuelve a insertar la fila. Si el tramo ya pertenece a
- *   otro comprobante, falla: el único (`empresa_id`, `tramo_id`) es la última
- *   barrera y no se silencia.
+ *   otro comprobante, lanza una `DomainException` clara: el único
+ *   (`empresa_id`, `tramo_id`) es la última barrera y no se silencia.
  * - `liberarPorComprobante` borra los vínculos de un comprobante que quedó
  *   rechazado o con error, para que el tramo vuelva a ser facturable. Es
  *   idempotente.
@@ -57,14 +58,21 @@ final class CodeIgniterComprobanteViajeRepository implements ComprobanteViajeRep
             foreach ($rows as $row) {
                 $existentes[(int) $row['tramo_id']] = (int) $row['comprobante_id'];
             }
+
+            // En SQLite, liberar el resultado de una consulta previa después
+            // de que otra falla reinicia el último error de la conexión. Se
+            // suelta antes del insert para leer error() si el índice rechaza.
+            if (is_object($this->db->resultID)) {
+                $this->db->resultID = false;
+            }
         }
 
         $now = date('Y-m-d H:i:s');
         foreach ($tramos as $tramo) {
             if (isset($existentes[$tramo->tramoId])) {
                 if ($existentes[$tramo->tramoId] !== $comprobanteId) {
-                    throw new RuntimeException(
-                        'El tramo ' . $tramo->orden . ' ya está vinculado a otro comprobante: no se factura dos veces.'
+                    throw new DomainException(
+                        'El tramo ' . $tramo->orden . ' ya se está facturando en otro comprobante. No se factura dos veces.'
                     );
                 }
 
@@ -88,6 +96,12 @@ final class CodeIgniterComprobanteViajeRepository implements ComprobanteViajeRep
             ]);
 
             if (! $insertado) {
+                if ($this->esViolacionDeUnicidad()) {
+                    throw new DomainException(
+                        'El tramo ' . $tramo->orden . ' ya se está facturando en otro comprobante. No se factura dos veces.'
+                    );
+                }
+
                 throw new RuntimeException('No se pudo vincular el tramo a la factura.');
             }
         }
@@ -172,5 +186,15 @@ final class CodeIgniterComprobanteViajeRepository implements ComprobanteViajeRep
     private function numeroVisible(int $numero): string
     {
         return str_pad((string) $numero, 8, '0', STR_PAD_LEFT);
+    }
+
+    private function esViolacionDeUnicidad(): bool
+    {
+        $error = $this->db->error();
+        $codigo = (int) ($error['code'] ?? 0);
+        $mensaje = (string) ($error['message'] ?? '');
+
+        return $codigo === 1062
+            || stripos($mensaje, 'UNIQUE constraint failed') !== false;
     }
 }

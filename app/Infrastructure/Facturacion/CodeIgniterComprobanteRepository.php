@@ -158,6 +158,48 @@ final class CodeIgniterComprobanteRepository implements ComprobanteRepository
         $this->insertarHistorialNuevo($comprobante);
     }
 
+    public function descartarPendiente(int $companyId, int $comprobanteId): bool
+    {
+        if ($companyId <= 0 || $comprobanteId <= 0) {
+            return false;
+        }
+
+        $sql = 'SELECT id FROM ' . $this->table('comprobantes_venta')
+            . ' WHERE empresa_id = ? AND id = ? AND estado = ?'
+            . ' AND cae IS NULL AND numero IS NULL' . $this->forUpdate();
+        $row = $this->database->query(
+            $sql,
+            [$companyId, $comprobanteId, Comprobante::PENDIENTE],
+        )->getRowArray();
+
+        if ($row === null) {
+            return false;
+        }
+
+        $this->database->table('comprobantes_venta_estados')
+            ->where('comprobante_id', $comprobanteId)
+            ->delete();
+        $this->database->table('comprobantes_venta_detalle')
+            ->where('comprobante_id', $comprobanteId)
+            ->delete();
+        if ($this->database->tableExists('comprobantes_venta_viajes')) {
+            $this->database->table('comprobantes_venta_viajes')
+                ->where('empresa_id', $companyId)
+                ->where('comprobante_id', $comprobanteId)
+                ->delete();
+        }
+
+        $this->database->table('comprobantes_venta')
+            ->where('empresa_id', $companyId)
+            ->where('id', $comprobanteId)
+            ->where('estado', Comprobante::PENDIENTE)
+            ->where('cae', null)
+            ->where('numero', null)
+            ->delete();
+
+        return $this->database->affectedRows() > 0;
+    }
+
     public function pendientesAnterioresA(DateTimeImmutable $corte, ?int $empresaId = null): array
     {
         $sql = 'SELECT c.empresa_id, c.id AS comprobante_id'

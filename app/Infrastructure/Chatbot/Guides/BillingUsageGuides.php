@@ -65,6 +65,8 @@ final class BillingUsageGuides implements UsageGuideProvider
                 'Sin conexión configurada para la empresa, la emisión no puede autorizarse: primero hay que cargar la conexión.',
                 'Un comprobante ya autorizado no se anula: se revierte con una nota de crédito asociada, autorizada del mismo modo.',
                 'La fecha del comprobante no puede superar el día de hoy.',
+                'Si el cliente del comprobante no es el del tramo: «El tramo {N} es de otro cliente. Corregí el cliente del tramo en el viaje o emití la factura al cliente del tramo.»',
+                'Si el neto facturado difiere del flete de los tramos: «El neto facturado ({NETO} {MONEDA}) difiere de la suma de los fletes de los tramos ({FLETE} {MONEDA}). Corregí el importe o confirmá la diferencia.»',
             ],
             menuPath: 'Facturación → Emitir comprobante',
             routePath: 'mantenimiento/facturacion/emitir',

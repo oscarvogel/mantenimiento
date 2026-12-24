@@ -11,7 +11,7 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 import XMarkIcon from '@heroicons/vue/24/outline/XMarkIcon'
 import { formatDate } from '../../../ui/format.js'
-import { primaryButton, primaryButtonSm, secondaryButton, secondaryButtonSm } from '../helpers.js'
+import { fieldClass, primaryButton, primaryButtonSm, secondaryButton, secondaryButtonSm } from '../helpers.js'
 import {
   billingStateLabel,
   billingStateTone,
@@ -21,6 +21,7 @@ import {
   puedeSeleccionarTramo,
 } from '../facturacionViaje.js'
 import { estimateLeg, money, rateText } from '../cierreComercial.js'
+import CsrfInput from './CsrfInput.vue'
 import FormalizeLegDialog from './FormalizeLegDialog.vue'
 import TripSettlementPaymentModal from './TripSettlementPaymentModal.vue'
 
@@ -113,6 +114,37 @@ const settlementUnavailableReason = computed(() => {
 const openFormalize = (row) => formalizeDialog.value?.open(row)
 const openSettlement = (mode) => { settlementDialog.value = mode }
 
+const dayPart = (value) => String(value ?? '').trim().slice(0, 10)
+const isMissingEndDate = (leg) => {
+  const value = String(leg?.fecha_fin ?? '').trim()
+  return value === '' || value.startsWith('0000-00-00')
+}
+const legsWithoutEndDate = computed(() => legs.value.filter(
+  (leg) => !leg.facturacion?.comprobante_id && isMissingEndDate(leg),
+))
+const listOrders = (orders) => {
+  if (orders.length <= 1) return orders.join('')
+  return `${orders.slice(0, -1).join(', ')} y ${orders[orders.length - 1]}`
+}
+const missingEndDateText = computed(() => {
+  const orders = legsWithoutEndDate.value.map((leg) => leg.orden)
+  if (orders.length === 0) return ''
+  return orders.length === 1
+    ? `Falta la fecha de fin del tramo ${orders[0]}.`
+    : `Falta la fecha de fin de los tramos ${listOrders(orders)}.`
+})
+const canCompleteLegEndDate = computed(() => Boolean(summary.value?.canCompleteLegEndDate))
+const showsEndDateForm = (leg) => canCompleteLegEndDate.value
+  && !leg.facturacion?.comprobante_id
+  && isMissingEndDate(leg)
+const legEndDateAction = (leg) => {
+  const base = String(links.value.operationalLegsBase ?? `/viajes/operativos/${props.tripId}/tramos/`)
+  const normalized = base.endsWith('/') ? base : `${base}/`
+  return `${normalized}${leg.id}/fecha-fin`
+}
+const legEndDateMin = (leg) => dayPart(leg.fecha_inicio || trip.value.fecha_salida_real) || undefined
+const legEndDateMax = () => dayPart(trip.value.fecha_regreso_real) || undefined
+
 // Guía «Qué falta»: resume los pasos pendientes del cierre. Cada paso enlaza
 // directo con la acción o la sección del sistema que permite resolverlo, con
 // las mismas reglas y permisos que el resto del panel.
@@ -120,6 +152,9 @@ const pendientes = computed(() => {
   const current = summary.value
   if (!current) return []
   const items = []
+  if (current.trip?.estado === 'FINALIZADO' && legsWithoutEndDate.value.length > 0) {
+    items.push({ key: 'fecha-fin', text: missingEndDateText.value })
+  }
   const estadoFact = current.facturacion?.estado
   if (['sin_facturar', 'parcial', 'en_proceso'].includes(estadoFact)) {
     const item = {
@@ -185,21 +220,14 @@ const pendientes = computed(() => {
     }
   }
   const currentSettlement = current.settlement ?? {}
-  if (!currentSettlement.paid) {
+  // El pago al chofer puede quedar pendiente al cerrar: solo bloquea que
+  // todavía no se pueda calcular la liquidación.
+  if (!currentSettlement.paid && !currentSettlement.available) {
     const item = {
       key: 'liquidacion',
-      text: currentSettlement.available
-        ? 'Falta marcar como pagada la liquidación del chofer.'
-        : 'La liquidación del chofer todavía no se puede calcular.',
+      text: 'La liquidación del chofer todavía no se puede calcular.',
     }
-    if (currentSettlement.available && currentSettlement.canMarkSettlementPaid) {
-      item.action = {
-        label: 'Marcar pagado',
-        testid: 'closing-pending-action-liquidacion',
-        tone: 'primary',
-        run: () => openSettlement('pay'),
-      }
-    } else if (!currentSettlement.available && props.detailHref) {
+    if (props.detailHref) {
       item.action = {
         label: 'Revisar liquidación',
         href: detailWithSection('#viaje-liquidacion'),
@@ -314,6 +342,11 @@ const settlementModalData = computed(() => ({
                 >{{ item.action.label }}</button>
               </li>
             </ul>
+            <p
+              v-else-if="settlement.available && !settlement.paid"
+              class="mt-1 text-sm"
+              data-testid="closing-settlement-note"
+            >Queda pendiente el pago al chofer. Podés registrarlo cuando lo pagues.</p>
             <p v-else class="mt-1 text-sm">No quedan pasos pendientes: facturación, cuenta corriente y liquidación del chofer están resueltas.</p>
           </section>
 
@@ -369,6 +402,27 @@ const settlementModalData = computed(() => ({
                       <td class="px-3 py-2 text-ink-muted">{{ leg.cliente ?? 'Sin cliente' }}</td>
                       <td class="px-3 py-2 text-right text-ink">{{ moneyOrDash(leg.flete_facturacion_ars) }}</td>
                       <td class="px-3 py-2 text-xs">
+                        <form
+                          v-if="showsEndDateForm(leg)"
+                          method="post"
+                          :action="legEndDateAction(leg)"
+                          class="mb-2 space-y-1 rounded-lg border border-border-subtle bg-surface-subtle p-2"
+                          :data-testid="`closing-end-date-form-${leg.id}`"
+                        >
+                          <CsrfInput :csrf="csrf" />
+                          <input v-if="returnPath" type="hidden" name="volver" :value="returnPath" />
+                          <label :for="`closing-end-date-${leg.id}`" class="block text-[11px] font-semibold text-ink-muted">Fecha de fin</label>
+                          <input
+                            :id="`closing-end-date-${leg.id}`"
+                            type="date"
+                            name="fecha_fin"
+                            required
+                            :min="legEndDateMin(leg)"
+                            :max="legEndDateMax()"
+                            :class="fieldClass"
+                          />
+                          <button type="submit" :class="primaryButtonSm">Guardar fecha</button>
+                        </form>
                         <template v-if="leg.facturacion?.comprobante_id">
                           <span class="block font-semibold" :class="leg.facturacion.estado === 'AUTORIZADO' ? 'text-success-strong' : 'text-info-strong'">
                             {{ leg.facturacion.estado === 'AUTORIZADO' ? 'Facturado' : 'En proceso' }}

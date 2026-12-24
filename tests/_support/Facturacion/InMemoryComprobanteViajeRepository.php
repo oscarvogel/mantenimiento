@@ -7,6 +7,7 @@ namespace Tests\Support\Facturacion;
 use App\Application\Facturacion\EstadoTramoFacturado;
 use App\Application\Facturacion\Port\ComprobanteViajeRepository;
 use App\Application\Facturacion\TramoFacturable;
+use DomainException;
 
 /**
  * Repositorio en memoria del vínculo comprobante ↔ tramo. Reproduce el único
@@ -27,7 +28,7 @@ final class InMemoryComprobanteViajeRepository implements ComprobanteViajeReposi
         foreach ($tramos as $tramo) {
             $clave = $companyId . ':' . $tramo->tramoId;
             if (isset($this->links[$clave]) && $this->links[$clave]['comprobante_id'] !== $comprobanteId) {
-                throw new \RuntimeException('El tramo ya está vinculado a otro comprobante.');
+                throw new DomainException('El tramo ' . $tramo->orden . ' ya se está facturando en otro comprobante. No se factura dos veces.');
             }
 
             $this->links[$clave] = [

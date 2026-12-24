@@ -55,6 +55,9 @@ $routes->get('viajes/operativos/(:num)/resumen.pdf', 'OperationalTrips::summaryP
 $routes->get('viajes/operativos/(:num)/resultado-empresa', 'OperationalTrips::companyResult/$1', ['filter' => ['auth', 'permission:viajes.economico.ver']]);
 $routes->get('viajes/operativos/(:num)/liquidacion-chofer.pdf', 'OperationalTrips::driverSettlementPdf/$1', ['filter' => ['auth', 'permission:viajes.liquidacion_chofer.ver']]);
 $routes->get('viajes/operativos/(:num)/liquidacion-chofer', 'OperationalTrips::driverSettlement/$1', ['filter' => ['auth', 'permission:viajes.liquidacion_chofer.ver']]);
+// Cuenta corriente de choferes, etapa 1: solo consulta con el permiso de liquidación.
+$routes->get('viajes/cuentas-choferes', 'DriverAccounts::index', ['filter' => ['auth', 'permission:viajes.liquidacion_chofer.ver']]);
+$routes->get('viajes/cuentas-choferes/(:num)', 'DriverAccounts::show/$1', ['filter' => ['auth', 'permission:viajes.liquidacion_chofer.ver']]);
 $routes->post('viajes/operativos/(:num)/liquidacion/pagar', 'OperationalTrips::markSettlementPaid/$1', ['filter' => ['auth', 'permission:viajes.liquidar']]);
 $routes->post('viajes/operativos/(:num)/liquidacion/revertir', 'OperationalTrips::voidSettlementPayment/$1', ['filter' => ['auth', 'permission:viajes.liquidar']]);
 $routes->get('viajes/operativos/(:num)/cierre', 'OperationalTrips::closingSummary/$1', ['filter' => ['auth', 'permission:viajes.ver']]);
@@ -64,6 +67,7 @@ $routes->post('viajes/operativos/(:num)/cerrar', 'OperationalTrips::finish/$1', 
 $routes->post('viajes/operativos/(:num)/tramos', 'OperationalTrips::addLeg/$1', ['filter' => ['auth', 'permission:viajes.operar']]);
 $routes->post('viajes/operativos/(:num)/tramos/(:num)', 'OperationalTrips::updateLeg/$1/$2', ['filter' => ['auth', 'permission:viajes.operar']]);
 $routes->post('viajes/operativos/(:num)/tramos/(:num)/corregir', 'OperationalTrips::correctLeg/$1/$2', ['filter' => ['auth', 'permission:viajes.operar']]);
+$routes->post('viajes/operativos/(:num)/tramos/(:num)/fecha-fin', 'OperationalTrips::completeLegEndDate/$1/$2', ['filter' => ['auth', 'permission:viajes.operar']]);
 $routes->post('viajes/operativos/(:num)/tramos/(:num)/anular', 'OperationalTrips::cancelLeg/$1/$2', ['filter' => ['auth', 'permission:viajes.operar']]);
 $routes->post('viajes/operativos/(:num)', 'OperationalTrips::update/$1', ['filter' => ['auth', 'permission:viajes.operar']]);
 $routes->post('viajes/operativos/(:num)/cancelar', 'OperationalTrips::cancel/$1', ['filter' => ['auth', 'permission:viajes.operar']]);

@@ -18,7 +18,8 @@ use DomainException;
  *
  * AUTORIZADO, RECHAZADO y ERROR son definitivos: una reemisión con otra
  * referencia crea otro comprobante, nunca cambia el estado de este. Cada
- * transición deja una fila en el historial append-only.
+ * transición deja una fila en el historial append-only. Un comprobante
+ * PENDIENTE puede sumar novedades al historial sin cambiar de estado.
  *
  * Las invariantes se validan acá y no en el caso de uso: al menos un renglón,
  * secuencia única, importes no negativos, total igual a neto + IVA + tributos,
@@ -452,6 +453,20 @@ final class Comprobante
     {
         $this->assertPuedeTransicionarA(self::PENDIENTE);
         $this->limpiarResultadoSinCae($detalle, $codigo, self::PENDIENTE, $ahora);
+    }
+
+    /**
+     * Suma una novedad al historial de un comprobante que ya está PENDIENTE,
+     * sin cambiar de estado. La usa la emisión cuando el portal no respondió:
+     * el estado sigue siendo incierto, pero el historial debe dejarlo dicho.
+     */
+    public function registrarNovedadPendiente(?string $codigo, ?string $detalle, DateTimeImmutable $ahora): void
+    {
+        if ($this->estado !== self::PENDIENTE) {
+            throw new DomainException('Solo un comprobante pendiente admite novedades en su historial.');
+        }
+
+        $this->historial[] = new EstadoComprobante(self::PENDIENTE, $ahora, $codigo, $detalle);
     }
 
     public function marcarError(?string $codigo, ?string $detalle, DateTimeImmutable $ahora): void

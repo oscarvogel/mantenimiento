@@ -1522,6 +1522,8 @@ public static function getEquipmentTelemetry(bool $getShared = true): \App\Appli
             new \App\Infrastructure\Trips\CodeIgniterTripDirectoryLookup($db),
             new \App\Infrastructure\Trips\CodeIgniterTripLocalityLookup($db),
             new \App\Infrastructure\Trips\CodeIgniterTripsUnitOfWork($db),
+            new \App\Application\Trips\TramoComprometido(static::estadoFacturacionDeViaje(false)),
+            new \App\Infrastructure\Trips\CodeIgniterTripLegCommercialLookup($db),
             new \App\Infrastructure\Trips\CustomerAccountsTripCommercialForecast(static::legForecastReconciler()),
         );
     }
@@ -1549,6 +1551,23 @@ public static function getEquipmentTelemetry(bool $getShared = true): \App\Appli
         );
     }
 
+    public static function completeTripLegEndDate(bool $getShared = true): \App\Application\Trips\CompleteTripLegEndDate
+    {
+        if ($getShared) {
+            return static::getSharedInstance('completeTripLegEndDate');
+        }
+
+        $db = db_connect();
+
+        return new \App\Application\Trips\CompleteTripLegEndDate(
+            new \App\Infrastructure\Trips\CodeIgniterOperationalTripRepository($db),
+            new \App\Infrastructure\Trips\CodeIgniterTripLegRepository($db),
+            new \App\Infrastructure\Trips\CodeIgniterTripLegCommercialLookup($db),
+            new \App\Infrastructure\Trips\CodeIgniterTripsUnitOfWork($db),
+            static::estadoFacturacionDeViaje(false),
+        );
+    }
+
     public static function cancelTripLeg(bool $getShared = true): \App\Application\Trips\CancelTripLeg
     {
         if ($getShared) {
@@ -1562,6 +1581,7 @@ public static function getEquipmentTelemetry(bool $getShared = true): \App\Appli
             new \App\Infrastructure\Trips\CodeIgniterTripLegRepository($db),
             new \App\Infrastructure\Trips\CodeIgniterTripLegCancellationStore($db),
             new \App\Infrastructure\Trips\CodeIgniterTripsUnitOfWork($db),
+            new \App\Application\Trips\TramoComprometido(static::estadoFacturacionDeViaje(false)),
             new \App\Infrastructure\Trips\CustomerAccountsTripCommercialForecast(static::legForecastReconciler()),
         );
     }
@@ -1949,6 +1969,8 @@ public static function getEquipmentTelemetry(bool $getShared = true): \App\Appli
         return new \App\Application\Trips\CancelTrip(
             new \App\Infrastructure\Trips\CodeIgniterOperationalTripRepository($db),
             new \App\Infrastructure\Trips\CodeIgniterTripsUnitOfWork($db),
+            new \App\Application\Trips\TramoComprometido(static::estadoFacturacionDeViaje(false)),
+            new \App\Infrastructure\Trips\CodeIgniterTripLegCommercialLookup($db),
             new \App\Infrastructure\Trips\CustomerAccountsTripCommercialForecast(static::legForecastReconciler()),
         );
     }
@@ -2049,6 +2071,39 @@ public static function getEquipmentTelemetry(bool $getShared = true): \App\Appli
         }
 
         return new \App\Application\Trips\GetDriverSettlement(static::getOperationalTrip());
+    }
+
+    public static function listDriverAccounts(bool $getShared = true): \App\Application\Trips\ListDriverAccounts
+    {
+        if ($getShared) {
+            return static::getSharedInstance('listDriverAccounts');
+        }
+
+        return new \App\Application\Trips\ListDriverAccounts(
+            new \App\Infrastructure\Trips\CodeIgniterDriverAccountReadModel(db_connect()),
+        );
+    }
+
+    public static function getDriverAccount(bool $getShared = true): \App\Application\Trips\GetDriverAccount
+    {
+        if ($getShared) {
+            return static::getSharedInstance('getDriverAccount');
+        }
+
+        return new \App\Application\Trips\GetDriverAccount(
+            new \App\Infrastructure\Trips\CodeIgniterDriverAccountReadModel(db_connect()),
+        );
+    }
+
+    public static function listDriverAccountEmployeeIds(bool $getShared = true): \App\Application\Trips\ListDriverAccountEmployeeIds
+    {
+        if ($getShared) {
+            return static::getSharedInstance('listDriverAccountEmployeeIds');
+        }
+
+        return new \App\Application\Trips\ListDriverAccountEmployeeIds(
+            new \App\Infrastructure\Trips\CodeIgniterDriverAccountReadModel(db_connect()),
+        );
     }
 
     public static function tripSettlementPayments(bool $getShared = true): \App\Application\Trips\Port\TripSettlementPaymentRepository
@@ -4182,7 +4237,7 @@ return new AsignarPlan(
             static::emitirComprobante(false),
             static::tramoFacturableReader(false),
             static::comprobanteViajeRepository(false),
-            static::facturacionUnitOfWork(false),
+            static::auditTrail(false),
         );
     }
 

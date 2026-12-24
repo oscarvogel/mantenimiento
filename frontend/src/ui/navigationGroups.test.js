@@ -22,6 +22,14 @@ describe('groupNavigation', () => {
     expect(groups.at(-1).items.map((entry) => entry.key)).toEqual(['modulo-nuevo'])
   })
 
+  it('ubica Cuentas de choferes en Comercial después de Cuenta corriente clientes', () => {
+    const groups = groupNavigation(['driver-accounts', 'customer-accounts', 'trips-commercial-closing', 'trips-profitability'].map(item))
+    const comercial = groups.find((group) => group.title === 'Comercial')
+    expect(comercial.items.map((entry) => entry.key)).toEqual([
+      'trips-commercial-closing', 'customer-accounts', 'driver-accounts', 'trips-profitability',
+    ])
+  })
+
   it('anida el consumo por viaje dentro de telemetría', () => {
     const groups = groupNavigation([item('fleet-telemetry'), item('fleet-consumption')])
     expect(groups.flatMap((group) => group.items).map((entry) => entry.key)).toEqual(['fleet-telemetry'])

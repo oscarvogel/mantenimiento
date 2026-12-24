@@ -25,6 +25,7 @@ final class ReadToolPolicyTest extends TestCase
             'analizar_salud_equipos' => [],
             'listar_guias_de_uso' => [],
             'consultar_guia_de_uso' => ['guide_key' => 'viajes.crear'],
+            'consultar_cuenta_choferes' => [],
         ];
         $registry = new StaticToolRegistry();
         self::assertEqualsCanonicalizing(array_keys($cases), array_column($registry->all(), 'name'));
@@ -53,6 +54,8 @@ final class ReadToolPolicyTest extends TestCase
             ['listar_ordenes_trabajo', ['limit' => 26]],
             ['listar_alertas_operativas', ['severity' => null]],
             ['analizar_prioridades_operativas', ['limit' => 11]],
+            ['consultar_cuenta_choferes', ['busqueda' => str_repeat('á', 81)]],
+            ['consultar_cuenta_choferes', ['busqueda' => '   ']],
         ] as [$name, $arguments]) {
             self::assertFalse(ReadToolPolicy::validArguments($registry->find($name), $arguments), $name);
         }

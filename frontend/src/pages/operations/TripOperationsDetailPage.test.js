@@ -212,6 +212,63 @@ describe('TripOperationsDetailPage · tramos', () => {
   })
 })
 
+describe('TripOperationsDetailPage · cierre bloqueado por fechas faltantes', () => {
+  it('bloquea el cierre cuando un tramo sin comprobante no tiene fecha de fin', () => {
+    const wrapper = mount(TripOperationsDetailPage, {
+      props: {
+        data: baseData({
+          canClose: true,
+          trip: { ...baseData().trip, estado: 'EN_CURSO', estado_label: 'En curso', fecha_regreso_real: null },
+          legs: [baseLeg({ fecha_fin: null })],
+        }),
+      },
+    })
+
+    const form = wrapper.find('[data-testid="close-trip-form"]')
+    expect(form.text()).toContain('Cargá la fecha de fin de todos los tramos antes de cerrar el viaje. Faltan los tramos: 1.')
+    expect(wrapper.find('[data-testid="close-submit"]').attributes('disabled')).toBeDefined()
+    wrapper.unmount()
+  })
+
+  it('muestra los dos motivos cuando coinciden fechas y fletes faltantes', () => {
+    const wrapper = mount(TripOperationsDetailPage, {
+      props: {
+        data: baseData({
+          canClose: true,
+          trip: { ...baseData().trip, estado: 'EN_CURSO', estado_label: 'En curso', fecha_regreso_real: null },
+          legs: [
+            baseLeg({ id: 9, orden: 1, fecha_fin: null }),
+            baseLeg({ id: 10, orden: 2, fecha_fin: '' }),
+          ],
+          totals: { ...baseData().totals, legs_without_amounts: [2] },
+        }),
+      },
+    })
+
+    const form = wrapper.find('[data-testid="close-trip-form"]')
+    expect(form.text()).toContain('Completá el flete de facturación y el de liquidación de los tramos 2 antes de cerrar el viaje.')
+    expect(form.text()).toContain('Cargá la fecha de fin de todos los tramos antes de cerrar el viaje. Faltan los tramos: 1, 2.')
+    expect(wrapper.find('[data-testid="close-submit"]').attributes('disabled')).toBeDefined()
+    wrapper.unmount()
+  })
+
+  it('bloquea el cierre también por un tramo sin fecha que ya está vinculado a un comprobante', () => {
+    const wrapper = mount(TripOperationsDetailPage, {
+      props: {
+        data: baseData({
+          canClose: true,
+          trip: { ...baseData().trip, estado: 'EN_CURSO', estado_label: 'En curso', fecha_regreso_real: null },
+          legs: [baseLeg({ fecha_fin: null, facturacion: { comprobante_id: 7, estado: 'AUTORIZADO' } })],
+        }),
+      },
+    })
+
+    expect(wrapper.find('[data-testid="close-trip-form"]').text()).toContain('Cargá la fecha de fin de todos los tramos antes de cerrar el viaje. Faltan los tramos: 1.')
+    expect(wrapper.find('[data-testid="close-submit"]').attributes('disabled')).toBeDefined()
+    wrapper.unmount()
+  })
+})
+
 describe('TripOperationsDetailPage · pago de liquidación desde el listado', () => {
   const settlementData = (overrides = {}) => baseData({
     settlement: {

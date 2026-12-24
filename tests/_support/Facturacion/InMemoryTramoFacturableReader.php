@@ -12,11 +12,31 @@ final class InMemoryTramoFacturableReader implements TramoFacturableReader
     /** @var array<int, TramoFacturable> */
     private array $tramos = [];
 
+    /** @var list<array{companyId:int, viajeId:int, branchIds:?array}> */
+    public array $bloqueos = [];
+
     public function registrar(TramoFacturable ...$tramos): void
     {
         foreach ($tramos as $tramo) {
             $this->tramos[$tramo->tramoId] = $tramo;
         }
+    }
+
+    public function bloquearViaje(int $companyId, int $viajeId, ?array $branchIds): bool
+    {
+        $this->bloqueos[] = [
+            'companyId' => $companyId,
+            'viajeId' => $viajeId,
+            'branchIds' => $branchIds,
+        ];
+
+        if ($companyId <= 0 || $viajeId <= 0 || $branchIds === []) {
+            return false;
+        }
+
+        // El doble no modela viajes por separado de los tramos: si el pedido
+        // es válido, simula que la fila del viaje existe y quedó bloqueada.
+        return true;
     }
 
     public function tramosDeViaje(int $companyId, int $viajeId, ?array $branchIds = null): array

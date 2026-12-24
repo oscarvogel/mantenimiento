@@ -106,6 +106,7 @@ final class PrepararFacturaDeViajeForm
             'cotizacion' => $cotizacion,
             'renglones' => $renglones,
             'total_neto' => $this->sumarNeto($elegidos, $moneda),
+            'netos_por_moneda' => $this->netosPorMoneda($elegidos),
         ];
     }
 
@@ -231,6 +232,49 @@ final class PrepararFacturaDeViajeForm
         }
 
         return Decimal::format($total, 2);
+    }
+
+    /**
+     * Neto de los tramos por moneda del comprobante: siempre en pesos y, si
+     * todos los tramos están en la misma moneda extranjera soportada con
+     * flete positivo, también en esa moneda.
+     *
+     * @param list<TramoFacturable> $tramos
+     * @return array<string,string>
+     */
+    private function netosPorMoneda(array $tramos): array
+    {
+        $netos = ['PES' => $this->sumarNeto($tramos, 'PES')];
+
+        $moneda = null;
+        foreach ($tramos as $tramo) {
+            $monedaTramo = $tramo->monedaArca();
+            if (! in_array($monedaTramo, ['DOL', 'EUR'], true)) {
+                return $netos;
+            }
+
+            if ($moneda === null) {
+                $moneda = $monedaTramo;
+            } elseif ($moneda !== $monedaTramo) {
+                return $netos;
+            }
+
+            try {
+                $flete = Decimal::parse($tramo->fleteFacturacion, 4, 'flete de facturación del tramo');
+            } catch (DomainException) {
+                return $netos;
+            }
+
+            if ($flete <= 0) {
+                return $netos;
+            }
+        }
+
+        if ($moneda !== null) {
+            $netos[$moneda] = $this->sumarNeto($tramos, $moneda);
+        }
+
+        return $netos;
     }
 
     /**

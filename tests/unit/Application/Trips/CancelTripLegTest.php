@@ -2,17 +2,20 @@
 
 declare(strict_types=1);
 
+use App\Application\Facturacion\EstadoTramoFacturado;
 use App\Application\Identity\ActorContext;
 use App\Application\Trips\CancelTripLeg;
 use App\Application\Trips\Port\OperationalTripRepository;
 use App\Application\Trips\Port\TripLegCancellationStore;
 use App\Application\Trips\Port\TripLegRepository;
 use App\Application\Trips\Port\TripsUnitOfWork;
+use App\Application\Trips\TramoComprometido;
 use App\Domain\Trips\Trip;
 use App\Domain\Trips\TripAssignment;
 use App\Domain\Trips\TripLeg;
 use App\Domain\Trips\TripStop;
 use PHPUnit\Framework\TestCase;
+use Tests\Support\Facturacion\InMemoryEstadoFacturacionDeViaje;
 
 require_once __DIR__ . '/TripCommercialForecastSpy.php';
 
@@ -31,8 +34,14 @@ final class CancelTripLegTest extends TestCase
     public function testCancellingTheLegNotifiesTheCustomerAccount(): void
     {
         $spy = new TripCommercialForecastSpy();
-        (new CancelTripLeg(new CancelLegTripRepositoryFake(Trip::EN_CURSO), new CancelLegLegsFake(), new CancelLegStoreFake(['cancelled' => false, 'assigned_costs' => 0]), new CancelLegUnitOfWorkFake(), $spy))
-            ->execute($this->actor(), 55, 9, 'Cargado dos veces');
+        (new CancelTripLeg(
+            new CancelLegTripRepositoryFake(Trip::EN_CURSO),
+            new CancelLegLegsFake(),
+            new CancelLegStoreFake(['cancelled' => false, 'assigned_costs' => 0]),
+            new CancelLegUnitOfWorkFake(),
+            new TramoComprometido(new InMemoryEstadoFacturacionDeViaje()),
+            $spy,
+        ))->execute($this->actor(), 55, 9, 'Cargado dos veces');
 
         self::assertSame([['leg', 5, 9]], $spy->notices);
     }
@@ -66,9 +75,64 @@ final class CancelTripLegTest extends TestCase
             ->execute(new ActorContext(1, 5, false, false, [], ['viajes.ver'], [10]), 55, 9, 'Error');
     }
 
-    private function handler(CancelLegTripRepositoryFake $trips, CancelLegStoreFake $store): CancelTripLeg
+    public function testRejectsAnAuthorizedLegWithoutSavingAnything(): void
     {
-        return new CancelTripLeg($trips, new CancelLegLegsFake(), $store, new CancelLegUnitOfWorkFake());
+        $estados = new InMemoryEstadoFacturacionDeViaje();
+        $estados->registrarTramo(new EstadoTramoFacturado(9, 100, 42, '0001-00000042', 'AUTORIZADO', '74123456789012'));
+        $store = new CancelLegStoreFake(['cancelled' => false, 'assigned_costs' => 0]);
+
+        try {
+            $this->handler(new CancelLegTripRepositoryFake(Trip::EN_CURSO), $store, new TramoComprometido($estados))
+                ->execute($this->actor(), 55, 9, 'Error');
+            self::fail('Debió rechazar la anulación de un tramo facturado.');
+        } catch (DomainException $exception) {
+            self::assertStringContainsString('0001-00000042', $exception->getMessage());
+            self::assertStringContainsString('no se puede anular', $exception->getMessage());
+            self::assertStringNotContainsString('notas de crédito', $exception->getMessage());
+        }
+
+        self::assertNull($store->cancelled, 'No debe anularse nada al rechazar.');
+    }
+
+    public function testRejectsAPendingLegAndAsksToCheckItsStatusFirst(): void
+    {
+        $estados = new InMemoryEstadoFacturacionDeViaje();
+        $estados->registrarTramo(new EstadoTramoFacturado(9, 100, null, null, 'PENDIENTE', null));
+        $store = new CancelLegStoreFake(['cancelled' => false, 'assigned_costs' => 0]);
+
+        try {
+            $this->handler(new CancelLegTripRepositoryFake(Trip::EN_CURSO), $store, new TramoComprometido($estados))
+                ->execute($this->actor(), 55, 9, 'Error');
+            self::fail('Debió rechazar la anulación de un tramo pendiente.');
+        } catch (DomainException $exception) {
+            self::assertStringContainsString('pendiente de autorización en ARCA', $exception->getMessage());
+            self::assertStringContainsString('primero consultá su estado', $exception->getMessage());
+        }
+
+        self::assertNull($store->cancelled, 'No debe anularse nada al rechazar.');
+    }
+
+    public function testAllowsCancellingALegWhoseComprobanteWasRejected(): void
+    {
+        $estados = new InMemoryEstadoFacturacionDeViaje();
+        $estados->registrarTramo(new EstadoTramoFacturado(9, 100, null, null, 'RECHAZADO', null));
+        $store = new CancelLegStoreFake(['cancelled' => false, 'assigned_costs' => 0]);
+
+        $this->handler(new CancelLegTripRepositoryFake(Trip::EN_CURSO), $store, new TramoComprometido($estados))
+            ->execute($this->actor(), 55, 9, 'Se rechazó la factura');
+
+        self::assertNotNull($store->cancelled);
+    }
+
+    private function handler(CancelLegTripRepositoryFake $trips, CancelLegStoreFake $store, ?TramoComprometido $comprometidos = null): CancelTripLeg
+    {
+        return new CancelTripLeg(
+            $trips,
+            new CancelLegLegsFake(),
+            $store,
+            new CancelLegUnitOfWorkFake(),
+            $comprometidos ?? new TramoComprometido(new InMemoryEstadoFacturacionDeViaje()),
+        );
     }
 
     private function actor(): ActorContext
@@ -127,6 +191,8 @@ final class CancelLegLegsFake implements TripLegRepository
     public function isAnnulled(int $companyId, int $tripId, int $legId): bool { return false; }
     public function ordersWithMissingAmounts(int $companyId, int $tripId): array { return []; }
     public function lastLegEndDate(int $companyId, int $tripId): ?DateTimeImmutable { return new DateTimeImmutable('2026-11-18'); }
+    public function ordersWithMissingEndDate(int $companyId, int $tripId): array { return []; }
+    public function completeEndDate(int $companyId, int $branchId, int $tripId, int $legId, DateTimeImmutable $endDate, int $actorUserId, string $reason): bool { return false; }
 }
 
 final class CancelLegStoreFake implements TripLegCancellationStore

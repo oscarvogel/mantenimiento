@@ -189,6 +189,61 @@ final class PrepararFacturaDeViajeFormTest extends TestCase
         self::assertSame('7500.00', $prefill['total_neto']);
     }
 
+    public function testNetosPorMonedaIncluyePesYLaMonedaExtranjeraCompartida(): void
+    {
+        $tramos = new InMemoryTramoFacturableReader();
+        $tramos->registrar(
+            $this->tramo(11, 1, '2026-12-10', fleteFacturacionArs: '5000000.0000', moneda: 'USD', cotizacion: '1000.000000', fleteFacturacion: '5000.0000'),
+            $this->tramo(12, 2, '2026-12-09', fleteFacturacionArs: '2500500.0000', moneda: 'USD', cotizacion: '1000.000000', fleteFacturacion: '2500.5000'),
+        );
+
+        $prefill = $this->caso($tramos)->execute($this->actor(), 1, [11, 12]);
+
+        self::assertSame([
+            'PES' => '7500500.00',
+            'DOL' => '7500.50',
+        ], $prefill['netos_por_moneda']);
+    }
+
+    public function testNetosPorMonedaIncluyeEurosCuandoTodosLosTramosEstanEnEuros(): void
+    {
+        $tramos = new InMemoryTramoFacturableReader();
+        $tramos->registrar(
+            $this->tramo(11, 1, '2026-12-10', fleteFacturacionArs: '1200500.0000', moneda: 'EUR', cotizacion: '1200.500000', fleteFacturacion: '1000.5000'),
+        );
+
+        $prefill = $this->caso($tramos)->execute($this->actor(), 1, [11]);
+
+        self::assertSame([
+            'PES' => '1200500.00',
+            'EUR' => '1000.50',
+        ], $prefill['netos_por_moneda']);
+    }
+
+    public function testNetosPorMonedaSoloIncluyePesSiSeMezclanMonedasOSiFaltaFleteExtranjero(): void
+    {
+        $mezcla = new InMemoryTramoFacturableReader();
+        $mezcla->registrar(
+            $this->tramo(11, 1, '2026-12-10', fleteFacturacionArs: '5000000.0000', moneda: 'USD', cotizacion: '1000.000000', fleteFacturacion: '5000.0000'),
+            $this->tramo(12, 2, '2026-12-09', fleteFacturacionArs: '700.0000', moneda: 'ARS', cotizacion: '1.000000', fleteFacturacion: '700.0000'),
+        );
+
+        self::assertSame(
+            ['PES' => '5000700.00'],
+            $this->caso($mezcla)->execute($this->actor(), 1, [11, 12])['netos_por_moneda'],
+        );
+
+        $sinFlete = new InMemoryTramoFacturableReader();
+        $sinFlete->registrar(
+            $this->tramo(11, 1, '2026-12-10', fleteFacturacionArs: '5000000.0000', moneda: 'USD', cotizacion: '1000.000000', fleteFacturacion: '0.0000'),
+        );
+
+        self::assertSame(
+            ['PES' => '5000000.00'],
+            $this->caso($sinFlete)->execute($this->actor(), 1, [11])['netos_por_moneda'],
+        );
+    }
+
     private function caso(InMemoryTramoFacturableReader $tramos): PrepararFacturaDeViajeForm
     {
         $readModel = new class implements ComprobanteReadModel {

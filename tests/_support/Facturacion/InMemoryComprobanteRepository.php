@@ -6,6 +6,7 @@ namespace Tests\Support\Facturacion;
 
 use App\Application\Facturacion\Port\ComprobanteRepository;
 use App\Domain\Facturacion\Comprobante;
+use Closure;
 use DateTimeImmutable;
 use RuntimeException;
 
@@ -27,6 +28,12 @@ final class InMemoryComprobanteRepository implements ComprobanteRepository
     public int $createDraftCalls = 0;
 
     public int $saveCalls = 0;
+
+    /** @var (Closure(Comprobante): void)|null */
+    public ?Closure $alGuardar = null;
+
+    /** @var (Closure(InMemoryComprobanteRepository): void)|null */
+    public ?Closure $alCrearBorrador = null;
 
     public function findByExternalReference(int $companyId, string $externalReference): ?Comprobante
     {
@@ -53,6 +60,12 @@ final class InMemoryComprobanteRepository implements ComprobanteRepository
 
     public function createDraft(Comprobante $comprobante, array $emisorSnapshot = []): int
     {
+        if ($this->alCrearBorrador !== null) {
+            $callback = $this->alCrearBorrador;
+            $this->alCrearBorrador = null;
+            $callback($this);
+        }
+
         $id = $this->nextId++;
         $comprobante->asignarId($id);
         $this->items[$id] = $this->copy($comprobante);
@@ -69,8 +82,30 @@ final class InMemoryComprobanteRepository implements ComprobanteRepository
             throw new RuntimeException('El comprobante no tiene identidad persistida.');
         }
 
+        if ($this->alGuardar !== null) {
+            ($this->alGuardar)($comprobante);
+        }
+
         $this->items[$id] = $this->copy($comprobante);
         $this->saveCalls++;
+    }
+
+    public function descartarPendiente(int $companyId, int $comprobanteId): bool
+    {
+        $comprobante = $this->items[$comprobanteId] ?? null;
+        if (
+            $comprobante === null
+            || $comprobante->empresaId() !== $companyId
+            || $comprobante->estado() !== Comprobante::PENDIENTE
+            || $comprobante->cae() !== null
+            || $comprobante->numero() !== null
+        ) {
+            return false;
+        }
+
+        unset($this->items[$comprobanteId], $this->snapshots[$comprobanteId]);
+
+        return true;
     }
 
     public function pendientesAnterioresA(DateTimeImmutable $corte, ?int $empresaId = null): array

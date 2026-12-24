@@ -120,7 +120,7 @@ describe('panel Cierre del viaje', () => {
     const guide = wrapper.get('[data-testid="closing-pending-guide"]').text()
     expect(guide).toContain('Falta facturar los tramos del viaje.')
     expect(guide).toContain('Falta formalizar tramos en la cuenta corriente del cliente.')
-    expect(guide).toContain('Falta marcar como pagada la liquidación del chofer.')
+    expect(guide).not.toContain('Falta marcar como pagada la liquidación del chofer.')
 
     expect(wrapper.get('[data-testid="closing-billing-state"]').text()).toBe('Sin facturar')
     expect(wrapper.get('[data-testid="closing-settlement-pending"]').text()).toContain('674.000,00')
@@ -376,11 +376,12 @@ describe('panel Cierre del viaje', () => {
     expect(action.attributes('href')).toBe(`${detailHref}#viaje-tramos`)
   })
 
-  it('la guía marca pagada la liquidación directo en el modal', async () => {
+  it('abre el modal de pago desde la sección 3 y no lo ofrece en la guía cuando la liquidación está disponible', async () => {
     const { wrapper } = await mountPanel()
     track(wrapper)
 
-    await wrapper.get('[data-testid="closing-pending-action-liquidacion"]').trigger('click')
+    expect(wrapper.find('[data-testid="closing-pending-action-liquidacion"]').exists()).toBe(false)
+    await wrapper.get('[data-testid="closing-settlement-pay"]').trigger('click')
     await nextTick()
 
     const modal = document.body.querySelector('[data-testid="trip-settlement-payment-modal"]')
@@ -408,3 +409,251 @@ describe('panel Cierre del viaje', () => {
     expect(wrapper.find('[data-testid="closing-pending-guide"]').exists()).toBe(true)
   })
 })
+
+const closingLeg = (overrides = {}) => ({
+  id: 9,
+  orden: 1,
+  origen: 'Rosario',
+  destino: 'Córdoba',
+  cliente: 'Cliente Sur',
+  cliente_id: 3,
+  cliente_facturacion_id: 3,
+  moneda: 'ARS',
+  cotizacion: 1,
+  flete_facturacion: 1000000,
+  flete_facturacion_ars: 1000000,
+  flete_liquidacion_ars: 800000,
+  fecha_inicio: '2026-11-01',
+  fecha_fin: '2026-11-04',
+  facturacion: { comprobante_id: 7, estado: 'AUTORIZADO', numero_visible: '0001-00000007', cae: '74123456789012' },
+  puede_facturar: false,
+  motivo_bloqueo: null,
+  cuenta_corriente: null,
+  ...overrides,
+})
+
+const closingSummary = (overrides = {}) => ({
+  canCompleteLegEndDate: true,
+  trip: {
+    id: 55,
+    numero: 42,
+    estado: 'FINALIZADO',
+    estado_label: 'Finalizado',
+    sucursal: 'Argentina',
+    fecha_salida_real: '2026-11-01 08:00:00',
+    fecha_regreso_real: '2026-11-05 18:00:00',
+    tractor: 'AA111AAA · T01',
+    acoplados: [],
+    choferes: ['Juan Pérez'],
+  },
+  legs: [closingLeg()],
+  facturacion: { estado: 'facturado', estado_label: 'Facturado', puede_emitir: true },
+  cuentaCorriente: {
+    visible: false,
+    canFormalize: false,
+    canOperateTrips: true,
+    modalities: [],
+    invoiceTypes: [],
+    currencies: ['ARS'],
+    currentRates: {},
+  },
+  settlement: {
+    available: true,
+    driver: 'Juan Pérez',
+    total_ars: 112000,
+    payment: null,
+    paid: false,
+    canMarkSettlementPaid: true,
+    canVoidSettlementPayment: false,
+    multiple_drivers: false,
+    driver_percentage: 14,
+    legs_without_amounts: [],
+  },
+  options: { paymentMethods: [] },
+  links: {
+    legsBase: '/mantenimiento/viajes/cierre-comercial/tramos/',
+    operationalLegsBase: '/mantenimiento/viajes/operativos/55/tramos/',
+    markSettlementPaid: '/mantenimiento/viajes/operativos/55/liquidacion/pagar',
+    voidSettlementPayment: '/mantenimiento/viajes/operativos/55/liquidacion/revertir',
+    billingCreate: '/mantenimiento/facturacion/emitir',
+    billingBase: '/mantenimiento/facturacion/',
+  },
+  ...overrides,
+})
+
+const mountClosingPanel = async (payloadOfSummary, props = {}) => {
+  globalThis.fetch = vi.fn().mockResolvedValue({
+    ok: true,
+    json: async () => payloadOfSummary,
+  })
+  const wrapper = mount(TripClosingPanel, {
+    props: {
+      data: {
+        csrf: { name: 'csrf_test_name', hash: 'HASH123' },
+        links: { index: '/viajes/operativos' },
+      },
+      tripId: 55,
+      returnPath: '/viajes/operativos?cierre=55',
+      detailHref: '/viajes/operativos/55',
+      ...props,
+    },
+    attachTo: document.body,
+  })
+  track(wrapper)
+  await flushPromises()
+  return wrapper
+}
+
+describe('TripClosingPanel · pago pendiente', () => {
+  it('con pago pendiente muestra el viaje cerrado, la nota y no lo lista como pendiente', async () => {
+    const wrapper = await mountClosingPanel(closingSummary())
+
+    const guide = wrapper.find('[data-testid="closing-pending-guide"]')
+    expect(guide.text()).toContain('El viaje está cerrado')
+    expect(guide.classes().join(' ')).toContain('text-success')
+    expect(guide.find('[data-testid="closing-pending-liquidacion"]').exists()).toBe(false)
+    expect(guide.find('ul').exists()).toBe(false)
+    const note = guide.find('[data-testid="closing-settlement-note"]')
+    expect(note.exists()).toBe(true)
+    expect(note.text()).toBe('Queda pendiente el pago al chofer. Podés registrarlo cuando lo pagues.')
+    expect(note.find('button').exists()).toBe(false)
+    expect(note.find('a').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="closing-settlement-pay"]').text()).toBe('Marcar pagado')
+  })
+
+  it('con la liquidación pagada mantiene el texto actual y sin nota de pago pendiente', async () => {
+    const payload = closingSummary({
+      settlement: {
+        ...closingSummary().settlement,
+        paid: true,
+        payment: {
+          fecha_pago: '2026-11-06',
+          total_ars: 112000,
+          pagado_por_nombre: 'Administración',
+          medio_pago: 'Transferencia',
+          comprobante: 'REC-1',
+          observaciones: '',
+        },
+        canMarkSettlementPaid: false,
+      },
+    })
+    const wrapper = await mountClosingPanel(payload)
+
+    const guide = wrapper.find('[data-testid="closing-pending-guide"]')
+    expect(guide.text()).toContain('El viaje está cerrado')
+    expect(guide.find('[data-testid="closing-settlement-note"]').exists()).toBe(false)
+    expect(guide.text()).toContain('No quedan pasos pendientes: facturación, cuenta corriente y liquidación del chofer están resueltas.')
+  })
+
+  it('si hay otros pendientes la nota del pago no aparece en el bloque', async () => {
+    const payload = closingSummary({
+      facturacion: { estado: 'sin_facturar', estado_label: 'Sin facturar', puede_emitir: false },
+      legs: [closingLeg({
+        facturacion: null,
+        puede_facturar: false,
+        motivo_bloqueo: 'El tramo no tiene cliente.',
+      })],
+    })
+    const wrapper = await mountClosingPanel(payload)
+
+    const guide = wrapper.find('[data-testid="closing-pending-guide"]')
+    expect(guide.text()).toContain('Qué falta para cerrar el viaje')
+    expect(guide.find('[data-testid="closing-pending-facturacion"]').exists()).toBe(true)
+    expect(guide.find('[data-testid="closing-pending-liquidacion"]').exists()).toBe(false)
+    expect(guide.find('[data-testid="closing-settlement-note"]').exists()).toBe(false)
+  })
+
+  it('la liquidación que aún no se puede calcular sigue siendo un pendiente', async () => {
+    const payload = closingSummary({
+      settlement: {
+        ...closingSummary().settlement,
+        available: false,
+        total_ars: null,
+        paid: false,
+      },
+    })
+    const wrapper = await mountClosingPanel(payload)
+
+    const pending = wrapper.find('[data-testid="closing-pending-liquidacion"]')
+    expect(pending.exists()).toBe(true)
+    expect(pending.text()).toContain('La liquidación del chofer todavía no se puede calcular.')
+    expect(wrapper.find('[data-testid="closing-settlement-note"]').exists()).toBe(false)
+  })
+
+  it('una liquidación pagada que no se puede calcular no figura como pendiente', async () => {
+    const payload = closingSummary({
+      settlement: {
+        ...closingSummary().settlement,
+        available: false,
+        total_ars: null,
+        paid: true,
+        canMarkSettlementPaid: false,
+      },
+    })
+    const wrapper = await mountClosingPanel(payload)
+
+    expect(wrapper.find('[data-testid="closing-pending-liquidacion"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="closing-settlement-note"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="closing-pending-guide"]').text()).toContain('El viaje está cerrado')
+  })
+})
+
+describe('TripClosingPanel · fecha de fin de los tramos', () => {
+  it('muestra primero el pendiente de fechas y el formulario con límites, CSRF y retorno', async () => {
+    const payload = closingSummary({
+      facturacion: { estado: 'no_facturable', estado_label: 'No facturable', puede_emitir: false },
+      legs: [
+        closingLeg({ id: 9, orden: 1, fecha_inicio: '2026-11-01', fecha_fin: null, facturacion: null, cuenta_corriente: null }),
+        closingLeg({ id: 10, orden: 2, fecha_inicio: null, fecha_fin: '', facturacion: null, cuenta_corriente: null }),
+      ],
+    })
+    const wrapper = await mountClosingPanel(payload)
+
+    const guide = wrapper.find('[data-testid="closing-pending-guide"]')
+    const items = guide.findAll('li')
+    expect(items.length).toBe(1)
+    expect(items[0].attributes('data-testid')).toBe('closing-pending-fecha-fin')
+    expect(items[0].text()).toBe('Falta la fecha de fin de los tramos 1 y 2.')
+
+    const form = wrapper.find('[data-testid="closing-end-date-form-9"]')
+    expect(form.exists()).toBe(true)
+    expect(form.attributes('method')).toBe('post')
+    expect(form.attributes('action')).toBe('/mantenimiento/viajes/operativos/55/tramos/9/fecha-fin')
+    expect(form.find('input[type="hidden"][name="csrf_test_name"]').attributes('value')).toBe('HASH123')
+    expect(form.find('input[type="hidden"][name="volver"]').attributes('value')).toBe('/viajes/operativos?cierre=55')
+    const label = form.find('label')
+    expect(label.text()).toBe('Fecha de fin')
+    const input = form.find('input[type="date"][name="fecha_fin"]')
+    expect(input.attributes('required')).toBeDefined()
+    expect(input.attributes('min')).toBe('2026-11-01')
+    expect(input.attributes('max')).toBe('2026-11-05')
+    expect(form.find('button[type="submit"]').text()).toBe('Guardar fecha')
+    expect(wrapper.find('[data-testid="closing-end-date-form-10"]').exists()).toBe(true)
+  })
+
+  it('sin permiso para cargar la fecha no muestra el formulario pero sí el pendiente', async () => {
+    const payload = closingSummary({
+      canCompleteLegEndDate: false,
+      facturacion: { estado: 'no_facturable', estado_label: 'No facturable', puede_emitir: false },
+      legs: [closingLeg({ id: 9, orden: 1, fecha_fin: null, facturacion: null, cuenta_corriente: null })],
+    })
+    const wrapper = await mountClosingPanel(payload)
+
+    const pending = wrapper.find('[data-testid="closing-pending-fecha-fin"]')
+    expect(pending.exists()).toBe(true)
+    expect(pending.text()).toBe('Falta la fecha de fin del tramo 1.')
+    expect(wrapper.find('[data-testid="closing-end-date-form-9"]').exists()).toBe(false)
+  })
+
+  it('no pide fecha de fin para un tramo ya vinculado a un comprobante', async () => {
+    const payload = closingSummary({
+      facturacion: { estado: 'facturado', estado_label: 'Facturado', puede_emitir: false },
+      legs: [closingLeg({ id: 9, orden: 1, fecha_fin: null, facturacion: { comprobante_id: 7, estado: 'AUTORIZADO' } })],
+    })
+    const wrapper = await mountClosingPanel(payload)
+
+    expect(wrapper.find('[data-testid="closing-pending-fecha-fin"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="closing-end-date-form-9"]').exists()).toBe(false)
+  })
+})
+
