@@ -28,6 +28,9 @@ En **Viajes → Operativos** el usuario vio la fila desordenada:
 - Los botones de encabezado de página («Tablero» y «Nuevo viaje») mantienen su patrón
   de píldora con ícono; las acciones de fila son enlaces, mismo patrón que ya usaba la
   celda derecha.
+- En la verificación a 1366x768 los enlaces se partían en varias líneas dentro de la
+  columna estrecha («Cierre del / viaje», «Marcar / pagado»): se agrega
+  `whitespace-nowrap` al contenedor de acciones y el test lo cubre.
 
 ## Archivos
 
