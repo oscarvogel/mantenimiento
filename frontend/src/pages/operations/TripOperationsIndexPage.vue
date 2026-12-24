@@ -1,13 +1,13 @@
 <script setup>
 import * as format from '../../ui/format.js'
 import { computed, onMounted, ref } from 'vue'
-import { ArrowPathIcon, ChartBarSquareIcon, PlusIcon, TruckIcon } from '@heroicons/vue/24/outline'
+import { ArrowPathIcon, BanknotesIcon, ChartBarSquareIcon, ClipboardDocumentCheckIcon, EyeIcon, PlusIcon, TruckIcon } from '@heroicons/vue/24/outline'
 import EmptyState from './components/EmptyState.vue'
 import PageHeading from './components/PageHeading.vue'
 import PanelCard from './components/PanelCard.vue'
 import AutocompleteSelect from './components/AutocompleteSelect.vue'
 import TripClosingPanel from './components/TripClosingPanel.vue'
-import { fieldClass, primaryButton, secondaryButton, tripRouteCounts, tripRouteLabel } from './helpers.js'
+import { fieldClass, iconButtonSm, primaryButton, secondaryButton, tripRouteCounts, tripRouteLabel } from './helpers.js'
 import { billingStateLabel, billingStateTone } from './facturacionViaje.js'
 
 const props = defineProps({ data: { type: Object, required: true } })
@@ -237,23 +237,31 @@ onMounted(() => {
               <td class="px-4 py-3 text-ink-muted">{{ (trip.choferes ?? []).join(' · ') || 'Sin chofer' }}</td>
               <td class="px-4 py-3 text-right text-ink-muted">{{ trip.paradas }}</td>
               <td class="px-4 py-3 text-right">
-                <div class="flex flex-col items-end gap-1 whitespace-nowrap">
-                  <a :href="detailUrl(trip.id)" class="font-semibold text-primary hover:text-primary-hover">Ver viaje</a>
+                <div class="flex items-center justify-end gap-1 whitespace-nowrap">
+                  <a
+                    :href="detailUrl(trip.id)"
+                    :class="iconButtonSm"
+                    title="Ver viaje"
+                    data-testid="view-trip-from-list"
+                    :aria-label="`Ver viaje #${trip.numero}`"
+                  ><EyeIcon class="size-5" aria-hidden="true" /></a>
                   <button
                     v-if="trip.estado === 'FINALIZADO'"
                     type="button"
-                    class="font-semibold text-primary hover:text-primary-hover"
+                    :class="iconButtonSm"
+                    title="Cierre del viaje"
                     data-testid="open-trip-closing"
                     :aria-label="`Cierre del viaje #${trip.numero}`"
                     @click="openClosing(trip.id)"
-                  >Cierre del viaje</button>
+                  ><ClipboardDocumentCheckIcon class="size-5" aria-hidden="true" /></button>
                   <a
                     v-if="data.canMarkSettlementPaid && trip.estado === 'FINALIZADO' && !trip.liquidacion_pagada"
                     :href="detailUrl(trip.id, { pagarLiquidacion: true })"
-                    class="font-semibold text-primary hover:text-primary-hover"
+                    :class="iconButtonSm"
+                    title="Marcar pagado"
                     data-testid="mark-settlement-paid-from-list"
                     :aria-label="`Marcar como pagada la liquidación del viaje #${trip.numero}`"
-                  >Marcar pagado</a>
+                  ><BanknotesIcon class="size-5" aria-hidden="true" /></a>
                 </div>
               </td>
             </tr>

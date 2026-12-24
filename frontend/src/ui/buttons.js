@@ -28,6 +28,8 @@ export const ghostButtonSm = button('ghost', sm)
 
 // Square button for a lone icon: the caller must give it an aria-label.
 export const iconButton = `${base} size-11 text-ink-muted hover:bg-surface-muted hover:text-ink`
+// Small square button for row actions: the caller must give it an aria-label and title.
+export const iconButtonSm = `${base} size-9 text-primary hover:bg-primary-subtle`
 
 // Campo sobre fondo suave, sin borde visible; en píldora salvo el textarea, que va con esquinas grandes.
 export const fieldClass = 'block min-h-11 w-full rounded-2xl border border-transparent bg-surface-muted px-4 py-2 text-sm text-ink placeholder:text-ink-subtle [&:not(textarea)]:rounded-pill file:mr-3 file:rounded-pill file:border-0 file:bg-action file:px-3.5 file:py-1.5 file:text-sm file:font-semibold file:text-action-foreground file:transition-colors hover:file:bg-action/90 focus:border-border-focus focus:outline-none focus:ring-2 focus:ring-primary/15 disabled:cursor-not-allowed disabled:opacity-60 aria-[invalid=true]:border-danger aria-[invalid=true]:ring-2 aria-[invalid=true]:ring-danger/15'

@@ -130,7 +130,7 @@ La pantalla no muestra códigos internos ni datos crudos.
 
 | Pieza | Dónde | Uso |
 |---|---|---|
-| Botones | `frontend/src/ui/buttons.js` | En píldora; el principal en `action` (marino). `primaryButton`, `secondaryButton`, `dangerButton`, `ghostButton`, sus versiones `…Sm` e `iconButton`. Son clases: sirven en `<button>`, `<a>` y submit. Las clases de ubicación (`w-full`, `mt-4`) se agregan aparte: `:class="[primaryButton, 'w-full']"`. |
+| Botones | `frontend/src/ui/buttons.js` | En píldora; el principal en `action` (marino). `primaryButton`, `secondaryButton`, `dangerButton`, `ghostButton`, sus versiones `…Sm` e `iconButton` / `iconButtonSm`. Son clases: sirven en `<button>`, `<a>` y submit. Las clases de ubicación (`w-full`, `mt-4`) se agregan aparte: `:class="[primaryButton, 'w-full']"`. |
 | Campo | `fieldClass` (mismo archivo) | Fondo suave sin borde, en píldora (el `textarea` con esquinas grandes). Se pinta en rojo con `aria-invalid="true"`. |
 | Encabezado de página | `pages/operations/components/PageHeading.vue` | Etiqueta en `primary`, título, bajada y acciones. Sin línea divisoria. |
 | Tarjeta | `pages/operations/components/PanelCard.vue` | `rounded-card` y `shadow-card`, sin borde. |

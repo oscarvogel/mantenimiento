@@ -12,36 +12,50 @@ En **Viajes → Operativos** el usuario vio la fila desordenada:
 - Resultado: acciones repartidas en dos columnas y con estilos distintos (píldora vs
   enlace, con y sin ícono), y filas de distinta altura según el estado de pago.
 
-## Decisión
+## Decisión final
 
 - Todas las acciones de la fila viven en una única columna, renombrada **Acciones**
-  (alineada a la derecha), en un `flex-col items-end gap-1`.
-- Orden fijo y uniforme para viajes finalizados: **Ver viaje**, **Cierre del viaje**,
-  **Marcar pagado**. Las tres usan exactamente la misma clase de enlace
-  (`font-semibold text-primary hover:text-primary-hover`), sin íconos ni píldoras.
+  (alineada a la derecha), en un `flex items-center justify-end gap-1`.
+- Orden fijo y uniforme para viajes finalizados: **Ver viaje** (`EyeIcon`),
+  **Cierre del viaje** (`ClipboardDocumentCheckIcon`) y **Marcar pagado**
+  (`BanknotesIcon`). Las tres son botones-ícono del mismo tamaño (ícono `size-5` dentro
+  de un botón `size-9`), mismo color y mismo hover, sin texto visible.
+- Cada botón-ícono lleva `title` con el texto humano para el tooltip nativo
+  («Ver viaje», «Cierre del viaje», «Marcar pagado») y `aria-label` con el número de
+  viaje para lectores de pantalla. `Ver viaje` tiene además
+  `data-testid="view-trip-from-list"`.
+- Se agrega la clase compartida `iconButtonSm` en `frontend/src/ui/buttons.js`
+  (misma base que `iconButton`, `size-9`, `text-primary`, `hover:bg-primary-subtle`).
 - «Marcar pagado» conserva su condición de visibilidad (permiso `canMarkSettlementPaid`,
   viaje `FINALIZADO` y liquidación no pagada) y el mismo destino de siempre
   (`?pagar-liquidacion=1` con `volver`), pero ya no se muestra dentro de Estado.
 - La columna **Estado** queda solo con píldoras de estado (Finalizado, Pago pendiente,
   Recorrido cerrado, Liquidación pagada). Se elimina el import de `primaryButtonSm` que
   quedó sin uso.
-- Los botones de encabezado de página («Tablero» y «Nuevo viaje») mantienen su patrón
-  de píldora con ícono; las acciones de fila son enlaces, mismo patrón que ya usaba la
-  celda derecha.
-- En la verificación a 1366x768 los enlaces se partían en varias líneas dentro de la
-  columna estrecha («Cierre del / viaje», «Marcar / pagado»): se agrega
-  `whitespace-nowrap` al contenedor de acciones y el test lo cubre.
+
+### Historial de la iteración
+
+1. PR #709: se movió «Marcar pagado» a la columna **Acciones** con las tres acciones
+   como enlaces de texto uniformes (`font-semibold text-primary hover:text-primary-hover`).
+2. PR #710: se agregó `whitespace-nowrap` a la celda para que los enlaces no se partieran
+   a 1366x768.
+3. Feedback del usuario sobre ese resultado: «no me gusta solo link, no podes poner iconos
+   con tooltip». Se reemplazaron los enlaces por los botones-ícono con tooltip descritos
+   arriba.
 
 ## Archivos
 
 - `frontend/src/pages/operations/TripOperationsIndexPage.vue`: encabezado «Detalle» →
-  «Acciones»; se quita el enlace de la celda Estado; se agrega «Marcar pagado» como
-  tercer enlace de la celda Acciones; se quita `primaryButtonSm` del import.
-- `frontend/tests/operations/TripOperationsIndexPage.test.js`: test nuevo «agrupa las
-  acciones de la fila en la columna Acciones y deja Estado solo con los badges»
-  (encabezado, celda Estado sin el enlace, celda Acciones con los tres controles en orden).
-- `assets/dashboard`: build regenerado (`main-CVJe7qXU.js` y perfiles nuevos).
-  `verify:build-sync` → `BUILD_SYNC=OK`.
+  «Acciones»; Estado sin acciones; celda Acciones con los tres botones-ícono y tooltip;
+  íconos `EyeIcon`, `ClipboardDocumentCheckIcon`, `BanknotesIcon`; import de
+  `iconButtonSm`.
+- `frontend/src/ui/buttons.js`: nueva constante `iconButtonSm`.
+- `frontend/tests/operations/TripOperationsIndexPage.test.js`: test de la fila (encabezado,
+  Estado sin acciones, orden de las tres acciones, `title` como tooltip, `aria-label`,
+  ícono SVG presente y sin texto) y ajustes de los tests que buscaban el texto «Ver viaje»
+  o «Marcar pagado».
+- `docs/DESIGN_TOKENS.md`: se documenta `iconButtonSm` junto a los botones compartidos.
+- `assets/dashboard`: build regenerado; `verify:build-sync` → `BUILD_SYNC=OK`.
 
 ## Validación
 
