@@ -1,14 +1,14 @@
 {
-  "_admin-Cgn-uf_7.js": {
-    "file": "assets/admin-Cgn-uf_7.js",
+  "_admin-BK_vgS6W.js": {
+    "file": "assets/admin-BK_vgS6W.js",
     "name": "admin",
     "imports": [
       "_vendor-DJmqPisp.js",
-      "_chatbot-ByC_z5LX.js"
+      "_chatbot-BhuyhSLv.js"
     ]
   },
-  "_chatbot-ByC_z5LX.js": {
-    "file": "assets/chatbot-ByC_z5LX.js",
+  "_chatbot-BhuyhSLv.js": {
+    "file": "assets/chatbot-BhuyhSLv.js",
     "name": "chatbot",
     "isDynamicEntry": true,
     "imports": [
@@ -22,12 +22,12 @@
     "file": "assets/chatbot-Cwh0olss.css",
     "src": "_chatbot-Cwh0olss.css"
   },
-  "_reports-BvNx2GPb.js": {
-    "file": "assets/reports-BvNx2GPb.js",
+  "_reports-OjM8sxhX.js": {
+    "file": "assets/reports-OjM8sxhX.js",
     "name": "reports",
     "imports": [
-      "_chatbot-ByC_z5LX.js",
-      "_admin-Cgn-uf_7.js",
+      "_chatbot-BhuyhSLv.js",
+      "_admin-BK_vgS6W.js",
       "_vendor-DJmqPisp.js"
     ]
   },
@@ -86,18 +86,18 @@
     "isDynamicEntry": true
   },
   "src/main.js": {
-    "file": "assets/main-BSG5CX6s.js",
+    "file": "assets/main-ujSJsvSf.js",
     "name": "main",
     "src": "src/main.js",
     "isEntry": true,
     "imports": [
       "_vendor-DJmqPisp.js",
-      "_admin-Cgn-uf_7.js",
-      "_chatbot-ByC_z5LX.js",
-      "_reports-BvNx2GPb.js"
+      "_admin-BK_vgS6W.js",
+      "_chatbot-BhuyhSLv.js",
+      "_reports-OjM8sxhX.js"
     ],
     "dynamicImports": [
-      "_chatbot-ByC_z5LX.js",
+      "_chatbot-BhuyhSLv.js",
       "src/pages/operations/components/FleetTelemetryMap.vue",
       "node_modules/gsap/index.js",
       "src/pages/operations/ChatbotPage.vue",
@@ -110,71 +110,71 @@
     ]
   },
   "src/pages/operations/ChatbotPage.vue": {
-    "file": "assets/ChatbotPage-CjBv8kq0.js",
+    "file": "assets/ChatbotPage-VMzuTw-A.js",
     "name": "ChatbotPage",
     "src": "src/pages/operations/ChatbotPage.vue",
     "isDynamicEntry": true,
     "imports": [
       "_vendor-DJmqPisp.js",
-      "_chatbot-ByC_z5LX.js"
+      "_chatbot-BhuyhSLv.js"
     ],
     "css": [
       "assets/ChatbotPage-BnhtsHVy.css"
     ]
   },
   "src/pages/operations/components/FleetTelemetryMap.vue": {
-    "file": "assets/FleetTelemetryMap-Do3bWTNP.js",
+    "file": "assets/FleetTelemetryMap-DbtQ55MQ.js",
     "name": "FleetTelemetryMap",
     "src": "src/pages/operations/components/FleetTelemetryMap.vue",
     "isDynamicEntry": true,
     "imports": [
       "_vendor-DJmqPisp.js",
-      "_chatbot-ByC_z5LX.js"
+      "_chatbot-BhuyhSLv.js"
     ],
     "css": [
       "assets/FleetTelemetryMap-eJHHeTQZ.css"
     ]
   },
   "src/profiles/cliente_piloto/profile.js": {
-    "file": "assets/profile-C6ePJq9J.js",
+    "file": "assets/profile-DV_R3IFR.js",
     "name": "profile",
     "src": "src/profiles/cliente_piloto/profile.js",
     "isDynamicEntry": true,
     "imports": [
       "src/main.js",
       "_vendor-DJmqPisp.js",
-      "_admin-Cgn-uf_7.js",
-      "_chatbot-ByC_z5LX.js",
-      "_reports-BvNx2GPb.js"
+      "_admin-BK_vgS6W.js",
+      "_chatbot-BhuyhSLv.js",
+      "_reports-OjM8sxhX.js"
     ],
     "css": [
       "assets/profile-DV70kWFs.css"
     ]
   },
   "src/profiles/platform/profile.js": {
-    "file": "assets/profile-DZeHO8PL.js",
+    "file": "assets/profile-zFlkmfQd.js",
     "name": "profile",
     "src": "src/profiles/platform/profile.js",
     "isDynamicEntry": true,
     "imports": [
       "src/main.js",
       "_vendor-DJmqPisp.js",
-      "_admin-Cgn-uf_7.js",
-      "_chatbot-ByC_z5LX.js",
-      "_reports-BvNx2GPb.js"
+      "_admin-BK_vgS6W.js",
+      "_chatbot-BhuyhSLv.js",
+      "_reports-OjM8sxhX.js"
     ]
   },
   "src/profiles/vogel/profile.js": {
-    "file": "assets/profile-DqfqWpwT.js",
+    "file": "assets/profile-BMD4zz7Y.js",
     "name": "profile",
     "src": "src/profiles/vogel/profile.js",
     "isDynamicEntry": true,
     "imports": [
       "src/main.js",
       "_vendor-DJmqPisp.js",
-      "_admin-Cgn-uf_7.js",
-      "_chatbot-ByC_z5LX.js",
-      "_reports-BvNx2GPb.js"
+      "_admin-BK_vgS6W.js",
+      "_chatbot-BhuyhSLv.js",
+      "_reports-OjM8sxhX.js"
     ]
   }
 }

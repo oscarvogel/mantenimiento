@@ -38,7 +38,7 @@ describe('viajes operativos', () => {
     expect(wrapper.text()).toContain('20/10/2026')
     expect(wrapper.text()).not.toContain('20/10/2026 08:00')
     expect(wrapper.get('form').attributes('method')).toBe('get')
-    expect(wrapper.get('a[href^="/mantenimiento/viajes/operativos/42?"]').text()).toContain('Ver viaje')
+    expect(wrapper.get('a[href^="/mantenimiento/viajes/operativos/42?"]').attributes('title')).toBe('Ver viaje')
     expect(wrapper.get('a[href="/mantenimiento/viajes/operativos/nuevo"]').text()).toContain('Nuevo viaje')
     wrapper.unmount()
   })
@@ -252,7 +252,7 @@ describe('paginación de viajes operativos (#532)', () => {
       props: { data: pagedData({ page: 2, perPage: 25, total: 346, pages: 14, from: 26, to: 50 }) },
     })
 
-    const detail = wrapper.findAll('a').find((link) => link.text() === 'Ver viaje')
+    const detail = wrapper.findAll('a').find((link) => link.attributes('title') === 'Ver viaje')
     const url = new URL(detail.attributes('href'), 'http://localhost')
     expect(url.pathname).toBe('/viajes/operativos/1')
     expect(url.searchParams.get('volver')).toBe('/viajes/operativos?estado=FINALIZADO&orden=asc&pagina=2')
@@ -269,7 +269,8 @@ describe('pago de liquidación desde el listado', () => {
 
     const button = wrapper.find('[data-testid="mark-settlement-paid-from-list"]')
     expect(button.exists()).toBe(true)
-    expect(button.text()).toBe('Marcar pagado')
+    expect(button.attributes('title')).toBe('Marcar pagado')
+    expect(button.find('svg').exists()).toBe(true)
     expect(button.attributes('aria-label')).toContain('#1')
 
     const url = new URL(button.attributes('href'), 'http://localhost')
@@ -314,7 +315,7 @@ describe('pago de liquidación desde el listado', () => {
     expect(wrapper.find('[data-testid="mark-settlement-paid-from-list"]').exists()).toBe(false)
   })
 
-  it('agrupa las acciones de la fila en la columna Acciones y deja Estado solo con los badges', () => {
+  it('agrupa las acciones de la fila como íconos con tooltip en la columna Acciones y deja Estado solo con los badges', () => {
     const wrapper = mount(TripOperationsIndexPage, {
       props: { data: pagedData(pagination, { canMarkSettlementPaid: true }) },
     })
@@ -328,8 +329,15 @@ describe('pago de liquidación desde el listado', () => {
     const actionsCell = cells[cells.length - 1]
     expect(estadoCell.text()).toContain('Pago pendiente')
     expect(estadoCell.find('[data-testid="mark-settlement-paid-from-list"]').exists()).toBe(false)
-    expect(actionsCell.findAll('a, button').map((item) => item.text())).toEqual(['Ver viaje', 'Cierre del viaje', 'Marcar pagado'])
-    expect(actionsCell.find('div').classes()).toContain('whitespace-nowrap')
+
+    const actions = actionsCell.findAll('a, button')
+    expect(actions.map((item) => item.attributes('title'))).toEqual(['Ver viaje', 'Cierre del viaje', 'Marcar pagado'])
+    for (const item of actions) {
+      expect(item.text()).toBe('')
+      expect(item.find('svg').exists()).toBe(true)
+      expect(item.attributes('aria-label')).toBeTruthy()
+    }
+    expect(actionsCell.find('div').classes()).toContain('items-center')
   })
 })
 
