@@ -67,6 +67,12 @@ final class ToolExecutor implements ToolExecutorPort
                 (int) env('alerts.lecturasVencidasDias', 30),
             ),
         );
+        $driverAccountReadModel = new \App\Infrastructure\Trips\CodeIgniterDriverAccountReadModel($database);
+        $this->handlers['consultar_cuenta_choferes'] = new ConsultDriverAccountsTool(
+            new \App\Application\Trips\ListDriverAccounts($driverAccountReadModel),
+            new \App\Application\Trips\GetDriverAccount($driverAccountReadModel),
+            $links,
+        );
         $usageGuides = new \App\Infrastructure\Chatbot\Guides\StaticUsageGuideCatalog();
         $guideAccess = new \App\Application\Chatbot\Guide\UsageGuideAccess(
             new \App\Application\Platform\GetPlatformModuleCatalog(),

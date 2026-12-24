@@ -26,8 +26,8 @@ final class ReadCapabilityCatalogTest extends TestCase
     {
         $registry = new StaticToolRegistry();
         $rows = ReadCapabilityManifest::export($registry)['capabilities'];
-        self::assertCount(12, $rows);
-        self::assertCount(12, array_unique(array_column($rows, 'id')));
+        self::assertCount(13, $rows);
+        self::assertCount(13, array_unique(array_column($rows, 'id')));
         foreach ($rows as $row) {
             $tool = $registry->find($row['name']);
             self::assertSame('read', $row['type']);

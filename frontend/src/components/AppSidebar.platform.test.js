@@ -115,7 +115,7 @@ describe('AppSidebar module navigation', () => {
   })
 
   it('en Viajes los íconos fijos siguen el orden del menú, sin Historial', () => {
-    const keys = ['trips-operations-dashboard', 'trips-dashboard', 'trips-operations', 'trips-fuel-pending', 'trips-profitability', 'trips-commercial-closing', 'customer-accounts', 'trip-masters']
+    const keys = ['trips-operations-dashboard', 'trips-dashboard', 'trips-operations', 'trips-fuel-pending', 'trips-profitability', 'trips-commercial-closing', 'customer-accounts', 'driver-accounts', 'trip-masters']
     const navigation = keys.map((key) => ({ key, label: key, href: `/${key}` }))
     const hrefs = mount(AppSidebar, { props: { navigation, collapsible: true, collapsed: true } })
       .get('#desktop-primary-navigation').findAll('a').map((link) => link.attributes('href'))

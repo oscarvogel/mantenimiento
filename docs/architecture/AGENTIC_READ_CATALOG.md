@@ -34,6 +34,10 @@ Pedí las órdenes por estado, fechas, equipo u origen. La consulta devuelve has
 
 Elegí una orden de la lista y consultá sus tareas, costos disponibles y estado.
 
+## VIA-01
+
+Preguntá por la cuenta corriente de un chofer por nombre o apellido. Con un único chofer devuelve saldo, pendientes y enlace; con varios devuelve candidatos con saldo para elegir uno. Quedan fuera del saldo los viajes abiertos, los viajes sin liquidar, los adelantos sin viaje, los ajustes, los pagos parciales y los descuentos en el viaje siguiente.
+
 ## ACC-11
 
 Preguntá qué alertas siguen vigentes. Podés indicar la gravedad.

@@ -46,6 +46,7 @@ import {
   TruckIcon,
   UsersIcon,
   ViewColumnsIcon,
+  WalletIcon,
   WrenchScrewdriverIcon,
 } from '@heroicons/vue/24/outline'
 import { FuelPumpIcon, TireIcon, moduleIcons } from './moduleIcons.js'
@@ -91,6 +92,7 @@ const byKey = {
   'trips-profitability': ArrowTrendingUpIcon,
   'trips-commercial-closing': DocumentCheckIcon,
   'customer-accounts': BanknotesIcon,
+  'driver-accounts': WalletIcon,
   'trip-masters': RectangleStackIcon,
   // Gerencial, Combustible, Neumáticos, Reportes y Automatizaciones
   'managerial-cost-km': CalculatorIcon,

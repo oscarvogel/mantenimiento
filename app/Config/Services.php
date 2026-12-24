@@ -2073,6 +2073,39 @@ public static function getEquipmentTelemetry(bool $getShared = true): \App\Appli
         return new \App\Application\Trips\GetDriverSettlement(static::getOperationalTrip());
     }
 
+    public static function listDriverAccounts(bool $getShared = true): \App\Application\Trips\ListDriverAccounts
+    {
+        if ($getShared) {
+            return static::getSharedInstance('listDriverAccounts');
+        }
+
+        return new \App\Application\Trips\ListDriverAccounts(
+            new \App\Infrastructure\Trips\CodeIgniterDriverAccountReadModel(db_connect()),
+        );
+    }
+
+    public static function getDriverAccount(bool $getShared = true): \App\Application\Trips\GetDriverAccount
+    {
+        if ($getShared) {
+            return static::getSharedInstance('getDriverAccount');
+        }
+
+        return new \App\Application\Trips\GetDriverAccount(
+            new \App\Infrastructure\Trips\CodeIgniterDriverAccountReadModel(db_connect()),
+        );
+    }
+
+    public static function listDriverAccountEmployeeIds(bool $getShared = true): \App\Application\Trips\ListDriverAccountEmployeeIds
+    {
+        if ($getShared) {
+            return static::getSharedInstance('listDriverAccountEmployeeIds');
+        }
+
+        return new \App\Application\Trips\ListDriverAccountEmployeeIds(
+            new \App\Infrastructure\Trips\CodeIgniterDriverAccountReadModel(db_connect()),
+        );
+    }
+
     public static function tripSettlementPayments(bool $getShared = true): \App\Application\Trips\Port\TripSettlementPaymentRepository
     {
         if ($getShared) {

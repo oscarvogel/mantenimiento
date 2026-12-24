@@ -9,14 +9,13 @@ use App\Application\Facturacion\Port\TramoFacturableReader;
 use App\Application\Identity\ActorContext;
 use App\Application\Trips\Port\OperationalTripReadModel;
 use App\Application\Trips\Port\TripOdometerTelemetry;
-use App\Domain\Trips\DriverLiquidationPercentage;
 use App\Domain\Trips\Trip;
 use App\Domain\Trips\TripCashMovement;
 use App\Domain\Trips\TripCompanyResult;
 use App\Domain\Trips\TripConsumption;
 use App\Domain\Trips\TripFuelDestination;
 use App\Domain\Trips\TripReturnOdometer;
-use App\Domain\Trips\TripSettlement;
+use App\Domain\Trips\TripSettlementCalculator;
 use DateTimeImmutable;
 use DateTimeZone;
 use DomainException;
@@ -295,29 +294,20 @@ final class GetOperationalTrip
             static fn (array $assignment): bool => ($assignment['rol'] ?? '') === 'CHOFER',
         ));
         $driversCount = count($drivers);
-        $percentage = null;
-        $percentageSource = null;
-        if ($driversCount === 1) {
-            // El viaje manda, después el maestro y al final el porcentaje por
-            // defecto de la empresa: ese último es el respaldo para los
-            // choferes que todavía no tienen fila en el maestro.
-            $resolved = DriverLiquidationPercentage::resolve(
-                ($drivers[0]['porcentaje_liquidacion'] ?? null) === null ? null : (float) $drivers[0]['porcentaje_liquidacion'],
-                ($drivers[0]['master_percentage'] ?? null) === null ? null : (float) $drivers[0]['master_percentage'],
-                ($detail['company_default_percentage'] ?? null) === null ? null : (float) $detail['company_default_percentage'],
-            );
-            $percentage = $resolved->value();
-            $percentageSource = $resolved->source();
-        }
-        $driverId = $driversCount === 1 ? ($drivers[0]['empleado_id'] ?? null) : null;
         $otherEarnings = $detail['otherEarnings'] ?? [];
-        $otherEarningsAmount = 0.0;
-        foreach ($otherEarnings as $row) {
-            if ($driverId !== null && (int) ($row['empleado_id'] ?? 0) !== (int) $driverId) {
-                continue;
-            }
-            $otherEarningsAmount += (float) ($row['importe_ars'] ?? 0);
-        }
+        $calculation = TripSettlementCalculator::calculate(
+            $drivers,
+            ($detail['company_default_percentage'] ?? null) === null ? null : (float) $detail['company_default_percentage'],
+            $legs,
+            $expenses,
+            $detail['cashMovements'] ?? [],
+            $otherEarnings,
+        );
+        $percentage = $calculation->percentage();
+        $percentageSource = $calculation->percentageSource();
+        $driverId = $calculation->driverId();
+        $otherEarningsAmount = $calculation->otherEarningsAmount();
+        $settlement = $calculation->settlement();
 
         $legIds = array_fill_keys(array_map(static fn (array $leg): int => (int) $leg['id'], $legs), true);
         $fuelByLeg = [];
@@ -345,7 +335,6 @@ final class GetOperationalTrip
         $totalInvoice = 0.0;
         $totalLiquidation = 0.0;
         $totalAssigned = 0.0;
-        $commissions = [];
         $invoiceComplete = true;
         $liquidationComplete = true;
         $legsWithoutAmounts = [];
@@ -369,14 +358,11 @@ final class GetOperationalTrip
             $assignedFuel = round($fuelByLeg[$legId] ?? 0.0, 2);
             $assignedExpenses = round($expenseByLeg[$legId] ?? 0.0, 2);
             $assignedCosts = round($assignedFuel + $assignedExpenses, 2);
-            $commission = $percentage === null || $liquidation === null ? null : round($liquidation * $percentage / 100, 2);
+            $commission = $calculation->legCommission($legId);
             $margin = $commission === null || $invoice === null ? null : round($invoice - $assignedCosts - $commission, 2);
             $marginPct = $margin === null || $invoice <= 0 ? null : round($margin / $invoice * 100, 1);
 
             $totalAssigned += $assignedCosts;
-            if ($commission !== null) {
-                $commissions[] = $commission;
-            }
 
             $enrichedLegs[] = $leg + [
                 'commission_ars' => $commission,
@@ -388,7 +374,7 @@ final class GetOperationalTrip
             ];
         }
 
-        $totalCommission = $percentage === null || ! $liquidationComplete ? null : round(array_sum($commissions), 2);
+        $totalCommission = $calculation->totalCommission();
         $unassigned = round($totalFuel + $totalExpenses - $totalAssigned, 2);
         $liquidationTotal = $liquidationComplete ? round($totalLiquidation, 2) : null;
         $companyResult = TripCompanyResult::fromTotals(
@@ -405,18 +391,6 @@ final class GetOperationalTrip
         $invoiceTotal = $companyResult->revenue();
         $margin = $companyResult->margin();
         $marginPct = $companyResult->marginPct();
-
-        $settlement = null;
-        if ($totalCommission !== null) {
-            $settlement = new TripSettlement(
-                $totalCommission,
-                $otherEarningsAmount,
-                (float) ($detail['totals']['driver_expenses_ars'] ?? 0),
-                (float) ($detail['totals']['cash_expenses_ars'] ?? 0),
-                (float) ($detail['totals']['cash_delivered_ars'] ?? 0),
-                (float) ($detail['totals']['cash_returned_ars'] ?? 0),
-            );
-        }
 
         $detail['settlement'] = $settlement === null ? null : [
             'driver_id' => $driverId === null ? null : (int) $driverId,

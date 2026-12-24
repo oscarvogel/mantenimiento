@@ -44,6 +44,8 @@ import TripProfitabilityPage from './TripProfitabilityPage.vue'
 import TripCommercialClosingPage from './TripCommercialClosingPage.vue'
 import CustomerAccountsPage from './CustomerAccountsPage.vue'
 import CustomerAccountDetailPage from './CustomerAccountDetailPage.vue'
+import DriverAccountsPage from './DriverAccountsPage.vue'
+import DriverAccountDetailPage from './DriverAccountDetailPage.vue'
 import CustomerReceiptsPage from './CustomerReceiptsPage.vue'
 import CustomerReceiptFormPage from './CustomerReceiptFormPage.vue'
 import CustomerReceiptDetailPage from './CustomerReceiptDetailPage.vue'
@@ -95,6 +97,8 @@ export {
   TripCommercialClosingPage,
   CustomerAccountsPage,
   CustomerAccountDetailPage,
+  DriverAccountsPage,
+  DriverAccountDetailPage,
   CustomerReceiptsPage,
   CustomerReceiptFormPage,
   CustomerReceiptDetailPage,
@@ -142,6 +146,8 @@ export const operationPageComponents = Object.freeze({
   'trips-commercial-closing': TripCommercialClosingPage,
   'customer-accounts': CustomerAccountsPage,
   'customer-account-detail': CustomerAccountDetailPage,
+  'driver-accounts': DriverAccountsPage,
+  'driver-account-detail': DriverAccountDetailPage,
   'customer-receipts': CustomerReceiptsPage,
   'customer-receipt-form': CustomerReceiptFormPage,
   'customer-receipt-detail': CustomerReceiptDetailPage,

@@ -30,6 +30,7 @@ final class TripsUsageGuides implements UsageGuideProvider
             $this->loadDataGuide(),
             $this->finishGuide(),
             $this->paySettlementGuide(),
+            $this->driverAccountGuide(),
         ];
     }
 
@@ -227,6 +228,48 @@ final class TripsUsageGuides implements UsageGuideProvider
             permission: 'viajes.ver',
             relatedKeys: ['viajes.finalizar', 'viajes.cargar_datos'],
             actionPermission: 'viajes.liquidar',
+        );
+    }
+
+    private function driverAccountGuide(): UsageGuide
+    {
+        return new UsageGuide(
+            key: 'viajes.cuenta_chofer',
+            module: 'trips',
+            title: 'Ver la cuenta corriente de un chofer',
+            whenToUse: 'Cuando querés saber cuánto se le debe a un chofer o cuánto debe él, o revisar sus movimientos, pendientes de pago, viajes abiertos y viajes sin liquidar. Es una pantalla de solo consulta: no paga, no carga adelantos, no modifica viajes ni saldos.',
+            summary: 'Entrá a Viajes → Comercial → Cuentas de choferes, filtrá por nombre o por saldo y abrí la cuenta del chofer para ver su saldo con palabras, sus movimientos y lo que todavía no entra en el saldo.',
+            steps: [
+                'Entrá a Viajes → Comercial → Cuentas de choferes o, desde Empleados y choferes, usá «Ver cuenta» en la fila del chofer.',
+                'En el listado usá «Buscar chofer» por nombre o apellido y el filtro de saldo: Todos, Le debemos, Nos debe o Al día; presioná «Filtrar».',
+                'Revisá cada fila: el saldo se dice con palabras («Le debemos»), «Nos debe» o «Al día» y en importe positivo, con cuántos viajes finalizados sin pagar, viajes abiertos y viajes sin liquidar tiene, y el último pago.',
+                'Abrí la cuenta del chofer para ver arriba el saldo actual, los pendientes de pago con el enlace a la liquidación del viaje, la tabla de movimientos con saldo acumulado y, aparte, «Viajes abiertos» y «Sin liquidar».',
+                'Si necesitás revisar un período, cargá «Desde» y «Hasta» y presioná «Filtrar»: se muestran «Saldo anterior» y «Saldo final del período». El saldo actual de arriba no cambia con el filtro.',
+            ],
+            requiredData: [
+                'Un chofer con algún viaje asignado o pago en una sucursal a la que tengas acceso',
+                'Opcional: nombre o apellido para buscar y filtro de saldo',
+                'Opcional en el detalle: fecha desde y fecha hasta en formato AAAA-MM-DD',
+            ],
+            preconditions: [
+                'Tu usuario necesita el permiso viajes.liquidacion_chofer.ver.',
+                'La cuenta es de tu empresa y solo incluye los viajes de las sucursales asignadas; si no ves todas las sucursales, la pantalla avisa «Solo incluye los viajes de tus sucursales.».',
+                'Los enlaces al viaje y a su liquidación solo aparecen si además tenés permiso viajes.ver.',
+            ],
+            commonBlocks: [
+                'Un viaje con pago activo en la liquidación del chofer se muestra con sus importes congelados y su saldo neto es cero.',
+                'Un pago anulado no cuenta: el viaje vuelve a quedar pendiente de pago o sin liquidar.',
+                'Un viaje finalizado sin pagar que no se puede liquidar queda en «Sin liquidar» con un motivo: «Falta definir el reparto entre choferes», «Falta el porcentaje del chofer» o «Falta la base de liquidación de algún tramo».',
+                'Un viaje cancelado con movimientos de caja o gastos del chofer queda en «Sin liquidar» con el motivo «Viaje cancelado con dinero sin rendir»; si no tiene movimientos, no aparece.',
+                'Queda fuera del saldo: viajes planificados o en curso (van en «Viajes abiertos» con lo entregado, devuelto y gastado), viajes sin liquidar, adelantos sin viaje, ajustes, pagos parciales y descuentos en el viaje siguiente.',
+                'Si el chofer es de otra empresa o está fuera de tus sucursales: «El chofer solicitado no existe o no está autorizado.».',
+                'Si falta permiso: «No tenés permiso para consultar las cuentas de choferes.».',
+            ],
+            menuPath: 'Viajes → Comercial → Cuentas de choferes',
+            routePath: 'viajes/cuentas-choferes',
+            routeLabel: 'Ir a cuentas de choferes',
+            permission: 'viajes.liquidacion_chofer.ver',
+            relatedKeys: ['viajes.pagar_liquidacion', 'viajes.finalizar'],
         );
     }
 }

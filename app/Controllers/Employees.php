@@ -57,6 +57,14 @@ final class Employees extends BaseController
                 (int) $actor->companyId(),
                 array_map(static fn (array $row): int => (int) $row['id'], $employees),
             );
+            $canViewDriverAccounts = $actor->hasPermission(\App\Application\Trips\GetDriverSettlement::PERMISSION);
+            $driverAccountEmployeeIds = [];
+            if ($canViewDriverAccounts && $employees !== []) {
+                $driverAccountEmployeeIds = array_flip(service('listDriverAccountEmployeeIds')->execute(
+                    $actor,
+                    array_map(static fn (array $row): int => (int) $row['id'], $employees),
+                ));
+            }
 
             return $this->renderApp($actor, 'employees', 'employees-index', 'Empleados y choferes', [
                 'employees' => array_map(static fn (array $row): array => [
@@ -80,6 +88,7 @@ final class Employees extends BaseController
                     'updateUrl' => base_url('mantenimiento/empleados/' . (int) $row['id']),
                     'terminateUrl' => base_url('mantenimiento/empleados/' . (int) $row['id'] . '/baja'),
                     'historyUrl' => base_url('mantenimiento/empleados?chofer_id=' . (int) $row['id'] . '#historial-asignaciones'),
+                    'driverAccountUrl' => isset($driverAccountEmployeeIds[(int) $row['id']]) ? base_url('viajes/cuentas-choferes/' . (int) $row['id']) : null,
                     'expirations' => $employeeExpirations[(int) $row['id']] ?? [],
                 ], $employees),
                 'assignmentHistory' => array_map(static fn (array $row): array => [
@@ -123,6 +132,7 @@ final class Employees extends BaseController
                     'create' => base_url('mantenimiento/vencimientos'),
                 ],
                 'canEdit' => $actor->hasPermission('empleados.editar'),
+                'canViewDriverAccounts' => $canViewDriverAccounts,
                 'routes' => [
                     'index' => base_url('mantenimiento/empleados'),
                     'create' => base_url('mantenimiento/empleados'),

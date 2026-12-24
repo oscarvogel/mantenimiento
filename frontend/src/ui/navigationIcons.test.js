@@ -6,7 +6,7 @@ import { navigationIconFor } from './navigationIcons.js'
 const bars = {
   mantenimiento: ['dashboard', 'my-work', 'report-failure', 'equipment', 'fleet-telemetry', 'fleet-consumption', 'quick-readings', 'reading-control', 'maintenance', 'work-orders', 'work-requests', 'plans', 'services', 'employees', 'expirations', 'providers', 'masters-equipment', 'masters-expirations', 'imports', 'notifications', 'branches', 'integrations', 'users', 'chatbot-audit'],
   superadmin: ['dashboard', 'superadmin', 'whatsapp-digest-preview', 'telemetry-samples', 'notification-settings', 'chatbot-audit', 'audit-changes'],
-  viajes: ['trips-operations-dashboard', 'trips-dashboard', 'trips-operations', 'trips-fuel-pending', 'trips-profitability', 'trips-commercial-closing', 'customer-accounts', 'trip-masters'],
+  viajes: ['trips-operations-dashboard', 'trips-dashboard', 'trips-operations', 'trips-fuel-pending', 'trips-profitability', 'trips-commercial-closing', 'customer-accounts', 'driver-accounts', 'trip-masters'],
   gerencial: ['managerial-cost-km', 'managerial-fleet-board'],
   combustible: ['fuel-module', 'fuel-pending'],
   neumaticos: ['tire-registry', 'tire-assembly', 'tire-deposit', 'tire-masters'],

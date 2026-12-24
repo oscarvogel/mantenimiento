@@ -48,9 +48,16 @@ final class ReadCapabilityManifest
                     'tests/unit/Application/Chatbot/ReadToolPolicyTest.php',
                     'tests/unit/Application/Chatbot/ReadCapabilityCatalogTest.php',
                 ],
-                'parity_tests' => in_array($meta->id, ['EQP-03', 'LEC-02'], true)
-                    ? ['tests/unit/Application/Chatbot/ReadCapabilityCatalogTest.php']
-                    : [],
+                'parity_tests' => $meta->id === 'VIA-01'
+                    ? [
+                        'tests/unit/Application/Chatbot/ReadCapabilityCatalogTest.php',
+                        'tests/unit/Application/Trips/DriverAccountParityTest.php',
+                        'tests/unit/Infrastructure/Chatbot/Tools/ConsultDriverAccountsToolTest.php',
+                        'tests/feature/DriverAccountsHttpTest.php',
+                    ]
+                    : (in_array($meta->id, ['EQP-03', 'LEC-02'], true)
+                        ? ['tests/unit/Application/Chatbot/ReadCapabilityCatalogTest.php']
+                        : []),
                 'debt' => 'docs/architecture/AGENTIC_SYSTEM_AUDIT.md (' . $meta->id . ')',
             ];
         }

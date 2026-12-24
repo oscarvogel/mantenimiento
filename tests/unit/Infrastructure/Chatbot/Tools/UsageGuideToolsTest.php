@@ -20,7 +20,7 @@ final class UsageGuideToolsTest extends TestCase
             'super_admin' => false,
             'all_company_branches' => false,
             'roles' => ['operador'],
-            'permissions' => ['chatbot.usar', 'viajes.ver', 'viajes.operar', 'viajes.liquidar'],
+            'permissions' => ['chatbot.usar', 'viajes.ver', 'viajes.operar', 'viajes.liquidar', 'viajes.liquidacion_chofer.ver'],
             'branch_ids' => [1],
         ]);
     }
@@ -84,7 +84,7 @@ final class UsageGuideToolsTest extends TestCase
 
         self::assertTrue($result->success);
         $keys = array_column($result->result['guides'], 'key');
-        self::assertSame(['viajes.crear', 'viajes.cargar_datos', 'viajes.finalizar', 'viajes.pagar_liquidacion'], $keys);
+        self::assertSame(['viajes.crear', 'viajes.cargar_datos', 'viajes.finalizar', 'viajes.pagar_liquidacion', 'viajes.cuenta_chofer'], $keys);
         foreach ($result->result['guides'] as $item) {
             self::assertArrayNotHasKey('steps', $item);
             self::assertArrayNotHasKey('links', $item);

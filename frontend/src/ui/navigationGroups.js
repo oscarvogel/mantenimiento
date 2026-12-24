@@ -8,7 +8,7 @@ export const navigationGroups = [
   },
   { title: 'Flota', keys: ['equipment', 'fleet-telemetry', 'expirations', 'employees'] },
   { title: 'Planificación', keys: ['maintenance', 'plans', 'services', 'preventive-library', 'providers', 'cost-concepts'] },
-  { title: 'Comercial', keys: ['trips-commercial-closing', 'customer-accounts', 'trips-profitability'] },
+  { title: 'Comercial', keys: ['trips-commercial-closing', 'customer-accounts', 'driver-accounts', 'trips-profitability'] },
   { title: 'Análisis', keys: ['reports', 'fleet-board', 'theoretical-cost-km'] },
   {
     title: 'Configuración',
