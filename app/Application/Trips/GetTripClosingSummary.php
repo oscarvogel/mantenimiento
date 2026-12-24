@@ -95,8 +95,12 @@ final class GetTripClosingSummary
         $settlementPayment = $detail['settlement_payment'] ?? null;
         $facturacion = $detail['facturacion'] ?? null;
         $totals = $detail['totals'] ?? [];
+        $canCompleteLegEndDate = (string) ($trip['estado'] ?? '') === 'FINALIZADO'
+            && ! $actor->isSuperAdmin()
+            && $actor->hasPermission('viajes.operar');
 
         return [
+            'canCompleteLegEndDate' => $canCompleteLegEndDate,
             'trip' => [
                 'id' => (int) ($trip['id'] ?? $tripId),
                 'numero' => (int) ($trip['numero'] ?? 0),
@@ -145,6 +149,7 @@ final class GetTripClosingSummary
             ],
             'links' => [
                 'legsBase' => base_url('viajes/cierre-comercial/tramos/'),
+                'operationalLegsBase' => base_url('viajes/operativos/' . $tripId . '/tramos/'),
                 'markSettlementPaid' => base_url('viajes/operativos/' . $tripId . '/liquidacion/pagar'),
                 'voidSettlementPayment' => base_url('viajes/operativos/' . $tripId . '/liquidacion/revertir'),
                 'billingCreate' => base_url('mantenimiento/facturacion/emitir'),

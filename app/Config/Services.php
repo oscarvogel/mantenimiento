@@ -1551,6 +1551,23 @@ public static function getEquipmentTelemetry(bool $getShared = true): \App\Appli
         );
     }
 
+    public static function completeTripLegEndDate(bool $getShared = true): \App\Application\Trips\CompleteTripLegEndDate
+    {
+        if ($getShared) {
+            return static::getSharedInstance('completeTripLegEndDate');
+        }
+
+        $db = db_connect();
+
+        return new \App\Application\Trips\CompleteTripLegEndDate(
+            new \App\Infrastructure\Trips\CodeIgniterOperationalTripRepository($db),
+            new \App\Infrastructure\Trips\CodeIgniterTripLegRepository($db),
+            new \App\Infrastructure\Trips\CodeIgniterTripLegCommercialLookup($db),
+            new \App\Infrastructure\Trips\CodeIgniterTripsUnitOfWork($db),
+            static::estadoFacturacionDeViaje(false),
+        );
+    }
+
     public static function cancelTripLeg(bool $getShared = true): \App\Application\Trips\CancelTripLeg
     {
         if ($getShared) {

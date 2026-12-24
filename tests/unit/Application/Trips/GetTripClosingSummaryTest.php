@@ -75,9 +75,30 @@ final class GetTripClosingSummaryTest extends TestCase
 
         self::assertSame(base_url('viajes/operativos/55/liquidacion/pagar'), $summary['links']['markSettlementPaid']);
         self::assertSame(base_url('viajes/cierre-comercial/tramos/'), $summary['links']['legsBase']);
+        self::assertSame(base_url('viajes/operativos/55/tramos/'), $summary['links']['operationalLegsBase']);
+        self::assertTrue($summary['canCompleteLegEndDate']);
         self::assertArrayNotHasKey('totals', $summary);
         self::assertArrayNotHasKey('fuel', $summary);
         self::assertArrayNotHasKey('expenses', $summary);
+    }
+
+    public function testSoloHabilitaCargarLaFechaDeFinEnUnViajeFinalizadoConPermisoDeOperar(): void
+    {
+        $readModel = new TripClosingSummaryReadModelFake($this->detail());
+        $summary = $this->summary($readModel, new TripClosingSummaryAccountStateFake([]), null)->execute(
+            new ActorContext(1, 5, false, false, [], ['viajes.ver'], [10]),
+            55,
+        );
+        self::assertFalse($summary['canCompleteLegEndDate']);
+
+        $openDetail = $this->detail([
+            'trip' => array_replace($this->detail()['trip'], ['estado' => 'EN_CURSO', 'estado_label' => 'En curso']),
+        ]);
+        $openSummary = $this->summary(new TripClosingSummaryReadModelFake($openDetail), new TripClosingSummaryAccountStateFake([]), null)->execute(
+            new ActorContext(1, 5, false, false, [], self::PERMS, [10]),
+            55,
+        );
+        self::assertFalse($openSummary['canCompleteLegEndDate']);
     }
 
     public function testSinPermisoDeCuentaCorrienteNoConsultaNiExponeElEstadoComercial(): void

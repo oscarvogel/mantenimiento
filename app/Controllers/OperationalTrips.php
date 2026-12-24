@@ -267,6 +267,22 @@ final class OperationalTrips extends BaseController
         }
     }
 
+    public function completeLegEndDate(int $tripId, int $legId): RedirectResponse
+    {
+        $location = $this->backFromPanel('/viajes/operativos/' . $tripId);
+        try {
+            $endDate = $this->requiredEndDate('fecha_fin', 'La fecha de fin del tramo');
+            service('completeTripLegEndDate')->execute($this->actor(), $tripId, $legId, $endDate);
+
+            return redirect()->to($location)->with(
+                'success',
+                'La fecha de fin quedó cargada: el tramo ya se puede facturar si el resto de sus datos está completo.',
+            );
+        } catch (Throwable $exception) {
+            return $this->failure($exception, 'No se pudo cargar la fecha de fin del tramo.', $location);
+        }
+    }
+
     public function cancelLeg(int $tripId, int $legId): RedirectResponse
     {
         try {
@@ -943,6 +959,21 @@ final class OperationalTrips extends BaseController
         $errors = DateTimeImmutable::getLastErrors();
         if ($date === false || ($errors !== false && ($errors['warning_count'] > 0 || $errors['error_count'] > 0))) {
             throw new DomainException('Indicá una fecha válida para el haber.');
+        }
+
+        return $date;
+    }
+
+    private function requiredEndDate(string $key, string $label): DateTimeImmutable
+    {
+        $raw = trim((string) $this->request->getPost($key));
+        if ($raw === '') {
+            throw new DomainException('Indicá una fecha válida para ' . lcfirst($label) . '.');
+        }
+        $date = DateTimeImmutable::createFromFormat('!Y-m-d', $raw);
+        $errors = DateTimeImmutable::getLastErrors();
+        if ($date === false || ($errors !== false && ($errors['warning_count'] > 0 || $errors['error_count'] > 0))) {
+            throw new DomainException('Indicá una fecha válida para ' . lcfirst($label) . '.');
         }
 
         return $date;

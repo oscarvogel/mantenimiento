@@ -508,6 +508,8 @@ final class CreateTripLegsFake implements TripLegRepository
         return [];
     }
     public function lastLegEndDate(int $companyId, int $tripId): ?DateTimeImmutable { return null; }
+    public function ordersWithMissingEndDate(int $companyId, int $tripId): array { return []; }
+    public function completeEndDate(int $companyId, int $branchId, int $tripId, int $legId, DateTimeImmutable $endDate, int $actorUserId, string $reason): bool { return false; }
 }
 
 final class CreateTripLocalityFake implements TripLocalityLookup

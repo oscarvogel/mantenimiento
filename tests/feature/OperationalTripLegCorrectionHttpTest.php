@@ -55,6 +55,13 @@ final class OperationalTripLegCorrectionHttpTest extends CIUnitTestCase
             $this->charges,
             null,
         ));
+        Services::injectMock('completeTripLegEndDate', new \App\Application\Trips\CompleteTripLegEndDate(
+            new CodeIgniterOperationalTripRepository($db),
+            new CodeIgniterTripLegRepository($db),
+            new \App\Infrastructure\Trips\CodeIgniterTripLegCommercialLookup($db),
+            new CodeIgniterTripsUnitOfWork($db),
+            $this->estados,
+        ));
     }
 
     protected function tearDown(): void
@@ -228,6 +235,114 @@ final class OperationalTripLegCorrectionHttpTest extends CIUnitTestCase
         $response->assertRedirectTo(base_url('viajes/operativos/55'));
         self::assertStringContainsString('cargo formalizado', (string) session()->getFlashdata('error'));
         $this->assertLegUnchanged();
+    }
+
+    public function testEndDateRouteRequiresTripsOperationPermission(): void
+    {
+        $routes = (string) file_get_contents(APPPATH . 'Config/Routes.php');
+        self::assertMatchesRegularExpression(
+            "#post\\('viajes/operativos/\\(:num\\)/tramos/\\(:num\\)/fecha-fin',[^\\n]*'OperationalTrips::completeLegEndDate/\\\$1/\\\$2',[^\\n]*'auth', 'permission:viajes\\.operar'#",
+            $routes,
+        );
+    }
+
+    public function testCompletesTheEndDateWithFormalizedChargeAndPaidSettlement(): void
+    {
+        $this->charges->active = true;
+        $this->payments->active = ['id' => 7];
+        $this->database->table('viaje_operativo_tramos')->where('id', 9)->update(['fecha_fin' => null]);
+        $before = $this->database->table('viaje_operativo_tramos')->where('id', 9)->get()->getRowArray();
+
+        $response = $this->actingAs(12)->post(
+            'viajes/operativos/55/tramos/9/fecha-fin',
+            $this->form(['fecha_fin' => '2026-11-04']),
+        );
+
+        $response->assertRedirectTo(base_url('viajes/operativos/55'));
+        self::assertSame(
+            'La fecha de fin quedó cargada: el tramo ya se puede facturar si el resto de sus datos está completo.',
+            (string) session()->getFlashdata('success'),
+        );
+
+        $leg = $this->database->table('viaje_operativo_tramos')->where('id', 9)->get()->getRowArray();
+        self::assertSame('2026-11-04', $leg['fecha_fin']);
+        self::assertSame(12, (int) $leg['updated_by']);
+        self::assertEquals((float) $before['flete_facturacion'], (float) $leg['flete_facturacion']);
+        self::assertEquals((float) $before['flete_facturacion_ars'], (float) $leg['flete_facturacion_ars']);
+        self::assertEquals((float) $before['flete_liquidacion'], (float) $leg['flete_liquidacion']);
+        self::assertSame($before['fecha_inicio'], $leg['fecha_inicio']);
+
+        $trip = $this->database->table('viajes_operativos')->where('id', 55)->get()->getRowArray();
+        self::assertSame('FINALIZADO', $trip['estado']);
+        self::assertSame('2026-11-05 00:00:00', $trip['fecha_regreso_real']);
+
+        $audit = $this->database->table('viaje_operativo_movimientos_auditoria')->get()->getResultArray();
+        self::assertCount(1, $audit);
+        self::assertSame('TRAMO', $audit[0]['movimiento_tipo']);
+        self::assertSame('CORRECCION', $audit[0]['accion']);
+        self::assertSame(9, (int) $audit[0]['movimiento_id']);
+        self::assertSame(12, (int) $audit[0]['usuario_id']);
+        $after = json_decode((string) $audit[0]['datos_nuevos'], true, 512, JSON_THROW_ON_ERROR);
+        self::assertSame('2026-11-04', $after['fecha_fin']);
+        self::assertSame('Carga de la fecha de fin faltante', $after['motivo_correccion']);
+    }
+
+    public function testCompletingTheEndDateReturnsToTheSafePanelRoute(): void
+    {
+        $this->database->table('viaje_operativo_tramos')->where('id', 9)->update(['fecha_fin' => null]);
+
+        $response = $this->actingAs(12)->post(
+            'viajes/operativos/55/tramos/9/fecha-fin',
+            $this->form(['fecha_fin' => '2026-11-04', 'volver' => '/viajes/operativos?cierre=55']),
+        );
+
+        $response->assertRedirectTo(base_url('/viajes/operativos?cierre=55'));
+    }
+
+    public function testCompletingTheEndDateWithoutCsrfIsRejectedAndChangesNothing(): void
+    {
+        $this->database->table('viaje_operativo_tramos')->where('id', 9)->update(['fecha_fin' => null]);
+
+        try {
+            $this->actingAs(12)->post('viajes/operativos/55/tramos/9/fecha-fin', ['fecha_fin' => '2026-11-04']);
+            self::fail('Sin CSRF la carga de fecha debe rechazarse.');
+        } catch (SecurityException) {
+        }
+
+        $leg = $this->database->table('viaje_operativo_tramos')->where('id', 9)->get()->getRowArray();
+        self::assertNull($leg['fecha_fin']);
+        self::assertSame(0, $this->database->table('viaje_operativo_movimientos_auditoria')->countAllResults());
+    }
+
+    public function testViewerWithoutOperationPermissionCannotCompleteTheEndDate(): void
+    {
+        $this->database->table('viaje_operativo_tramos')->where('id', 9)->update(['fecha_fin' => null]);
+
+        $this->actingAs(13)
+            ->post('viajes/operativos/55/tramos/9/fecha-fin', $this->form(['fecha_fin' => '2026-11-04']))
+            ->assertStatus(403);
+
+        $leg = $this->database->table('viaje_operativo_tramos')->where('id', 9)->get()->getRowArray();
+        self::assertNull($leg['fecha_fin']);
+        self::assertSame(0, $this->database->table('viaje_operativo_movimientos_auditoria')->countAllResults());
+    }
+
+    public function testAnInvalidEndDateIsRejectedWithHumanMessageAndNoChanges(): void
+    {
+        foreach (['', '31/02/2026', '2026-02-31', 'no-es-fecha'] as $value) {
+            $this->database->table('viaje_operativo_tramos')->where('id', 9)->update(['fecha_fin' => null]);
+
+            $response = $this->actingAs(12)->post(
+                'viajes/operativos/55/tramos/9/fecha-fin',
+                $this->form(['fecha_fin' => $value]),
+            );
+
+            $response->assertRedirectTo(base_url('viajes/operativos/55'));
+            self::assertStringContainsString('fecha', (string) session()->getFlashdata('error'));
+            $leg = $this->database->table('viaje_operativo_tramos')->where('id', 9)->get()->getRowArray();
+            self::assertNull($leg['fecha_fin']);
+            self::assertSame(0, $this->database->table('viaje_operativo_movimientos_auditoria')->countAllResults());
+        }
     }
 
     private function actingAs(int $userId): self

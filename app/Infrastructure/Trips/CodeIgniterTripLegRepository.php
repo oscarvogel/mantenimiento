@@ -165,6 +165,76 @@ final class CodeIgniterTripLegRepository implements TripLegRepository
         return array_map(static fn (array $row): int => (int) $row['orden'], $rows);
     }
 
+    public function ordersWithMissingEndDate(int $companyId, int $tripId): array
+    {
+        $rows = $this->database->table('viaje_operativo_tramos')
+            ->select('orden')
+            ->where('empresa_id', $companyId)
+            ->where('viaje_id', $tripId)
+            ->where('anulado_at', null)
+            ->groupStart()
+            ->where('fecha_fin', null)
+            ->orWhere('fecha_fin <', '1000-01-01')
+            ->groupEnd()
+            ->orderBy('orden', 'ASC')
+            ->get()->getResultArray();
+
+        return array_map(static fn (array $row): int => (int) $row['orden'], $rows);
+    }
+
+    public function completeEndDate(
+        int $companyId,
+        int $branchId,
+        int $tripId,
+        int $legId,
+        DateTimeImmutable $endDate,
+        int $actorUserId,
+        string $reason,
+    ): bool {
+        if ($companyId <= 0 || $branchId <= 0 || $tripId <= 0 || $legId <= 0) {
+            throw new RuntimeException('No se puede actualizar la fecha de fin de un tramo sin identificar empresa, sucursal, viaje y tramo.');
+        }
+
+        $before = $this->database->table('viaje_operativo_tramos')
+            ->where('empresa_id', $companyId)
+            ->where('viaje_id', $tripId)
+            ->where('id', $legId)
+            ->get()->getRowArray();
+        if ($before === null) {
+            throw new RuntimeException('No se pudo actualizar la fecha de fin del tramo.');
+        }
+        $current = trim((string) ($before['fecha_fin'] ?? ''));
+        if ($current !== '' && ! str_starts_with($current, '0000-00-00')) {
+            return false;
+        }
+
+        $now = date('Y-m-d H:i:s');
+        $changes = [
+            'fecha_fin' => $endDate->format('Y-m-d'),
+            'updated_at' => $now,
+            'updated_by' => $actorUserId,
+        ];
+
+        $updated = $this->database->table('viaje_operativo_tramos')
+            ->where('empresa_id', $companyId)
+            ->where('viaje_id', $tripId)
+            ->where('id', $legId)
+            ->groupStart()
+            ->where('fecha_fin', null)
+            ->orWhere('fecha_fin <', '1000-01-01')
+            ->groupEnd()
+            ->update($changes);
+        if (! $updated || $this->database->affectedRows() <= 0) {
+            return false;
+        }
+
+        $after = array_merge($before, $changes);
+        $after['motivo_correccion'] = $reason;
+        $this->audit($companyId, $branchId, $tripId, $legId, 'CORRECCION', $before, $after, $actorUserId, $now);
+
+        return true;
+    }
+
     public function lastLegEndDate(int $companyId, int $tripId): ?DateTimeImmutable
     {
         $row = $this->database->table('viaje_operativo_tramos')

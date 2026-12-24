@@ -171,6 +171,111 @@ final class CodeIgniterTripLegRepositoryTest extends TestCase
         self::assertNull($updated['fecha_fin']);
     }
 
+    public function testReportsNonAnnulledLegsWithoutEndDateIncludingNullAndZeroDates(): void
+    {
+        $repository = new CodeIgniterTripLegRepository($this->database);
+        $first = $repository->add(5, 10, 55, new TripLeg('Rosario', 'Córdoba', new TripLegAmount(null), new TripLegAmount(null)), 1);
+        $second = $repository->add(5, 10, 55, new TripLeg('Córdoba', 'Rosario', new TripLegAmount(null), new TripLegAmount(null)), 1);
+        $third = $repository->add(5, 10, 55, new TripLeg('Santa Fe', 'Paraná', new TripLegAmount(null), new TripLegAmount(null)), 1);
+        $withDate = $repository->add(5, 10, 55, new TripLeg(
+            'Rosario',
+            'Córdoba',
+            new TripLegAmount(null),
+            new TripLegAmount(null),
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            new DateTimeImmutable('2026-11-05'),
+        ), 1);
+        $annulled = $repository->add(5, 10, 55, new TripLeg('Rosario', 'Córdoba', new TripLegAmount(null), new TripLegAmount(null)), 1);
+
+        $this->database->table('viaje_operativo_tramos')->where('id', $second)->update(['fecha_fin' => '0000-00-00']);
+        $this->database->table('viaje_operativo_tramos')->where('id', $third)->update(['fecha_fin' => '']);
+        $this->database->table('viaje_operativo_tramos')->where('id', $annulled)->update(['anulado_at' => '2026-11-06 10:00:00']);
+
+        self::assertSame([1, 2, 3], $repository->ordersWithMissingEndDate(5, 55));
+        self::assertSame([], $repository->ordersWithMissingEndDate(5, 56));
+        self::assertSame([], $repository->ordersWithMissingEndDate(6, 55));
+
+        $published = $this->database->table('viaje_operativo_tramos')->where('id', $withDate)->get()->getRowArray();
+        self::assertSame('2026-11-05', $published['fecha_fin']);
+        self::assertNotContains(4, $repository->ordersWithMissingEndDate(5, 55));
+    }
+
+    public function testCompletingTheEndDateOnlyChangesTheDateAndAuditsTheCorrection(): void
+    {
+        $repository = new CodeIgniterTripLegRepository($this->database);
+        $id = $repository->add(5, 10, 55, new TripLeg(
+            'Rosario',
+            'Córdoba',
+            new TripLegAmount(1_000_000),
+            new TripLegAmount(800_000),
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            new DateTimeImmutable('2026-11-01'),
+        ), 1);
+        $before = $this->database->table('viaje_operativo_tramos')->where('id', $id)->get()->getRowArray();
+
+        $updated = $repository->completeEndDate(
+            5,
+            10,
+            55,
+            $id,
+            new DateTimeImmutable('2026-11-04'),
+            7,
+            'Carga de la fecha de fin faltante',
+        );
+
+        self::assertTrue($updated);
+        $row = $this->database->table('viaje_operativo_tramos')->where('id', $id)->get()->getRowArray();
+        self::assertSame('2026-11-04', $row['fecha_fin']);
+        self::assertSame(7, (int) $row['updated_by']);
+        self::assertEquals((float) $before['flete_facturacion'], (float) $row['flete_facturacion']);
+        self::assertEquals((float) $before['flete_liquidacion'], (float) $row['flete_liquidacion']);
+        self::assertEquals((float) $before['flete_facturacion_ars'], (float) $row['flete_facturacion_ars']);
+        self::assertSame('2026-11-01', $row['fecha_inicio']);
+        self::assertSame($before['created_by'], $row['created_by']);
+        self::assertNotNull($row['updated_at']);
+
+        $audit = $this->database->table('viaje_operativo_movimientos_auditoria')->get()->getResultArray();
+        self::assertCount(1, $audit);
+        self::assertSame('TRAMO', $audit[0]['movimiento_tipo']);
+        self::assertSame('CORRECCION', $audit[0]['accion']);
+        self::assertSame($id, (int) $audit[0]['movimiento_id']);
+        self::assertSame(7, (int) $audit[0]['usuario_id']);
+        $beforeAudit = json_decode((string) $audit[0]['datos_anteriores'], true, 512, JSON_THROW_ON_ERROR);
+        $afterAudit = json_decode((string) $audit[0]['datos_nuevos'], true, 512, JSON_THROW_ON_ERROR);
+        self::assertNull($beforeAudit['fecha_fin']);
+        self::assertSame('2026-11-04', $afterAudit['fecha_fin']);
+        self::assertSame('Carga de la fecha de fin faltante', $afterAudit['motivo_correccion']);
+
+        $secondTry = $repository->completeEndDate(
+            5,
+            10,
+            55,
+            $id,
+            new DateTimeImmutable('2026-11-03'),
+            8,
+            'Carga de la fecha de fin faltante',
+        );
+
+        self::assertFalse($secondTry);
+        $rowAgain = $this->database->table('viaje_operativo_tramos')->where('id', $id)->get()->getRowArray();
+        self::assertSame('2026-11-04', $rowAgain['fecha_fin']);
+        self::assertSame(7, (int) $rowAgain['updated_by']);
+        self::assertSame(1, $this->database->table('viaje_operativo_movimientos_auditoria')->countAllResults());
+    }
+
     private function trip(): Trip
     {
         return Trip::reconstitute(

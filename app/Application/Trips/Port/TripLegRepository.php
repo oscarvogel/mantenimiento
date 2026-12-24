@@ -27,6 +27,23 @@ interface TripLegRepository
     /** @return list<int> Números de orden de los tramos a los que les falta alguno de los dos fletes. */
     public function ordersWithMissingAmounts(int $companyId, int $tripId): array;
 
+    /** @return list<int> Números de orden de los tramos no anulados sin fecha de fin. */
+    public function ordersWithMissingEndDate(int $companyId, int $tripId): array;
+
+    /**
+     * Completa la fecha de fin solo si el tramo todavía la tiene vacía y deja
+     * auditoría como corrección. Devuelve false si ya tenía una fecha.
+     */
+    public function completeEndDate(
+        int $companyId,
+        int $branchId,
+        int $tripId,
+        int $legId,
+        DateTimeImmutable $endDate,
+        int $actorUserId,
+        string $reason,
+    ): bool;
+
     /**
      * Fecha de fin del último tramo del viaje, por orden.
      *

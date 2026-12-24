@@ -448,10 +448,22 @@ const legAmountTitle = (leg, kind) => legAmountDisplay(leg, kind).primary
 const legInvoiceDisplay = (leg) => legAmountDisplay(leg, 'invoice')
 const legLiquidationDisplay = (leg) => legAmountDisplay(leg, 'liquidation')
 const legsWithoutAmounts = computed(() => totals.value.legs_without_amounts ?? [])
-const closeBlocked = computed(() => legsWithoutAmounts.value.length > 0)
-const closeBlockMessage = computed(() => closeBlocked.value
-  ? `Completá el flete de facturación y el de liquidación de los tramos ${legsWithoutAmounts.value.join(', ')} antes de cerrar el viaje.`
-  : '')
+const legsWithoutEndDate = computed(() => legs.value.filter((leg) => {
+  const end = String(leg.fecha_fin ?? '').trim()
+  return end === '' || end.startsWith('0000-00-00')
+}).map((leg) => leg.orden))
+const closeBlockMessages = computed(() => {
+  const messages = []
+  if (legsWithoutAmounts.value.length > 0) {
+    messages.push(`Completá el flete de facturación y el de liquidación de los tramos ${legsWithoutAmounts.value.join(', ')} antes de cerrar el viaje.`)
+  }
+  if (legsWithoutEndDate.value.length > 0) {
+    messages.push(`Cargá la fecha de fin de todos los tramos antes de cerrar el viaje. Faltan los tramos: ${legsWithoutEndDate.value.join(', ')}.`)
+  }
+  return messages
+})
+const closeBlocked = computed(() => closeBlockMessages.value.length > 0)
+const closeBlockMessage = computed(() => closeBlockMessages.value.join(' '))
 const entryDialog = ref(null)
 const activeEntryModal = ref('')
 const editingEntry = ref(null)
