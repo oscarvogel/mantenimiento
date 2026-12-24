@@ -7,7 +7,7 @@ import PageHeading from './components/PageHeading.vue'
 import PanelCard from './components/PanelCard.vue'
 import AutocompleteSelect from './components/AutocompleteSelect.vue'
 import TripClosingPanel from './components/TripClosingPanel.vue'
-import { fieldClass, primaryButton, primaryButtonSm, secondaryButton, tripRouteCounts, tripRouteLabel } from './helpers.js'
+import { fieldClass, primaryButton, secondaryButton, tripRouteCounts, tripRouteLabel } from './helpers.js'
 import { billingStateLabel, billingStateTone } from './facturacionViaje.js'
 
 const props = defineProps({ data: { type: Object, required: true } })
@@ -196,7 +196,7 @@ onMounted(() => {
               <th class="px-4 py-3">Tractor / acoplado</th>
               <th class="px-4 py-3">Choferes</th>
               <th class="px-4 py-3 text-right">Paradas</th>
-              <th class="px-4 py-3 text-right">Detalle</th>
+              <th class="px-4 py-3 text-right">Acciones</th>
             </tr>
           </thead>
           <tbody class="divide-y divide-border-subtle">
@@ -217,7 +217,6 @@ onMounted(() => {
                 </span>
                 <span v-else-if="trip.estado === 'FINALIZADO'" class="mt-1 block" data-testid="settlement-pending-badge">
                   <span class="inline-flex rounded-full bg-warning-subtle px-2.5 py-1 text-xs font-semibold text-warning-strong">Pago pendiente</span>
-                  <a v-if="data.canMarkSettlementPaid && trip.estado === 'FINALIZADO' && !trip.liquidacion_pagada" :href="detailUrl(trip.id, { pagarLiquidacion: true })" :class="[primaryButtonSm, 'mt-2']" data-testid="mark-settlement-paid-from-list" :aria-label="`Marcar como pagada la liquidación del viaje #${trip.numero}`">Marcar pagado</a>
                 </span>
               </td>
               <td class="px-4 py-3">
@@ -248,6 +247,13 @@ onMounted(() => {
                     :aria-label="`Cierre del viaje #${trip.numero}`"
                     @click="openClosing(trip.id)"
                   >Cierre del viaje</button>
+                  <a
+                    v-if="data.canMarkSettlementPaid && trip.estado === 'FINALIZADO' && !trip.liquidacion_pagada"
+                    :href="detailUrl(trip.id, { pagarLiquidacion: true })"
+                    class="font-semibold text-primary hover:text-primary-hover"
+                    data-testid="mark-settlement-paid-from-list"
+                    :aria-label="`Marcar como pagada la liquidación del viaje #${trip.numero}`"
+                  >Marcar pagado</a>
                 </div>
               </td>
             </tr>
