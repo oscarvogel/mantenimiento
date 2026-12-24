@@ -48,6 +48,7 @@ enum AuditAction: string
     case FACTURACION_CONEXION_GUARDADA = 'facturacion.conexion_guardada';
     case FACTURACION_EMISOR_GUARDADO = 'facturacion.emisor_guardado';
     case FACTURACION_ALICUOTAS_CARGADAS = 'facturacion.alicuotas_cargadas';
+    case FACTURACION_DIFERENCIA_IMPORTE_CONFIRMADA = 'facturacion.diferencia_importe_confirmada';
     case VENCIMIENTO_REGULARIZACION_APROBADA = 'vencimiento.regularizacion_aprobada';
     case VENCIMIENTO_REGULARIZACION_RECHAZADA = 'vencimiento.regularizacion_rechazada';
 }

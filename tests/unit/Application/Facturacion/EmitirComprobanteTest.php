@@ -5,9 +5,11 @@ declare(strict_types=1);
 namespace Tests\Unit\Application\Facturacion;
 
 use App\Application\Facturacion\AplicadorResultadoArca;
+use App\Application\Facturacion\ArcaConfigurationException;
 use App\Application\Facturacion\ArcaUnavailableException;
 use App\Application\Facturacion\AutorizacionResult;
 use App\Application\Facturacion\ClienteFiscal;
+use App\Application\Facturacion\ComprobanteParaAutorizar;
 use App\Application\Facturacion\DetalleComprobanteInput;
 use App\Application\Facturacion\EmitirComprobante;
 use App\Application\Facturacion\EmitirComprobanteCommand;
@@ -15,10 +17,16 @@ use App\Application\Facturacion\EmisorFiscal;
 use App\Application\Facturacion\ExportacionInput;
 use App\Application\Facturacion\FacturacionConnection;
 use App\Application\Identity\ActorContext;
+use App\Domain\Facturacion\AlicuotaIva;
+use App\Domain\Facturacion\Cantidad;
 use App\Domain\Facturacion\Comprobante;
+use App\Domain\Facturacion\DetalleComprobante;
+use App\Domain\Facturacion\PrecioUnitario;
+use App\Domain\Facturacion\ReferenciaExterna;
 use DateTimeImmutable;
 use DomainException;
 use PHPUnit\Framework\TestCase;
+use RuntimeException;
 use Tests\Support\Facturacion\GuionArcaGateway;
 use Tests\Support\Facturacion\InMemoryClienteFiscalReader;
 use Tests\Support\Facturacion\InMemoryComprobanteRepository;
@@ -56,7 +64,9 @@ final class EmitirComprobanteTest extends TestCase
         self::assertNotNull($persistido);
         self::assertSame(Comprobante::AUTORIZADO, $persistido->estado());
         self::assertSame(42, $persistido->numero());
-        self::assertCount(1, $persistido->historial());
+        self::assertCount(2, $persistido->historial());
+        self::assertSame(Comprobante::PENDIENTE, $persistido->historial()[0]->estado());
+        self::assertSame('Enviado a ARCA: esperando la respuesta.', $persistido->historial()[0]->detalle());
     }
 
     public function testEnviaElCodigoDeArcaDeLaAlicuotaYNoElIdDeCatalogo(): void
@@ -104,7 +114,7 @@ final class EmitirComprobanteTest extends TestCase
 
         $persistido = $repositorio->findForUpdate(7, $resultado->comprobanteId);
         self::assertSame(Comprobante::RECHAZADO, $persistido?->estado());
-        self::assertCount(1, $persistido?->historial() ?? []);
+        self::assertCount(2, $persistido?->historial() ?? []);
         self::assertSame('100', $persistido?->ultimoEstado()?->codigo());
     }
 
@@ -143,7 +153,7 @@ final class EmitirComprobanteTest extends TestCase
 
         self::assertSame(Comprobante::ERROR, $resultado->estado);
         self::assertSame('AFIP_NO_DISPONIBLE', $resultado->codigo);
-        self::assertCount(1, $repositorio->all()[0]->historial());
+        self::assertCount(2, $repositorio->all()[0]->historial());
     }
 
     public function testPortalCaidoConsultaLaReferenciaYResuelveLaAutorizacion(): void
@@ -160,9 +170,12 @@ final class EmitirComprobanteTest extends TestCase
         self::assertSame([7, 'ref-1'], $arca->statusCalls[0]);
 
         $persistido = $repositorio->findForUpdate(7, $resultado->comprobanteId);
-        self::assertCount(2, $persistido?->historial() ?? []);
+        self::assertCount(3, $persistido?->historial() ?? []);
         self::assertSame(Comprobante::PENDIENTE, $persistido?->historial()[0]->estado());
-        self::assertSame(Comprobante::AUTORIZADO, $persistido?->historial()[1]->estado());
+        self::assertSame('Enviado a ARCA: esperando la respuesta.', $persistido?->historial()[0]->detalle());
+        self::assertSame(Comprobante::PENDIENTE, $persistido?->historial()[1]->estado());
+        self::assertStringContainsString('no respondió', (string) $persistido?->historial()[1]->detalle());
+        self::assertSame(Comprobante::AUTORIZADO, $persistido?->historial()[2]->estado());
     }
 
     public function testPortalCaidoYConsultaCaidaDejaElEstadoInciertoYBloqueaLaReemision(): void
@@ -175,7 +188,9 @@ final class EmitirComprobanteTest extends TestCase
 
         self::assertSame(Comprobante::PENDIENTE, $primero->estado);
         self::assertSame(1, $repositorio->count());
-        self::assertCount(1, $repositorio->all()[0]->historial());
+        self::assertCount(2, $repositorio->all()[0]->historial());
+        self::assertStringContainsString('no respondió', (string) $repositorio->all()[0]->ultimoEstado()?->detalle());
+        self::assertStringContainsString('no reemitas', (string) $repositorio->all()[0]->ultimoEstado()?->detalle());
 
         $segundo = $caso->execute($this->actor(), $this->comando());
 
@@ -527,6 +542,161 @@ final class EmitirComprobanteTest extends TestCase
         self::assertNull($resultado->cae);
     }
 
+    public function testConfiguracionRechazadaEnAuthorizeDescartaElComprobanteYPermiteReintentar(): void
+    {
+        [$caso, $repositorio, $arca] = $this->armar();
+        $arca->encolarAutorizacion(new ArcaConfigurationException('HTTP 401'));
+
+        try {
+            $caso->execute($this->actor(), $this->comando('ref-1'));
+            self::fail('Una conexión rechazada no puede quedar emitida.');
+        } catch (ArcaConfigurationException $exception) {
+            self::assertSame('HTTP 401', $exception->getMessage());
+        }
+
+        self::assertSame(0, $repositorio->count());
+
+        $arca->encolarAutorizacion($this->autorizado('ref-1'));
+        $resultado = $caso->execute($this->actor(), $this->comando('ref-1'));
+
+        self::assertFalse($resultado->existente);
+        self::assertSame(Comprobante::AUTORIZADO, $resultado->estado);
+        self::assertSame(1, $repositorio->count());
+        self::assertCount(2, $arca->authorizeCalls);
+    }
+
+    public function testConfiguracionRechazadaEnLaConsultaNoDescartaElPendiente(): void
+    {
+        [$caso, $repositorio, $arca] = $this->armar();
+        $arca->encolarAutorizacion(new ArcaUnavailableException('timeout'));
+        $arca->encolarConsulta(new ArcaConfigurationException('HTTP 400'));
+
+        $resultado = $caso->execute($this->actor(), $this->comando('ref-1'));
+
+        self::assertSame(Comprobante::PENDIENTE, $resultado->estado);
+        self::assertSame(1, $repositorio->count());
+        $persistido = $repositorio->findForUpdate(7, $resultado->comprobanteId);
+        self::assertCount(2, $persistido?->historial() ?? []);
+        self::assertStringContainsString('no respondió', (string) $persistido?->ultimoEstado()?->detalle());
+        self::assertStringContainsString('no reemitas', (string) $persistido?->ultimoEstado()?->detalle());
+        self::assertCount(1, $arca->statusCalls);
+    }
+
+    public function testExcepcionInesperadaEnAuthorizeDejaPendienteConMotivoParaConsultar(): void
+    {
+        [$caso, $repositorio, $arca] = $this->armar();
+        $arca->encolarAutorizacion(new RuntimeException('falla inesperada'));
+
+        $resultado = $caso->execute($this->actor(), $this->comando('ref-1'));
+
+        self::assertSame(Comprobante::PENDIENTE, $resultado->estado);
+        self::assertSame(1, $repositorio->count());
+        $persistido = $repositorio->findForUpdate(7, $resultado->comprobanteId);
+        self::assertCount(2, $persistido?->historial() ?? []);
+        self::assertStringContainsString('consultá su estado', (string) $persistido?->ultimoEstado()?->detalle());
+        self::assertStringContainsString('no reemitas', (string) $persistido?->ultimoEstado()?->detalle());
+    }
+
+    public function testUnaDomainExceptionDelBorradorNoSeEnmascaraConUnaReferenciaCompetidora(): void
+    {
+        $repositorio = new InMemoryComprobanteRepository();
+        $competidor = $this->comprobantePendiente('ref-1');
+        $repositorio->alCrearBorrador = function (InMemoryComprobanteRepository $repo) use ($competidor): void {
+            $repo->createDraft($competidor);
+            throw new DomainException('El borrador local no es válido.');
+        };
+        [$caso, , $arca] = $this->armar(repositorio: $repositorio);
+
+        try {
+            $caso->execute($this->actor(), $this->comando('ref-1'));
+            self::fail('La DomainException del borrador no puede enmascararse.');
+        } catch (DomainException $exception) {
+            self::assertSame('El borrador local no es válido.', $exception->getMessage());
+        }
+
+        self::assertCount(0, $arca->authorizeCalls);
+    }
+
+    public function testCarreraDeReferenciaEnBorradorDevuelveElExistenteEnUnaTransaccionNueva(): void
+    {
+        $repositorio = new InMemoryComprobanteRepository();
+        $competidor = $this->comprobantePendiente('ref-1');
+        $repositorio->alCrearBorrador = function (InMemoryComprobanteRepository $repo) use ($competidor): void {
+            $repo->createDraft($competidor);
+            throw new RuntimeException('No se pudo registrar el comprobante de venta.');
+        };
+        [$caso, , $arca] = $this->armar(repositorio: $repositorio);
+
+        $resultado = $caso->execute($this->actor(), $this->comando('ref-1'));
+
+        self::assertTrue($resultado->existente);
+        self::assertSame(Comprobante::PENDIENTE, $resultado->estado);
+        self::assertSame($competidor->id(), $resultado->comprobanteId);
+        self::assertCount(0, $arca->authorizeCalls);
+    }
+
+    public function testElBarridoResuelveAntesDelPaso3YSeDevuelveEseResultado(): void
+    {
+        $repositorio = new InMemoryComprobanteRepository();
+        [$caso, , $arca] = $this->armar(repositorio: $repositorio);
+        $arca->onAuthorize = function (ComprobanteParaAutorizar $enviado) use ($repositorio): void {
+            $existente = $repositorio->findByExternalReference(7, $enviado->externalReference);
+            self::assertNotNull($existente);
+            $existente->autorizar(
+                99,
+                'CAE-BARRIDO',
+                new DateTimeImmutable('2027-01-01'),
+                new DateTimeImmutable('2026-12-11 10:05:00'),
+            );
+            $repositorio->save($existente);
+        };
+        $arca->encolarAutorizacion($this->autorizado('ref-1', 42));
+
+        $resultado = $caso->execute($this->actor(), $this->comando('ref-1'));
+
+        self::assertSame(Comprobante::AUTORIZADO, $resultado->estado);
+        self::assertSame(99, $resultado->numero);
+        self::assertSame('CAE-BARRIDO', $resultado->cae);
+        self::assertSame(99, $repositorio->findForUpdate(7, $resultado->comprobanteId)?->numero());
+    }
+
+    public function testDobleEnvioConLaMismaReferenciaMientrasEsperaDevuelveElPendienteExistente(): void
+    {
+        $repositorio = new InMemoryComprobanteRepository();
+        [$caso, , $arca] = $this->armar(repositorio: $repositorio);
+        $segundo = null;
+        $arca->onAuthorize = function (ComprobanteParaAutorizar $enviado) use (&$segundo, $caso): void {
+            $segundo = $caso->execute($this->actor(), $this->comando('ref-1'));
+        };
+        $arca->encolarAutorizacion($this->autorizado('ref-1'));
+
+        $primero = $caso->execute($this->actor(), $this->comando('ref-1'));
+
+        self::assertNotNull($segundo);
+        self::assertTrue($segundo->existente);
+        self::assertSame(Comprobante::PENDIENTE, $segundo->estado);
+        self::assertSame($primero->comprobanteId, $segundo->comprobanteId);
+        self::assertSame(1, $repositorio->count());
+        self::assertCount(1, $arca->authorizeCalls);
+    }
+
+    public function testCriterio11FacturaManualSinViajeConservaSuComportamiento(): void
+    {
+        [$caso, $repositorio, $arca] = $this->armar();
+        $arca->encolarAutorizacion($this->autorizado('manual-1'));
+
+        $primero = $caso->execute($this->actor(), $this->comando('manual-1'));
+        $segundo = $caso->execute($this->actor(), $this->comando('manual-1'));
+
+        self::assertSame(Comprobante::AUTORIZADO, $primero->estado);
+        self::assertFalse($primero->existente);
+        self::assertTrue($segundo->existente);
+        self::assertSame($primero->comprobanteId, $segundo->comprobanteId);
+        self::assertSame(1, $repositorio->count());
+        self::assertCount(1, $arca->authorizeCalls);
+        self::assertCount(2, $repositorio->findForUpdate(7, $primero->comprobanteId)?->historial() ?? []);
+    }
+
     /**
      * @return array{EmitirComprobante, InMemoryComprobanteRepository, GuionArcaGateway}
      */
@@ -557,6 +727,34 @@ final class EmitirComprobanteTest extends TestCase
         );
 
         return [$caso, $repositorio, $arca];
+    }
+
+    private function comprobantePendiente(string $referencia): Comprobante
+    {
+        $renglon = new DetalleComprobante(
+            1,
+            'Servicio de mantenimiento',
+            Cantidad::desdeString('1.0000'),
+            PrecioUnitario::desdeString('100.0000'),
+            new AlicuotaIva(5, '21.000', 5),
+        );
+        $comprobante = Comprobante::crearBorrador(
+            7,
+            5,
+            6,
+            1,
+            ReferenciaExterna::desde($referencia),
+            new DateTimeImmutable('2026-12-11'),
+            1,
+            [$renglon],
+        );
+        $comprobante->marcarPendiente(
+            null,
+            'Enviado a ARCA: esperando la respuesta.',
+            new DateTimeImmutable('2026-12-11 10:00:00'),
+        );
+
+        return $comprobante;
     }
 
     private function actor(int $companyId = 7): ActorContext

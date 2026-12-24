@@ -1522,6 +1522,8 @@ public static function getEquipmentTelemetry(bool $getShared = true): \App\Appli
             new \App\Infrastructure\Trips\CodeIgniterTripDirectoryLookup($db),
             new \App\Infrastructure\Trips\CodeIgniterTripLocalityLookup($db),
             new \App\Infrastructure\Trips\CodeIgniterTripsUnitOfWork($db),
+            new \App\Application\Trips\TramoComprometido(static::estadoFacturacionDeViaje(false)),
+            new \App\Infrastructure\Trips\CodeIgniterTripLegCommercialLookup($db),
             new \App\Infrastructure\Trips\CustomerAccountsTripCommercialForecast(static::legForecastReconciler()),
         );
     }
@@ -1562,6 +1564,7 @@ public static function getEquipmentTelemetry(bool $getShared = true): \App\Appli
             new \App\Infrastructure\Trips\CodeIgniterTripLegRepository($db),
             new \App\Infrastructure\Trips\CodeIgniterTripLegCancellationStore($db),
             new \App\Infrastructure\Trips\CodeIgniterTripsUnitOfWork($db),
+            new \App\Application\Trips\TramoComprometido(static::estadoFacturacionDeViaje(false)),
             new \App\Infrastructure\Trips\CustomerAccountsTripCommercialForecast(static::legForecastReconciler()),
         );
     }
@@ -1949,6 +1952,8 @@ public static function getEquipmentTelemetry(bool $getShared = true): \App\Appli
         return new \App\Application\Trips\CancelTrip(
             new \App\Infrastructure\Trips\CodeIgniterOperationalTripRepository($db),
             new \App\Infrastructure\Trips\CodeIgniterTripsUnitOfWork($db),
+            new \App\Application\Trips\TramoComprometido(static::estadoFacturacionDeViaje(false)),
+            new \App\Infrastructure\Trips\CodeIgniterTripLegCommercialLookup($db),
             new \App\Infrastructure\Trips\CustomerAccountsTripCommercialForecast(static::legForecastReconciler()),
         );
     }
@@ -4182,7 +4187,7 @@ return new AsignarPlan(
             static::emitirComprobante(false),
             static::tramoFacturableReader(false),
             static::comprobanteViajeRepository(false),
-            static::facturacionUnitOfWork(false),
+            static::auditTrail(false),
         );
     }
 

@@ -31,6 +31,7 @@ final readonly class ComprobanteEmisionInput
         public ?DateTimeImmutable $fechaVencimientoPago = null,
         public ?string $observaciones = null,
         public ?ExportacionInput $exportacion = null,
+        public bool $confirmaDiferencia = false,
     ) {
     }
 }

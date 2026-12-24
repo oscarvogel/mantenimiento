@@ -2,20 +2,25 @@
 
 declare(strict_types=1);
 
+use App\Application\Facturacion\EstadoTramoFacturado;
 use App\Application\Identity\ActorContext;
 use App\Application\Trips\AddTripLegCommand;
 use App\Application\Trips\Port\OperationalTripRepository;
 use App\Application\Trips\Port\TripDirectoryLookup;
+use App\Application\Trips\Port\TripLegCommercialLookup;
 use App\Application\Trips\Port\TripLegRepository;
 use App\Application\Trips\Port\TripLocalityLookup;
 use App\Application\Trips\Port\TripsUnitOfWork;
+use App\Application\Trips\TramoComprometido;
 use App\Application\Trips\UpdateTripLeg;
 use App\Application\Trips\UpdateTripLegCommand;
 use App\Domain\Trips\Trip;
 use App\Domain\Trips\TripAssignment;
 use App\Domain\Trips\TripLeg;
+use App\Domain\Trips\TripLegCommercialData;
 use App\Domain\Trips\TripStop;
 use PHPUnit\Framework\TestCase;
+use Tests\Support\Facturacion\InMemoryEstadoFacturacionDeViaje;
 
 require_once __DIR__ . '/TripCommercialForecastSpy.php';
 
@@ -30,6 +35,8 @@ final class UpdateTripLegTest extends TestCase
             new UpdateLegDirectoryFake(),
             new UpdateLegLocalityFake(),
             new UpdateLegUnitOfWorkFake(),
+            new TramoComprometido(new InMemoryEstadoFacturacionDeViaje()),
+            new UpdateLegCommercialLookupFake(),
         );
 
         $handler->execute($this->actor(), new UpdateTripLegCommand(9, new AddTripLegCommand(
@@ -65,6 +72,8 @@ final class UpdateTripLegTest extends TestCase
             new UpdateLegDirectoryFake(),
             new UpdateLegLocalityFake(),
             new UpdateLegUnitOfWorkFake(),
+            new TramoComprometido(new InMemoryEstadoFacturacionDeViaje()),
+            new UpdateLegCommercialLookupFake(),
             $spy,
         );
 
@@ -82,6 +91,8 @@ final class UpdateTripLegTest extends TestCase
             new UpdateLegDirectoryFake(),
             new UpdateLegLocalityFake(),
             new UpdateLegUnitOfWorkFake(),
+            new TramoComprometido(new InMemoryEstadoFacturacionDeViaje()),
+            new UpdateLegCommercialLookupFake(),
         );
 
         $handler->execute($this->actor(), new UpdateTripLegCommand(9, new AddTripLegCommand(
@@ -120,6 +131,8 @@ final class UpdateTripLegTest extends TestCase
             new UpdateLegDirectoryFake(),
             new UpdateLegLocalityFake(),
             new UpdateLegUnitOfWorkFake(),
+            new TramoComprometido(new InMemoryEstadoFacturacionDeViaje()),
+            new UpdateLegCommercialLookupFake(),
         );
 
         $handler->execute($this->actor(), UpdateTripLegCommand::fromInput([
@@ -144,6 +157,8 @@ final class UpdateTripLegTest extends TestCase
             new UpdateLegDirectoryFake(),
             new UpdateLegLocalityFake(),
             new UpdateLegUnitOfWorkFake(),
+            new TramoComprometido(new InMemoryEstadoFacturacionDeViaje()),
+            new UpdateLegCommercialLookupFake(),
         );
 
         $this->expectException(DomainException::class);
@@ -162,12 +177,143 @@ final class UpdateTripLegTest extends TestCase
             new UpdateLegDirectoryFake(),
             new UpdateLegLocalityFake(),
             new UpdateLegUnitOfWorkFake(),
+            new TramoComprometido(new InMemoryEstadoFacturacionDeViaje()),
+            new UpdateLegCommercialLookupFake(),
         );
 
         $this->expectException(DomainException::class);
         $this->expectExceptionMessage('no pertenece');
 
         $handler->execute($this->actor(), new UpdateTripLegCommand(9, new AddTripLegCommand(55, 'Rosario', 'Córdoba', 1, 1, 0, 3, 'ARS', 1, null, 947, null, 1, 2)));
+    }
+
+    public function testRejectsCommercialChangesOnAnAuthorizedLegAndNamesTheFields(): void
+    {
+        $estados = new InMemoryEstadoFacturacionDeViaje();
+        $estados->registrarTramo(new EstadoTramoFacturado(9, 100, 42, '0001-00000042', 'AUTORIZADO', '74123456789012'));
+        $legs = new UpdateLegRepositoryFake();
+        $handler = new UpdateTripLeg(
+            new UpdateLegTripRepositoryFake(Trip::EN_CURSO),
+            $legs,
+            new UpdateLegDirectoryFake(),
+            new UpdateLegLocalityFake(),
+            new UpdateLegUnitOfWorkFake(),
+            new TramoComprometido($estados),
+            new UpdateLegCommercialLookupFake($this->storedCommercial()),
+        );
+
+        try {
+            $handler->execute($this->actor(), new UpdateTripLegCommand(9, new AddTripLegCommand(
+                55, 'Rosario', 'Córdoba', 1_500_000, 800_000, 320, 3, 'ARS', 1.0, 'Carga de soja', 947, 30, 1, 2,
+            )));
+            self::fail('Debió rechazar el cambio comercial de un tramo facturado.');
+        } catch (DomainException $exception) {
+            $message = $exception->getMessage();
+            self::assertStringContainsString('El tramo ya está facturado', $message);
+            self::assertStringContainsString('0001-00000042', $message);
+            self::assertStringContainsString('flete de facturación', $message);
+            self::assertStringContainsString('El flete de liquidación y su base sí se pueden cambiar', $message);
+            self::assertStringNotContainsString('notas de crédito', $message);
+        }
+
+        self::assertNull($legs->updated, 'No debe guardarse nada al rechazar.');
+    }
+
+    public function testRejectsChangesOnAPendingLegAndAsksToCheckItsStatusFirst(): void
+    {
+        $estados = new InMemoryEstadoFacturacionDeViaje();
+        $estados->registrarTramo(new EstadoTramoFacturado(9, 100, null, null, 'PENDIENTE', null));
+        $legs = new UpdateLegRepositoryFake();
+        $handler = new UpdateTripLeg(
+            new UpdateLegTripRepositoryFake(Trip::EN_CURSO),
+            $legs,
+            new UpdateLegDirectoryFake(),
+            new UpdateLegLocalityFake(),
+            new UpdateLegUnitOfWorkFake(),
+            new TramoComprometido($estados),
+            new UpdateLegCommercialLookupFake($this->storedCommercial()),
+        );
+
+        try {
+            $handler->execute($this->actor(), new UpdateTripLegCommand(9, new AddTripLegCommand(
+                55, 'Rosario', 'Córdoba', 1_500_000, 800_000, 320, 3, 'ARS', 1.0, 'Carga de soja', 947, 30, 1, 2,
+            )));
+            self::fail('Debió rechazar el cambio comercial de un tramo pendiente.');
+        } catch (DomainException $exception) {
+            $message = $exception->getMessage();
+            self::assertStringContainsString('pendiente de autorización en ARCA', $message);
+            self::assertStringContainsString('primero consultá su estado', $message);
+            self::assertStringContainsString('flete de facturación', $message);
+            self::assertStringContainsString('El flete de liquidación y su base sí se pueden cambiar', $message);
+        }
+
+        self::assertNull($legs->updated, 'No debe guardarse nada al rechazar.');
+    }
+
+    public function testAllowsChangingTheLiquidationOfAnAuthorizedLegWithEquivalentValues(): void
+    {
+        $estados = new InMemoryEstadoFacturacionDeViaje();
+        $estados->registrarTramo(new EstadoTramoFacturado(9, 100, 42, '0001-00000042', 'AUTORIZADO', '74123456789012'));
+        $legs = new UpdateLegRepositoryFake();
+        $handler = new UpdateTripLeg(
+            new UpdateLegTripRepositoryFake(Trip::EN_CURSO),
+            $legs,
+            new UpdateLegDirectoryFake(),
+            new UpdateLegLocalityFake(),
+            new UpdateLegUnitOfWorkFake(),
+            new TramoComprometido($estados),
+            new UpdateLegCommercialLookupFake($this->storedCommercial()),
+        );
+
+        $handler->execute($this->actor(), new UpdateTripLegCommand(9, new AddTripLegCommand(
+            55, 'Rosario', 'Córdoba', 1_000_000.0000, 900_000, 420, 3, 'ARS', 1.0, 'Otra nota', 950, 32, 1, 2,
+        )));
+
+        self::assertNotNull($legs->updated);
+        self::assertSame(1_000_000.0, $legs->updated->invoice()->amount());
+        self::assertSame(900_000.0, $legs->updated->liquidation()->amount());
+        self::assertSame(420.0, $legs->updated->kilometers());
+        self::assertSame('Otra nota', $legs->updated->notes());
+        self::assertSame(950, $legs->updated->originDestinationCode());
+    }
+
+    public function testAllowsCommercialChangesWhenTheComprobanteWasRejected(): void
+    {
+        $estados = new InMemoryEstadoFacturacionDeViaje();
+        $estados->registrarTramo(new EstadoTramoFacturado(9, 100, null, null, 'RECHAZADO', null));
+        $legs = new UpdateLegRepositoryFake();
+        $handler = new UpdateTripLeg(
+            new UpdateLegTripRepositoryFake(Trip::EN_CURSO),
+            $legs,
+            new UpdateLegDirectoryFake(),
+            new UpdateLegLocalityFake(),
+            new UpdateLegUnitOfWorkFake(),
+            new TramoComprometido($estados),
+            new UpdateLegCommercialLookupFake($this->storedCommercial()),
+        );
+
+        $handler->execute($this->actor(), new UpdateTripLegCommand(9, new AddTripLegCommand(
+            55, 'Rosario', 'Córdoba', 1_500_000, 800_000, 320, 3, 'ARS', 1.0, 'Carga de soja', 947, 30, 1, 2,
+        )));
+
+        self::assertNotNull($legs->updated);
+        self::assertSame(1_500_000.0, $legs->updated->invoice()->amount());
+    }
+
+    private function storedCommercial(): TripLegCommercialData
+    {
+        return new TripLegCommercialData(
+            3,
+            'Rosario',
+            'Córdoba',
+            1,
+            2,
+            null,
+            null,
+            'ARS',
+            1.0,
+            1_000_000.0,
+        );
     }
 
     private function actor(): ActorContext
@@ -240,6 +386,23 @@ final class UpdateLegRepositoryFake implements TripLegRepository
     public function isAnnulled(int $companyId, int $tripId, int $legId): bool { return $this->annulled; }
     public function ordersWithMissingAmounts(int $companyId, int $tripId): array { return []; }
     public function lastLegEndDate(int $companyId, int $tripId): ?DateTimeImmutable { return null; }
+}
+
+final class UpdateLegCommercialLookupFake implements TripLegCommercialLookup
+{
+    public function __construct(private readonly ?TripLegCommercialData $data = null)
+    {
+    }
+
+    public function find(int $companyId, int $tripId, int $legId): ?TripLegCommercialData
+    {
+        return $this->data;
+    }
+
+    public function activeLegIds(int $companyId, int $tripId): array
+    {
+        return [];
+    }
 }
 
 final class UpdateLegDirectoryFake implements TripDirectoryLookup

@@ -9,6 +9,7 @@ use App\Infrastructure\Facturacion\CodeIgniterComprobanteViajeRepository;
 use App\Infrastructure\Facturacion\CodeIgniterEstadoFacturacionDeViaje;
 use CodeIgniter\Database\BaseConnection;
 use Config\Database;
+use DomainException;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
 
@@ -110,8 +111,8 @@ final class CodeIgniterComprobanteViajeRepositoryTest extends TestCase
         try {
             $this->repository->vincular(5, 101, [$this->tramo(11)], 'PES');
             self::fail('Un tramo no se factura dos veces.');
-        } catch (RuntimeException $exception) {
-            self::assertStringContainsString('ya está vinculado a otro comprobante', $exception->getMessage());
+        } catch (DomainException $exception) {
+            self::assertStringContainsString('ya se está facturando en otro comprobante', $exception->getMessage());
             self::assertSame(1, $this->database->table('comprobantes_venta_viajes')->countAllResults());
         }
     }
@@ -145,6 +146,46 @@ final class CodeIgniterComprobanteViajeRepositoryTest extends TestCase
         self::assertSame('00000042', $estados[11]->numeroVisible);
         self::assertSame('AUTORIZADO', $estados[11]->estado);
         self::assertSame('74123456789012', $estados[11]->cae);
+    }
+
+    public function testSiElIndiceUnicoFallaLanzaDomainExceptionClara(): void
+    {
+        $this->database->query(
+            "CREATE TRIGGER falla_unicidad BEFORE INSERT ON comprobantes_venta_viajes "
+            . "BEGIN SELECT RAISE(ABORT, 'UNIQUE constraint failed: comprobantes_venta_viajes.empresa_id, comprobantes_venta_viajes.tramo_id'); END"
+        );
+
+        $this->database->transBegin();
+        try {
+            $this->repository->vincular(5, 100, [$this->tramo(11)], 'PES');
+            self::fail('La violación de unicidad debe explicarse como DomainException.');
+        } catch (DomainException $exception) {
+            self::assertStringContainsString('ya se está facturando en otro comprobante', $exception->getMessage());
+            self::assertSame(0, $this->database->table('comprobantes_venta_viajes')->countAllResults());
+        } finally {
+            $this->database->transRollback();
+            $this->database->resetTransStatus();
+        }
+    }
+
+    public function testOtroErrorDelInsertSigueSiendoRuntimeException(): void
+    {
+        $this->database->query(
+            "CREATE TRIGGER falla_generica BEFORE INSERT ON comprobantes_venta_viajes "
+            . "BEGIN SELECT RAISE(ABORT, 'Error de disco simulado'); END"
+        );
+
+        $this->database->transBegin();
+        try {
+            $this->repository->vincular(5, 100, [$this->tramo(11)], 'PES');
+            self::fail('Un error que no es de unicidad no debe presentarse como vínculo duplicado.');
+        } catch (RuntimeException $exception) {
+            self::assertNotInstanceOf(DomainException::class, $exception);
+            self::assertSame('No se pudo vincular el tramo a la factura.', $exception->getMessage());
+        } finally {
+            $this->database->transRollback();
+            $this->database->resetTransStatus();
+        }
     }
 
     public function testEstadoPorTramosNoCruzaDeEmpresa(): void

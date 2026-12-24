@@ -4,9 +4,11 @@ declare(strict_types=1);
 
 namespace App\Application\Trips;
 
+use App\Application\Facturacion\EstadoTramoFacturado;
 use App\Application\Identity\ActorContext;
 use App\Application\Trips\Port\OperationalTripRepository;
 use App\Application\Trips\Port\TripDirectoryLookup;
+use App\Application\Trips\Port\TripLegCommercialLookup;
 use App\Application\Trips\Port\TripLegRepository;
 use App\Application\Trips\Port\TripLocalityLookup;
 use App\Application\Trips\Port\TripCommercialForecast;
@@ -23,6 +25,8 @@ final class UpdateTripLeg
         private readonly TripDirectoryLookup $directory,
         private readonly TripLocalityLookup $localities,
         private readonly TripsUnitOfWork $unitOfWork,
+        private readonly TramoComprometido $comprometidos,
+        private readonly TripLegCommercialLookup $commercial,
         private readonly ?TripCommercialForecast $forecast = null,
     ) {
     }
@@ -80,6 +84,18 @@ final class UpdateTripLeg
                 $legCommand->liquidationBasis(),
             );
 
+            $bloqueo = $this->comprometidos->deTramo($trip->companyId(), $command->legId);
+            if ($bloqueo !== null) {
+                $guardado = $this->commercial->find($trip->companyId(), $legCommand->tripId, $command->legId);
+                if ($guardado === null) {
+                    throw new DomainException('No se pudo leer el tramo guardado para verificar si está facturado.');
+                }
+                $campos = $guardado->changedFields($leg);
+                if ($campos !== []) {
+                    throw new DomainException($this->commercialChangeMessage($bloqueo, $campos));
+                }
+            }
+
             $this->legs->update($trip->companyId(), $trip->branchId(), $legCommand->tripId, $command->legId, $leg, $actor->userId());
             $this->syncPlannedReturn($trip, $actor->userId());
             // Cambiar cliente, moneda, flete o cotización reemplaza la deuda prevista (#589).
@@ -99,6 +115,22 @@ final class UpdateTripLeg
         }
         $trip->syncPlannedReturn($this->legs->lastLegEndDate($trip->companyId(), $tripId));
         $this->trips->updatePlannedReturn($trip->companyId(), $tripId, $trip->plannedReturn(), $actorUserId);
+    }
+
+    /**
+     * @param list<string> $campos
+     */
+    private function commercialChangeMessage(EstadoTramoFacturado $estado, array $campos): string
+    {
+        $comprobante = TramoComprometido::comprobante($estado);
+        $lista = implode(', ', $campos);
+        $permitidos = 'El flete de liquidación y su base sí se pueden cambiar, además de los kilómetros, las toneladas, las notas y el código.';
+
+        if (TramoComprometido::esPendiente($estado)) {
+            return 'El tramo tiene ' . $comprobante . ': primero consultá su estado en Facturación. No se pueden cambiar estos datos comerciales: ' . $lista . '. ' . $permitidos;
+        }
+
+        return 'El tramo ya está facturado en ' . $comprobante . ': no se pueden cambiar estos datos comerciales: ' . $lista . '. ' . $permitidos;
     }
 
     private function company(ActorContext $actor): int

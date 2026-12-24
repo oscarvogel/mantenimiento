@@ -23,28 +23,48 @@ use App\Domain\Facturacion\PrecioUnitario;
 use App\Domain\Facturacion\ReferenciaExterna;
 use App\Domain\Facturacion\TextoEnriquecido;
 use DomainException;
+use RuntimeException;
 use Throwable;
 
 /**
  * Emite un comprobante de venta de punta a punta contra el puerto
- * `ArcaGateway`, en una sola unidad de trabajo.
+ * `ArcaGateway`, en tres pasos.
  *
  * Circuito:
- *  1. Si la referencia externa ya existe en la empresa, devuelve el
- *     comprobante existente con su estado. Es la idempotencia y se comprueba
- *     antes que nada para que un reintento no dependa de datos que pudieron
- *     cambiar después de la primera emisión.
- *  2. Resuelve el cliente dentro de la empresa y valida sus datos fiscales.
- *     Sin CUIT/DNI válido y sin condición de IVA no hay receptor (D4).
- *  3. Crea el borrador y lo persiste con sus renglones.
- *  4. Llama a ARCA. Autorizado guarda número, CAE y vencimiento; rechazado,
- *     pendiente y error se guardan como resultado, sin excepción.
- *  5. Ante `ArcaUnavailableException` el estado es incierto: se guarda como
- *     pendiente y se consulta por la misma referencia. Nunca se reemite con
- *     otra referencia mientras el estado sea incierto.
+ *  Paso 1, transacción corta:
+ *   1. Si la factura viene de un viaje, la primera sentencia bloquea la fila
+ *      del viaje (`ReservaDeEmision::bloquear`). Ninguna lectura va antes.
+ *   2. Si la referencia externa ya existe en la empresa, devuelve el
+ *      comprobante existente con su estado. Es la idempotencia y se comprueba
+ *      antes de crear nada. Si hay reserva, completa el vínculo faltante solo
+ *      cuando el comprobante está AUTORIZADO o PENDIENTE, sin llamar a ARCA.
+ *   3. Resuelve el cliente dentro de la empresa y valida sus datos fiscales,
+ *      arma los renglones y `ComprobanteParaAutorizar`: ningún error local
+ *      puede aparecer después del commit.
+ *   4. Crea el comprobante, reserva los tramos, lo deja PENDIENTE con el
+ *      detalle de envío y guarda.
+ *  Paso 2, sin transacción abierta: llama a `ArcaGateway::authorize()`. Si
+ *  lanza `ArcaUnavailableException`, consulta `statusByReference()` una vez.
+ *  `ArcaConfigurationException` en `authorize()` significa que no se emitió
+ *  nada: se descarta el comprobante recién creado con su reserva y se
+ *  relanza; el reintento con la misma referencia sigue siendo posible.
+ *  Paso 3, otra transacción corta: relee con `findForUpdate`; si el barrido ya
+ *  resolvió el comprobante devuelve ese resultado; si no, aplica el resultado
+ *  y guarda. Si queda RECHAZADO o ERROR libera los tramos en la misma
+ *  transacción.
+ *
+ * Cualquier otra excepción en los pasos 2 o 3 no borra nada: se registra en el
+ * log sin datos sensibles y se devuelve el comprobante PENDIENTE con un mensaje
+ * que pide consultar el estado y no reemitir.
  */
 final class EmitirComprobante
 {
+    private const MENSAJE_ENVIO = 'Enviado a ARCA: esperando la respuesta.';
+
+    private const MENSAJE_CONSULTAR = 'No se pudo confirmar el resultado de la emisión en el portal. El comprobante quedó pendiente: consultá su estado antes de reintentar y no reemitas con otra referencia.';
+
+    private const MENSAJE_PORTAL_SIN_RESPUESTA = 'El portal de facturación no respondió: el estado de la emisión es incierto. Consultá el estado del comprobante antes de reintentar y no reemitas.';
+
     public function __construct(
         private readonly ComprobanteRepository $comprobantes,
         private readonly ClienteFiscalReader $clientes,
@@ -57,169 +77,385 @@ final class EmitirComprobante
     ) {
     }
 
-    public function execute(ActorContext $actor, EmitirComprobanteCommand $command): ComprobanteEmitido
-    {
+    public function execute(
+        ActorContext $actor,
+        EmitirComprobanteCommand $command,
+        ?ReservaDeEmision $reserva = null,
+    ): ComprobanteEmitido {
         $companyId = $this->companyId($actor);
+        $referencia = ReferenciaExterna::desde($command->referenciaExterna);
 
-        return $this->unitOfWork->transactional(function () use ($companyId, $command): ComprobanteEmitido {
-            $referencia = ReferenciaExterna::desde($command->referenciaExterna);
-
-            $existente = $this->comprobantes->findByExternalReference($companyId, $referencia->valor());
-            if ($existente !== null) {
-                return $this->aplicador->resumen($existente, true);
-            }
-
-            $cliente = $this->clientes->find($companyId, $command->clienteId);
-            if ($cliente === null) {
-                throw new DomainException('El cliente no existe o no pertenece a la empresa.');
-            }
-
-            $esExportacion = $command->tipoComprobante === 19;
-
-            if ($esExportacion) {
-                $condicionIva = $cliente->condicionIvaReceptorId;
-                if ($condicionIva === null || $condicionIva <= 0) {
-                    throw new DomainException(
-                        'El cliente no tiene condición de IVA. Completá sus datos fiscales antes de facturar.'
-                    );
+        /** @var array{existente: ?ComprobanteEmitido, comprobanteId: ?int, paraAutorizar: ?ComprobanteParaAutorizar} $preparacion */
+        try {
+            $preparacion = $this->unitOfWork->transactional(function () use ($companyId, $command, $referencia, $reserva): array {
+                if ($reserva !== null) {
+                    $reserva->bloquear($companyId);
                 }
 
-                if ($condicionIva !== 9) {
-                    throw new DomainException(
-                        'La Factura E solo se emite a clientes del exterior (condición de IVA "Cliente del Exterior").'
-                    );
+                $existente = $this->comprobantes->findByExternalReference($companyId, $referencia->valor());
+                if ($existente !== null) {
+                    return [
+                        'existente' => $this->retornarExistente($companyId, $existente, $reserva),
+                        'comprobanteId' => null,
+                        'paraAutorizar' => null,
+                    ];
                 }
 
-                try {
+                $cliente = $this->clientes->find($companyId, $command->clienteId);
+                if ($cliente === null) {
+                    throw new DomainException('El cliente no existe o no pertenece a la empresa.');
+                }
+
+                $esExportacion = $command->tipoComprobante === 19;
+
+                if ($esExportacion) {
+                    $condicionIva = $cliente->condicionIvaReceptorId;
+                    if ($condicionIva === null || $condicionIva <= 0) {
+                        throw new DomainException(
+                            'El cliente no tiene condición de IVA. Completá sus datos fiscales antes de facturar.'
+                        );
+                    }
+
+                    if ($condicionIva !== 9) {
+                        throw new DomainException(
+                            'La Factura E solo se emite a clientes del exterior (condición de IVA "Cliente del Exterior").'
+                        );
+                    }
+
+                    try {
+                        $documento = DocumentoFiscal::desde(
+                            $cliente->identificacionFiscalTipo,
+                            $cliente->identificacionFiscal,
+                        );
+                    } catch (DomainException) {
+                        $documento = DocumentoFiscal::desde(99, '0');
+                    }
+                } else {
                     $documento = DocumentoFiscal::desde(
                         $cliente->identificacionFiscalTipo,
                         $cliente->identificacionFiscal,
                     );
-                } catch (DomainException) {
-                    $documento = DocumentoFiscal::desde(99, '0');
-                }
-            } else {
-                $documento = DocumentoFiscal::desde(
-                    $cliente->identificacionFiscalTipo,
-                    $cliente->identificacionFiscal,
-                );
 
-                $condicionIva = $cliente->condicionIvaReceptorId;
-                if ($condicionIva === null || $condicionIva <= 0) {
-                    throw new DomainException(
-                        'El cliente no tiene condición de IVA. Completá sus datos fiscales antes de facturar.'
-                    );
-                }
-            }
-
-            $exportacion = $esExportacion
-                ? $this->exportacionDesde($command, $cliente)
-                : null;
-
-            if (! $esExportacion && $command->exportacion !== null) {
-                throw new DomainException('Los datos de exportación solo aplican a una Factura E.');
-            }
-
-            $renglones = [];
-            $secuencia = 0;
-            foreach ($command->renglones as $linea) {
-                $secuencia++;
-                try {
-                    $cantidad = NormalizadorDecimal::normalizar($linea->cantidad, 4, 'cantidad');
-                    $precioUnitario = NormalizadorDecimal::normalizar($linea->precioUnitario, 4, 'precio unitario');
-                } catch (DomainException $exception) {
-                    throw new DomainException('Renglón ' . $secuencia . ': ' . $exception->getMessage());
-                }
-
-                $bonificacionRaw = trim((string) ($linea->bonificacion ?? ''));
-                if ($bonificacionRaw === '') {
-                    $bonificacion = Importe::cero();
-                } else {
-                    try {
-                        $bonificacion = Importe::desdeString(
-                            NormalizadorDecimal::normalizar($bonificacionRaw, 2, 'bonificación')
+                    $condicionIva = $cliente->condicionIvaReceptorId;
+                    if ($condicionIva === null || $condicionIva <= 0) {
+                        throw new DomainException(
+                            'El cliente no tiene condición de IVA. Completá sus datos fiscales antes de facturar.'
                         );
-                    } catch (DomainException $exception) {
-                        throw new DomainException('Renglón ' . $secuencia . ': ' . $exception->getMessage());
                     }
                 }
 
-                $alicuota = $esExportacion
-                    ? new AlicuotaIva(
-                        null,
-                        $linea->alicuotaIvaPorcentaje !== '' ? $linea->alicuotaIvaPorcentaje : '0.000',
-                        3,
-                    )
-                    : new AlicuotaIva(
-                        $linea->alicuotaIvaId,
-                        $linea->alicuotaIvaPorcentaje,
-                        $linea->alicuotaIvaCodigoArca,
-                    );
+                $exportacion = $esExportacion
+                    ? $this->exportacionDesde($command, $cliente)
+                    : null;
 
-                $renglones[] = new DetalleComprobante(
-                    $secuencia,
-                    $linea->descripcion,
-                    Cantidad::desdeString($cantidad),
-                    PrecioUnitario::desdeString($precioUnitario),
-                    $alicuota,
-                    $linea->equipoId,
-                    umed: $linea->umed,
-                    codigoExportacion: $linea->codigoExportacion,
-                    bonificacion: $bonificacion,
-                );
-            }
-
-            $comprobante = Comprobante::crearBorrador(
-                $companyId,
-                $command->clienteId,
-                $command->tipoComprobante,
-                $command->puntoVenta,
-                $referencia,
-                $command->fecha,
-                $command->concepto,
-                $renglones,
-                $command->moneda,
-                NormalizadorDecimal::normalizar($command->cotizacion, 4, 'cotización'),
-                $command->fechaServicioDesde,
-                $command->fechaServicioHasta,
-                $command->fechaVencimientoPago,
-                $command->observaciones,
-                $exportacion,
-            );
-
-            try {
-                $this->comprobantes->createDraft($comprobante, $this->emisorSnapshot($companyId));
-            } catch (Throwable $error) {
-                // Carrera de idempotencia: otra emisión con la misma
-                // referencia ganó el índice único. Se devuelve la que quedó.
-                $existente = $this->comprobantes->findByExternalReference($companyId, $referencia->valor());
-                if ($existente !== null) {
-                    return $this->aplicador->resumen($existente, true);
+                if (! $esExportacion && $command->exportacion !== null) {
+                    throw new DomainException('Los datos de exportación solo aplican a una Factura E.');
                 }
 
-                throw $error;
-            }
+                $renglones = [];
+                $secuencia = 0;
+                foreach ($command->renglones as $linea) {
+                    $secuencia++;
+                    try {
+                        $cantidad = NormalizadorDecimal::normalizar($linea->cantidad, 4, 'cantidad');
+                        $precioUnitario = NormalizadorDecimal::normalizar($linea->precioUnitario, 4, 'precio unitario');
+                    } catch (DomainException $exception) {
+                        throw new DomainException('Renglón ' . $secuencia . ': ' . $exception->getMessage());
+                    }
 
-            try {
-                $resultado = $this->arca->authorize(
-                    $this->paraAutorizar($comprobante, $cliente->nombre, $condicionIva, $documento)
+                    $bonificacionRaw = trim((string) ($linea->bonificacion ?? ''));
+                    if ($bonificacionRaw === '') {
+                        $bonificacion = Importe::cero();
+                    } else {
+                        try {
+                            $bonificacion = Importe::desdeString(
+                                NormalizadorDecimal::normalizar($bonificacionRaw, 2, 'bonificación')
+                            );
+                        } catch (DomainException $exception) {
+                            throw new DomainException('Renglón ' . $secuencia . ': ' . $exception->getMessage());
+                        }
+                    }
+
+                    $alicuota = $esExportacion
+                        ? new AlicuotaIva(
+                            null,
+                            $linea->alicuotaIvaPorcentaje !== '' ? $linea->alicuotaIvaPorcentaje : '0.000',
+                            3,
+                        )
+                        : new AlicuotaIva(
+                            $linea->alicuotaIvaId,
+                            $linea->alicuotaIvaPorcentaje,
+                            $linea->alicuotaIvaCodigoArca,
+                        );
+
+                    $renglones[] = new DetalleComprobante(
+                        $secuencia,
+                        $linea->descripcion,
+                        Cantidad::desdeString($cantidad),
+                        PrecioUnitario::desdeString($precioUnitario),
+                        $alicuota,
+                        $linea->equipoId,
+                        umed: $linea->umed,
+                        codigoExportacion: $linea->codigoExportacion,
+                        bonificacion: $bonificacion,
+                    );
+                }
+
+                $comprobante = Comprobante::crearBorrador(
+                    $companyId,
+                    $command->clienteId,
+                    $command->tipoComprobante,
+                    $command->puntoVenta,
+                    $referencia,
+                    $command->fecha,
+                    $command->concepto,
+                    $renglones,
+                    $command->moneda,
+                    NormalizadorDecimal::normalizar($command->cotizacion, 4, 'cotización'),
+                    $command->fechaServicioDesde,
+                    $command->fechaServicioHasta,
+                    $command->fechaVencimientoPago,
+                    $command->observaciones,
+                    $exportacion,
                 );
-            } catch (ArcaUnavailableException) {
-                $comprobante->marcarPendiente(
-                    null,
-                    'El portal de facturación no respondió: el estado de la emisión es incierto. Consultá el estado por la referencia antes de reintentar.',
-                    $this->clock->now(),
-                );
+
+                if ($reserva !== null) {
+                    $reserva->validar($companyId, $comprobante);
+                }
+
+                $paraAutorizar = $this->paraAutorizar($comprobante, $cliente->nombre, $condicionIva, $documento);
+
+                $this->comprobantes->createDraft($comprobante, $this->emisorSnapshot($companyId));
+
+                $comprobanteId = $comprobante->id();
+                if ($comprobanteId === null) {
+                    throw new RuntimeException('El comprobante recién creado no tiene identidad persistida.');
+                }
+
+                if ($reserva !== null) {
+                    $reserva->reservar($companyId, $comprobanteId);
+                }
+
+                $comprobante->marcarPendiente(null, self::MENSAJE_ENVIO, $this->clock->now());
                 $this->comprobantes->save($comprobante);
 
-                return $this->resolverIncertidumbre($companyId, $comprobante);
+                return [
+                    'existente' => null,
+                    'comprobanteId' => $comprobanteId,
+                    'paraAutorizar' => $paraAutorizar,
+                ];
+            });
+        } catch (DomainException $error) {
+            throw $error;
+        } catch (Throwable $error) {
+            // Carrera de idempotencia: otra emisión con la misma referencia
+            // ganó el índice único. La transacción anterior ya hizo rollback;
+            // se busca en una transacción nueva, que ve la fila confirmada.
+            $existente = $this->unitOfWork->transactional(
+                function () use ($companyId, $referencia, $reserva): ?ComprobanteEmitido {
+                    if ($reserva !== null) {
+                        $reserva->bloquear($companyId);
+                    }
+
+                    $comprobante = $this->comprobantes->findByExternalReference($companyId, $referencia->valor());
+
+                    return $comprobante === null
+                        ? null
+                        : $this->retornarExistente($companyId, $comprobante, $reserva);
+                },
+            );
+
+            if ($existente !== null) {
+                return $existente;
             }
 
-            $this->aplicador->aplicar($comprobante, $resultado, $this->clock->now());
-            $this->comprobantes->save($comprobante);
+            throw $error;
+        }
+
+        if ($preparacion['existente'] !== null) {
+            return $preparacion['existente'];
+        }
+
+        $comprobanteId = (int) $preparacion['comprobanteId'];
+        $paraAutorizar = $preparacion['paraAutorizar'];
+        if (! $paraAutorizar instanceof ComprobanteParaAutorizar) {
+            throw new RuntimeException('La emisión no pudo preparar el comprobante para ARCA.');
+        }
+
+        $portalNoRespondio = false;
+
+        try {
+            $resultado = $this->arca->authorize($paraAutorizar);
+        } catch (ArcaConfigurationException $error) {
+            $this->descartarEnvioFallido($companyId, $comprobanteId, $reserva);
+            throw $error;
+        } catch (ArcaUnavailableException $error) {
+            log_message(
+                'warning',
+                'ARCA no respondió al autorizar el comprobante ' . $comprobanteId . ': ' . get_class($error) . '.',
+            );
+            $portalNoRespondio = true;
+
+            try {
+                $resultado = $this->arca->statusByReference($companyId, $paraAutorizar->externalReference);
+            } catch (ArcaConfigurationException|ArcaUnavailableException $errorConsulta) {
+                return $this->dejarPendienteParaConsultar(
+                    $companyId,
+                    $comprobanteId,
+                    $paraAutorizar->externalReference,
+                    self::MENSAJE_PORTAL_SIN_RESPUESTA,
+                    $errorConsulta,
+                );
+            } catch (Throwable $errorConsulta) {
+                return $this->dejarPendienteParaConsultar(
+                    $companyId,
+                    $comprobanteId,
+                    $paraAutorizar->externalReference,
+                    self::MENSAJE_CONSULTAR,
+                    $errorConsulta,
+                );
+            }
+        } catch (Throwable $error) {
+            return $this->dejarPendienteParaConsultar(
+                $companyId,
+                $comprobanteId,
+                $paraAutorizar->externalReference,
+                self::MENSAJE_CONSULTAR,
+                $error,
+            );
+        }
+
+        try {
+            return $this->aplicarResultadoFinal($companyId, $comprobanteId, $resultado, $reserva, $portalNoRespondio);
+        } catch (Throwable $error) {
+            return $this->dejarPendienteParaConsultar(
+                $companyId,
+                $comprobanteId,
+                $paraAutorizar->externalReference,
+                self::MENSAJE_CONSULTAR,
+                $error,
+            );
+        }
+    }
+
+    private function retornarExistente(int $companyId, Comprobante $existente, ?ReservaDeEmision $reserva): ComprobanteEmitido
+    {
+        if (
+            $reserva !== null
+            && $existente->id() !== null
+            && in_array($existente->estado(), [Comprobante::AUTORIZADO, Comprobante::PENDIENTE], true)
+            && ! $reserva->tieneVinculos($companyId, $existente->id())
+        ) {
+            $reserva->reservar($companyId, $existente->id());
+        }
+
+        return $this->aplicador->resumen($existente, true);
+    }
+
+    private function aplicarResultadoFinal(
+        int $companyId,
+        int $comprobanteId,
+        AutorizacionResult $resultado,
+        ?ReservaDeEmision $reserva,
+        bool $portalNoRespondio = false,
+    ): ComprobanteEmitido {
+        return $this->unitOfWork->transactional(function () use ($companyId, $comprobanteId, $resultado, $reserva, $portalNoRespondio): ComprobanteEmitido {
+            $comprobante = $this->comprobantes->findForUpdate($companyId, $comprobanteId);
+            if ($comprobante === null) {
+                throw new DomainException('El comprobante emitido no existe o no pertenece a la empresa.');
+            }
+
+            if (in_array($comprobante->estado(), [Comprobante::AUTORIZADO, Comprobante::RECHAZADO, Comprobante::ERROR], true)) {
+                return $this->aplicador->resumen($comprobante);
+            }
+
+            $novedad = false;
+            if ($portalNoRespondio && $comprobante->estado() === Comprobante::PENDIENTE) {
+                $comprobante->registrarNovedadPendiente(null, self::MENSAJE_PORTAL_SIN_RESPUESTA, $this->clock->now());
+                $novedad = true;
+            }
+
+            if ($this->aplicador->aplicar($comprobante, $resultado, $this->clock->now()) || $novedad) {
+                $this->comprobantes->save($comprobante);
+            }
+
+            if (in_array($comprobante->estado(), [Comprobante::RECHAZADO, Comprobante::ERROR], true)) {
+                if ($reserva !== null) {
+                    $reserva->liberar($companyId, $comprobanteId);
+                }
+            }
 
             return $this->aplicador->resumen($comprobante);
         });
+    }
+
+    private function descartarEnvioFallido(int $companyId, int $comprobanteId, ?ReservaDeEmision $reserva): void
+    {
+        try {
+            $this->unitOfWork->transactional(function () use ($companyId, $comprobanteId, $reserva): void {
+                $comprobante = $this->comprobantes->findForUpdate($companyId, $comprobanteId);
+                if (
+                    $comprobante === null
+                    || $comprobante->estado() !== Comprobante::PENDIENTE
+                    || $comprobante->cae() !== null
+                    || $comprobante->numero() !== null
+                ) {
+                    return;
+                }
+
+                if ($reserva !== null) {
+                    $reserva->liberar($companyId, $comprobanteId);
+                }
+
+                $this->comprobantes->descartarPendiente($companyId, $comprobanteId);
+            });
+        } catch (Throwable $error) {
+            log_message(
+                'error',
+                'No se pudo descartar el comprobante ' . $comprobanteId . ' de una emisión rechazada por configuración: ' . get_class($error) . '.',
+            );
+        }
+    }
+
+    private function dejarPendienteParaConsultar(
+        int $companyId,
+        int $comprobanteId,
+        string $referenciaExterna,
+        string $mensaje,
+        Throwable $error,
+    ): ComprobanteEmitido {
+        log_message(
+            'error',
+            'Emisión del comprobante ' . $comprobanteId . ' sin confirmación: ' . get_class($error) . '.',
+        );
+
+        try {
+            return $this->unitOfWork->transactional(function () use ($companyId, $comprobanteId, $mensaje): ComprobanteEmitido {
+                $comprobante = $this->comprobantes->findForUpdate($companyId, $comprobanteId);
+                if ($comprobante === null) {
+                    throw new DomainException('El comprobante pendiente no existe o no pertenece a la empresa.');
+                }
+
+                if ($comprobante->estado() === Comprobante::PENDIENTE) {
+                    $comprobante->registrarNovedadPendiente(null, $mensaje, $this->clock->now());
+                    $this->comprobantes->save($comprobante);
+                }
+
+                return $this->aplicador->resumen($comprobante);
+            });
+        } catch (Throwable $errorAlGuardar) {
+            log_message(
+                'error',
+                'No se pudo registrar la novedad del comprobante pendiente ' . $comprobanteId . ': ' . get_class($errorAlGuardar) . '.',
+            );
+
+            return new ComprobanteEmitido(
+                comprobanteId: $comprobanteId,
+                estado: Comprobante::PENDIENTE,
+                referenciaExterna: $referenciaExterna,
+                mensaje: $mensaje,
+            );
+        }
     }
 
     /**
@@ -246,23 +482,6 @@ final class EmitirComprobante
         $cuitCertificado = $this->conexiones?->forCompany($companyId)?->cuitEmisor;
 
         return $emisor->snapshot($cuitCertificado);
-    }
-
-    private function resolverIncertidumbre(int $companyId, Comprobante $comprobante): ComprobanteEmitido
-    {
-        try {
-            $resultado = $this->arca->statusByReference($companyId, $comprobante->referenciaExterna()->valor());
-        } catch (ArcaUnavailableException|ArcaConfigurationException) {
-            // El comprobante queda pendiente: la emisión pudo haber llegado y
-            // perderla sería peor que mostrarla como incierta.
-            return $this->aplicador->resumen($comprobante);
-        }
-
-        if ($this->aplicador->aplicar($comprobante, $resultado, $this->clock->now())) {
-            $this->comprobantes->save($comprobante);
-        }
-
-        return $this->aplicador->resumen($comprobante);
     }
 
     private function exportacionDesde(EmitirComprobanteCommand $command, ClienteFiscal $cliente): Exportacion

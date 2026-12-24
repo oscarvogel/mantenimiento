@@ -140,6 +140,7 @@ final class FacturacionComprobantes extends BaseController
                 fechaVencimientoPago: $this->optionalDate('fecha_vencimiento_pago'),
                 observaciones: $observaciones,
                 exportacion: $this->exportacionInput($tipoComprobante),
+                confirmaDiferencia: $this->request->getPost('confirma_diferencia') === '1',
             );
             $actor = $this->actor();
 
@@ -487,6 +488,7 @@ final class FacturacionComprobantes extends BaseController
                 static fn (mixed $id): string => (string) $id,
                 is_array(old('tramos', [], 'raw')) ? old('tramos', [], 'raw') : [],
             )),
+            'confirma_diferencia' => (string) (old('confirma_diferencia', null, 'raw') ?? ''),
             'exportacion' => [
                 'tipo_expo' => (string) ($exportOld['tipo_expo'] ?? ''),
                 'forma_pago' => (string) ($exportOld['forma_pago'] ?? ''),

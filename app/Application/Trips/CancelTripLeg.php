@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Application\Trips;
 
+use App\Application\Facturacion\EstadoTramoFacturado;
 use App\Application\Identity\ActorContext;
 use App\Application\Trips\Port\OperationalTripRepository;
 use App\Application\Trips\Port\TripLegCancellationStore;
@@ -20,6 +21,7 @@ final class CancelTripLeg
         private readonly TripLegRepository $legs,
         private readonly TripLegCancellationStore $cancellations,
         private readonly TripsUnitOfWork $unitOfWork,
+        private readonly TramoComprometido $comprometidos,
         private readonly ?TripCommercialForecast $forecast = null,
     ) {
     }
@@ -44,6 +46,10 @@ final class CancelTripLeg
             if ($state === null) {
                 throw new DomainException('El tramo solicitado no pertenece a este viaje.');
             }
+            $bloqueo = $this->comprometidos->deTramo($trip->companyId(), $legId);
+            if ($bloqueo !== null) {
+                throw new DomainException($this->compromisoMessage($bloqueo));
+            }
 
             $normalized = TripLegCancellation::reason($trip->status(), $state['cancelled'], $state['assigned_costs'], $reason);
             $this->cancellations->cancel($trip->companyId(), $trip->branchId(), $tripId, $legId, $normalized, $actor->userId());
@@ -54,5 +60,15 @@ final class CancelTripLeg
             // Un tramo anulado deja de prever deuda (#589).
             $this->forecast?->legChanged($actor, $trip->companyId(), $legId);
         });
+    }
+
+    private function compromisoMessage(EstadoTramoFacturado $estado): string
+    {
+        $comprobante = TramoComprometido::comprobante($estado);
+        if (TramoComprometido::esPendiente($estado)) {
+            return 'El tramo tiene ' . $comprobante . ': no se puede anular hasta resolverlo; primero consultá su estado en Facturación.';
+        }
+
+        return 'El tramo está facturado en ' . $comprobante . ': no se puede anular.';
     }
 }

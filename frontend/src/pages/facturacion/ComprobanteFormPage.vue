@@ -7,7 +7,7 @@
  * backend vuelve a validar todo y es la autoridad: un rechazo o un pendiente
  * de ARCA se muestran en la ficha, no como error de pantalla.
  */
-import { computed, reactive, ref } from 'vue'
+import { computed, reactive, ref, watch } from 'vue'
 import PageHeading from '../operations/components/PageHeading.vue'
 import PanelCard from '../operations/components/PanelCard.vue'
 import AutocompleteSelect from '../operations/components/AutocompleteSelect.vue'
@@ -442,6 +442,43 @@ const lineImporte = (line) => formatCents(lineImporteCents({
   alicuotaPorcentaje: lineAlicuotaPorcentaje(line),
 }), currencyLabel(form.moneda))
 
+const fleteTramosCents = computed(() => {
+  if (!prefilled || !prefill?.netos_por_moneda) return null
+
+  const flete = prefill.netos_por_moneda[form.moneda]
+  if (flete === undefined || flete === null || String(flete).trim() === '') return null
+
+  return parseScaled(flete, 2)
+})
+
+const diferenciaFlete = computed(() => {
+  const flete = fleteTramosCents.value
+  if (!prefilled || flete === null) return null
+
+  const neto = totals.value.neto
+  const diferencia = neto >= flete ? neto - flete : flete - neto
+  if (diferencia <= BigInt(tramoIds.value.length)) return null
+
+  return { flete, neto }
+})
+
+const confirmacionClave = computed(() => {
+  const diferencia = diferenciaFlete.value
+  if (!diferencia) return ''
+
+  return `${form.moneda}:${diferencia.neto}:${diferencia.flete}`
+})
+
+const confirmoDiferencia = ref(
+  String(old.confirma_diferencia ?? '') === '1' && confirmacionClave.value !== '',
+)
+
+watch(confirmacionClave, () => {
+  confirmoDiferencia.value = false
+})
+
+const confirmacionPendiente = computed(() => diferenciaFlete.value !== null && !confirmoDiferencia.value)
+
 const sinAlicuotas = computed(() => !esExportacion.value && alicuotas.value.length === 0)
 const clienteBloqueado = computed(() => esExportacion.value
   ? form.puedeFacturarExportacion === false
@@ -550,7 +587,8 @@ const canSubmit = computed(() => Boolean(form.clienteId)
   && observacionesValidas.value
   && !sinAlicuotas.value
   && !clienteBloqueado.value
-  && exportacionValida.value)
+  && exportacionValida.value
+  && !confirmacionPendiente.value)
 
 if (tipoInicial === 19) pedirParametrosExportacionSiFalta()
 </script>
@@ -898,6 +936,13 @@ if (tipoInicial === 19) pedirParametrosExportacionSiFalta()
               <div class="flex items-center justify-between gap-3"><dt class="text-ink-muted">IVA</dt><dd class="font-semibold text-ink" data-testid="iva-total">{{ money(totals.iva) }}</dd></div>
               <div class="flex items-center justify-between gap-3 border-t border-border-subtle pt-2 text-base"><dt class="font-semibold text-ink">Total</dt><dd class="font-bold text-ink" data-testid="total-comprobante">{{ money(totals.total) }}</dd></div>
             </dl>
+            <div v-if="diferenciaFlete" class="mt-3 rounded-lg border border-warning/30 bg-warning-subtle px-3 py-2 text-xs text-warning-foreground" data-testid="diferencia-flete-aviso">
+              <p class="font-semibold">El neto facturado ({{ money(diferenciaFlete.neto) }}) difiere de la suma de los fletes de los tramos ({{ money(diferenciaFlete.flete) }}).</p>
+              <label class="mt-2 flex items-start gap-2 font-semibold">
+                <input v-model="confirmoDiferencia" type="checkbox" name="confirma_diferencia" value="1" data-testid="confirmar-diferencia-flete" />
+                <span>Confirmo que el importe facturado es distinto al flete.</span>
+              </label>
+            </div>
             <p class="mt-3 text-xs text-ink-muted">El cálculo se redondea una sola vez, igual que el comprobante que se persiste. El servidor vuelve a calcularlo antes de autorizar.</p>
           </PanelCard>
 

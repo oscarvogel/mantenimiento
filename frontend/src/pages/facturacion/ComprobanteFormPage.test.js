@@ -80,6 +80,26 @@ const clienteExteriorOption = (overrides = {}) => ({
   ...overrides,
 })
 
+const prefillViaje = (overrides = {}) => ({
+  viaje_id: 1,
+  viaje_numero: 9,
+  tramos: [11],
+  cliente_id: 10,
+  cliente_nombre: 'Acme S.A.',
+  cliente_documento: '30-71234567-8',
+  tipo_comprobante: 11,
+  punto_venta: 1,
+  concepto: 2,
+  fecha: '2026-12-12',
+  moneda: 'PES',
+  cotizacion: '1.0000',
+  renglones: [
+    { descripcion: 'Flete viaje #9 tramo 1', cantidad: '1.0000', precio_unitario: '1000.0000', alicuota_iva_id: 1 },
+  ],
+  netos_por_moneda: { PES: '1000.00' },
+  ...overrides,
+})
+
 describe('página de emisión de comprobantes', () => {
   afterEach(() => {
     vi.unstubAllGlobals()
@@ -180,6 +200,100 @@ describe('página de emisión de comprobantes', () => {
     await wrapper.get('input[name="renglones[1][precio_unitario]"]').setValue('800')
 
     expect(wrapper.get('[data-testid="neto-total"]').text()).toBe('ARS 1.800,00')
+  })
+
+  it('sin diferencia entre el neto y el flete del tramo no muestra la casilla de confirmación', () => {
+    const wrapper = mount(ComprobanteFormPage, { props: { data: data({
+      old: { referencia_externa: 'fact-formulario-1' },
+      prefill: prefillViaje(),
+    }) } })
+
+    expect(wrapper.find('[data-testid="diferencia-flete-aviso"]').exists()).toBe(false)
+    expect(wrapper.find('input[name="confirma_diferencia"]').exists()).toBe(false)
+    expect(wrapper.get('[data-testid="autorizar-comprobante"]').attributes('disabled')).toBeUndefined()
+  })
+
+  it('con diferencia muestra el aviso, bloquea el envío y al confirmar se habilita y envía el campo', async () => {
+    const wrapper = mount(ComprobanteFormPage, { props: { data: data({
+      old: { referencia_externa: 'fact-formulario-1' },
+      prefill: prefillViaje({ netos_por_moneda: { PES: '800.00' } }),
+    }) } })
+
+    const aviso = wrapper.get('[data-testid="diferencia-flete-aviso"]')
+    expect(aviso.text()).toContain('ARS 1.000,00')
+    expect(aviso.text()).toContain('ARS 800,00')
+    expect(wrapper.get('[data-testid="autorizar-comprobante"]').attributes('disabled')).toBeDefined()
+
+    const casilla = wrapper.get('[data-testid="confirmar-diferencia-flete"]')
+    expect(casilla.attributes('name')).toBe('confirma_diferencia')
+    expect(casilla.attributes('value')).toBe('1')
+    expect(casilla.element.checked).toBe(false)
+    expect(casilla.element.closest('label')).not.toBeNull()
+
+    await casilla.setValue(true)
+
+    expect(wrapper.get('[data-testid="autorizar-comprobante"]').attributes('disabled')).toBeUndefined()
+    expect(wrapper.get('input[name="confirma_diferencia"]').element.checked).toBe(true)
+    expect(wrapper.get('input[name="confirma_diferencia"]').attributes('value')).toBe('1')
+  })
+
+  it('al cambiar el importe después de confirmar pide confirmar de nuevo y si coincide la casilla desaparece', async () => {
+    const wrapper = mount(ComprobanteFormPage, { props: { data: data({
+      old: { referencia_externa: 'fact-formulario-1' },
+      prefill: prefillViaje({ netos_por_moneda: { PES: '800.00' } }),
+    }) } })
+
+    await wrapper.get('[data-testid="confirmar-diferencia-flete"]').setValue(true)
+    expect(wrapper.get('[data-testid="autorizar-comprobante"]').attributes('disabled')).toBeUndefined()
+
+    await wrapper.get('input[name="renglones[0][precio_unitario]"]').setValue('900')
+
+    expect(wrapper.get('[data-testid="diferencia-flete-aviso"]').exists()).toBe(true)
+    expect(wrapper.get('[data-testid="confirmar-diferencia-flete"]').element.checked).toBe(false)
+    expect(wrapper.get('[data-testid="autorizar-comprobante"]').attributes('disabled')).toBeDefined()
+
+    await wrapper.get('[data-testid="confirmar-diferencia-flete"]').setValue(true)
+    await wrapper.get('input[name="renglones[0][precio_unitario]"]').setValue('800')
+
+    expect(wrapper.find('[data-testid="diferencia-flete-aviso"]').exists()).toBe(false)
+    expect(wrapper.find('input[name="confirma_diferencia"]').exists()).toBe(false)
+    expect(wrapper.get('[data-testid="autorizar-comprobante"]').attributes('disabled')).toBeUndefined()
+  })
+
+  it('tras un error del servidor conserva la confirmación solo si los importes no cambiaron', async () => {
+    const wrapper = mount(ComprobanteFormPage, { props: { data: data({
+      old: {
+        referencia_externa: 'fact-formulario-1',
+        viaje: '1',
+        tramos: ['11'],
+        confirma_diferencia: '1',
+        renglones: [
+          { descripcion: 'Flete viaje #9 tramo 1', cantidad: '1', precio_unitario: '900', alicuota_iva_id: '1' },
+        ],
+      },
+      prefill: prefillViaje({ netos_por_moneda: { PES: '800.00' } }),
+    }) } })
+
+    expect(wrapper.get('[data-testid="diferencia-flete-aviso"]').exists()).toBe(true)
+    expect(wrapper.get('[data-testid="confirmar-diferencia-flete"]').element.checked).toBe(true)
+    expect(wrapper.get('[data-testid="autorizar-comprobante"]').attributes('disabled')).toBeUndefined()
+
+    await wrapper.get('input[name="renglones[0][precio_unitario]"]').setValue('950')
+
+    expect(wrapper.get('[data-testid="confirmar-diferencia-flete"]').element.checked).toBe(false)
+    expect(wrapper.get('[data-testid="autorizar-comprobante"]').attributes('disabled')).toBeDefined()
+  })
+
+  it('si no hay netos para la moneda elegida no muestra la casilla y deja decidir al servidor', async () => {
+    const wrapper = mount(ComprobanteFormPage, { props: { data: data({
+      old: { referencia_externa: 'fact-formulario-1' },
+      prefill: prefillViaje({ netos_por_moneda: { PES: '800.00' } }),
+    }) } })
+
+    await wrapper.get('select[name="moneda"]').setValue('DOL')
+
+    expect(wrapper.find('[data-testid="diferencia-flete-aviso"]').exists()).toBe(false)
+    expect(wrapper.find('input[name="confirma_diferencia"]').exists()).toBe(false)
   })
 
   it('prellena en dólares con la cotización del tramo y totales en USD', () => {

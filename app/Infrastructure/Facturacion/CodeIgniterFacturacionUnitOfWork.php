@@ -17,6 +17,10 @@ final class CodeIgniterFacturacionUnitOfWork implements FacturacionUnitOfWork
 
     public function transactional(callable $operation): mixed
     {
+        if ($this->database->transDepth === 0) {
+            $this->database->resetTransStatus();
+        }
+
         $this->database->transBegin();
 
         try {
