@@ -114,14 +114,21 @@ final class CodeIgniterTripLegRepositoryTest extends TestCase
         self::assertNull($rows[0]['flete_liquidacion']);
         self::assertNull($rows[0]['flete_facturacion_ars']);
         self::assertNull($rows[0]['flete_liquidacion_ars']);
-        self::assertSame([1], $repository->ordersWithMissingAmounts(5, 55));
+        self::assertSame([1], $repository->ordersWithMissingLiquidation(5, 55));
+        self::assertFalse($repository->hasInvoice(5, 55, $first));
+        self::assertTrue($repository->hasInvoice(5, 55, $second));
+        self::assertFalse($repository->hasInvoice(6, 55, $second), 'No mira tramos de otra empresa.');
+
+        // Sin flete de facturación el tramo no traba el cierre.
+        $repository->update(5, 10, 55, $first, new TripLeg('Rosario', 'Córdoba', new TripLegAmount(null), new TripLegAmount(800_000)), 1);
+        self::assertSame([], $repository->ordersWithMissingLiquidation(5, 55));
 
         $repository->update(5, 10, 55, $first, new TripLeg('Rosario', 'Córdoba', new TripLegAmount(1_000_000), new TripLegAmount(800_000)), 1);
 
         $updated = $this->database->table('viaje_operativo_tramos')->where('id', $first)->get()->getRowArray();
         self::assertEquals(1_000_000.0, (float) $updated['flete_facturacion']);
         self::assertEquals(800_000.0, (float) $updated['flete_liquidacion']);
-        self::assertSame([], $repository->ordersWithMissingAmounts(5, 55));
+        self::assertSame([], $repository->ordersWithMissingLiquidation(5, 55));
         self::assertTrue($repository->belongsToTrip(5, 55, $second));
     }
 
@@ -335,7 +342,7 @@ final class CodeIgniterTripLegRepositoryTest extends TestCase
             liquidationBasis: TripLegLiquidationBasis::perTonne(30, null),
         ), 1);
 
-        self::assertSame([1], $repository->ordersWithMissingAmounts(5, 55));
+        self::assertSame([1], $repository->ordersWithMissingLiquidation(5, 55));
     }
 
     public function testCorrectingALegRecordsADistinctiveActionWithBeforeAfterAndReason(): void

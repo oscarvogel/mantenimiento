@@ -20,7 +20,7 @@ final class OperationalTripOperatorView
     public const COMPANY_TOTALS = [
         'assigned_costs_ars', 'unassigned_costs_ars', 'operating_cost_ars',
         'direct_cost_ars', 'margin_ars', 'margin_pct',
-        'invoice_ars', 'invoice_complete',
+        'invoice_ars', 'invoice_complete', 'legs_without_invoice', 'legs_without_amounts',
     ];
 
     /** Flete de facturación del tramo con su moneda y su cotización. */

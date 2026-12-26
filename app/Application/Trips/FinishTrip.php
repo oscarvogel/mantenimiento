@@ -41,10 +41,12 @@ final class FinishTrip
                 throw new DomainException('El viaje solicitado no existe o no está autorizado.');
             }
 
-            $missingAmounts = $this->legs->ordersWithMissingAmounts($trip->companyId(), $tripId);
+            // El flete de facturación no traba el cierre: lo carga la empresa,
+            // también después de cerrar, con SetTripLegInvoice (26/12/2026).
+            $missingAmounts = $this->legs->ordersWithMissingLiquidation($trip->companyId(), $tripId);
             if ($missingAmounts !== []) {
                 throw new DomainException(
-                    'Completá el flete de facturación y el de liquidación de todos los tramos antes de cerrar el viaje. '
+                    'Completá el flete de liquidación de todos los tramos antes de cerrar el viaje. '
                     . 'Faltan los tramos: ' . implode(', ', $missingAmounts) . '.',
                 );
             }

@@ -107,7 +107,7 @@ describe('TripCompanyResultPage · carga del flete de facturación', () => {
     return wrapper
   }
 
-  it('envía importe, moneda, cotización y motivo del tramo elegido', async () => {
+  it('carga el flete que faltaba en un viaje cerrado sin pedir motivo', async () => {
     const wrapper = await open(editable({ flete_facturacion: null, flete_facturacion_ars: null }))
     const form = wrapper.get('[data-testid="company-invoice-form"]')
     expect(form.attributes('action')).toBe('/viajes/operativos/55/tramos/1/flete-facturacion')
@@ -115,7 +115,13 @@ describe('TripCompanyResultPage · carga del flete de facturación', () => {
     expect(form.text()).toContain('Cargar flete de facturación')
     await form.get('select[name="moneda"]').setValue('USD')
     expect(form.get('input[name="cotizacion"]').element.value).toBe('1530')
-    expect(form.get('input[name="motivo_correccion"]').attributes('required')).toBeDefined()
+    expect(form.find('input[name="motivo_correccion"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('pide motivo para cambiar un flete ya cargado en un viaje cerrado', async () => {
+    const wrapper = await open(editable())
+    expect(wrapper.get('input[name="motivo_correccion"]').attributes('required')).toBeDefined()
     wrapper.unmount()
   })
 

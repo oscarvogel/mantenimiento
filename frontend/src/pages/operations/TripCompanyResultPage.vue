@@ -60,7 +60,7 @@ const setInvoiceCurrency = () => {
 const missingNote = computed(() => {
   if (!totals.value.has_legs) return 'El viaje todavía no tiene tramos: no hay facturación ni margen para calcular.'
   const pending = totals.value.legs_without_amounts ?? []
-  if (pending.length > 0) return `Faltan los fletes de facturación o de liquidación de los tramos ${pending.join(', ')}: el margen del viaje queda sin datos suficientes.`
+  if (pending.length > 0) return `Faltan los fletes de facturación o de liquidación de los tramos ${pending.join(', ')}: el margen del viaje queda sin datos suficientes. El flete de facturación se carga acá con «Cargar flete», también con el viaje cerrado.`
   if (totals.value.commission_ars === null || totals.value.commission_ars === undefined) return 'Falta definir el chofer responsable o su porcentaje: sin comisión no se puede calcular el costo ni el margen.'
   return null
 })
@@ -197,7 +197,7 @@ const indicators = computed(() => [
             <span class="mb-1.5 block text-sm font-semibold text-ink">Cotización a ARS</span>
             <input v-model="invoiceDraft.rate" type="number" name="cotizacion" min="0.000001" step="0.000001" :required="invoiceDraft.currency !== 'ARS'" :disabled="invoiceDraft.currency === 'ARS'" :class="fieldClass" />
           </label>
-          <label v-if="data.invoiceReasonRequired" class="block sm:col-span-2">
+          <label v-if="data.invoiceReasonRequired && !invoiceDraft.isNew" class="block sm:col-span-2">
             <span class="mb-1.5 block text-sm font-semibold text-ink">Motivo de la corrección</span>
             <input v-model="invoiceDraft.reason" type="text" name="motivo_correccion" minlength="5" maxlength="255" required :class="fieldClass" />
             <span class="mt-1.5 block text-xs text-ink-muted">El viaje está finalizado: el cambio queda auditado con este motivo.</span>

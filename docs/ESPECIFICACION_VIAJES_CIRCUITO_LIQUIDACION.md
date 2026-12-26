@@ -218,6 +218,7 @@ mientras falte alguno.
 Decisión tomada con el cliente:
 
 - **No** se desbloquea el cierre por flete faltante: la regla de datos completos se mantiene.
+  *Reemplazada el 26/12/2026 para el flete de facturación: ver la regla 24. El de liquidación sigue siendo obligatorio.*
 - El problema de visibility se resuelve con un **estado derivado**: el tablero y el detalle
   muestran que el recorrido terminó y que falta cerrar el viaje.
 - El cierre sigue siendo **manual** y sigue exigiendo **odómetro de regreso** (dato que hoy no
@@ -253,16 +254,17 @@ Es un análisis de margen de empresa. No es la liquidación del chofer y no incl
 11. **No se migra la cuenta corriente legacy como libro operativo.** El análisis del backup concluyó que no reconcilia. La cuenta nueva se implementa limpia; la historia legacy queda de solo lectura.
 12. **La fecha estimada de regreso al iniciar un viaje es opcional.** Si no se informa, el equipo y los choferes asignados siguen ocupados para la detección de conflictos hasta registrar el regreso real.
 13. **La liquidación para el chofer se imprime en un PDF separado del resumen interno.** Incluye comisión, haberes, reintegros y rendición de caja; no muestra margen ni rentabilidad de la empresa.
-14. **Los fletes son opcionales mientras el viaje está abierto.** Un tramo puede cargarse sin flete de facturación o de liquidación y completarse después. Al cerrar el viaje, todos los tramos deben tener ambos fletes.
+14. **Los fletes son opcionales mientras el viaje está abierto.** Un tramo puede cargarse sin flete de facturación o de liquidación y completarse después. Al cerrar el viaje, todos los tramos deben tener flete de liquidación; el de facturación puede cargarse después (regla 24).
 15. **Un viaje PLANIFICADO o EN_CURSO se puede editar.** Se pueden corregir fechas, odómetro de salida, equipo, choferes, porcentajes, observaciones y tramos. Un viaje FINALIZADO o CANCELADO no se edita.
 16. **El combustible se puede cargar sin precio.** Se registran los litros en el momento y el importe se completa después, desde la carga o desde la pantalla «Combustible sin precio», que junta las pendientes de todos los viajes. Mientras no tiene precio la carga cuenta para el consumo y no para el costo ni el margen. Es la única excepción a la decisión 10: en un viaje FINALIZADO se puede agregar el precio que faltaba (nunca cambiar uno ya cargado), queda auditado con acción `PRECIO`. En un viaje CANCELADO no.
 17. **El módulo de Combustible de la plataforma no tiene tabla propia: muestra `viaje_operativo_combustible`.** La carga de combustible pertenece al viaje (entidad hija del agregado `Viaje`), así que el módulo y la tabla tienen que decir lo mismo por construcción. El módulo agrega la conciliación contra el sensor del tanque, que es un dato gerencial y solo se muestra con permiso `gerencial.flota.ver`. El historial importado del ERP (`viaje_combustible`) queda separado: es de solo lectura y no alimenta el módulo.
 18. **El gasoil de la cámara fría y la urea no se suman al consumo del camión.** Cada carga declara `destino`: `TRACTOR` (por defecto), `CAMARA_FRIA` o `UREA`. Los litros de cámara fría y de urea suman al costo, al importe y al margen, pero los L/100 km, el rendimiento y el promedio de la flota se calculan **sólo** con las cargas `TRACTOR`; la conciliación contra el sensor del tanque también las ignora. Las cargas históricas quedan como `TRACTOR` porque el circuito anterior no distinguía destinos, y el módulo muestra los litros de cámara fría y urea por separado para costearlos.
 19. **La pantalla del viaje no muestra el resultado de la empresa (02/12/2026).** Con esa pantalla se liquida al chofer, así que no lleva margen, costo operativo, costos asignados o sin asignar ni el resumen PDF interno. Sí conserva lo que se carga desde ella: el flete de facturación del tramo y el importe de cada carga de combustible. El resultado vive en «Resultado para la empresa» (`/viajes/operativos/{id}/resultado-empresa`), con facturación, costos, comisión, margen total y por tramo, indicadores por km y el resumen PDF. Esa pantalla y el resumen PDF exigen `viajes.economico.ver`; en la instalación estándar lo tienen Administrador y Gerencial, no el Responsable de mantenimiento. **Reemplazada en parte por la regla 21 (26/12/2026):** el flete de facturación ya no se carga ni se muestra en la pantalla del viaje.
 20. **El reporte de consumos de la tarjeta se importa desde la ficha del viaje (03/12/2026).** El operador sube el XLSX «ReporteConsumos» con `viajes.operar`, ve una vista previa y confirma recién entonces. Entran sólo las filas cuya patente coincide con el tractor del viaje y cuya fecha cae dentro del viaje (para un viaje en curso, hasta hoy). El importe cargado es el **total YER** liquidado por la tarjeta; el PVP de surtidor no se usa. El **odómetro del reporte no se importa**: en estos archivos viene con valores de la tarjeta, no del tablero, y contaminaría el consumo. El remito se guarda como comprobante; el extracto no se usa como clave porque puede repetirse en dos cargas del mismo día. Una carga ya existente se detecta por remito o por fecha+litros+importe y se omite, nunca se duplica. El destino se infiere del producto (`UREA`/`AdBlue` → urea; `DIESEL`/`GASOIL` → camión); un producto desconocido o una moneda distinta de ARS queda para revisión y no se importa. El archivo se guarda en almacenamiento privado y se borra al confirmar, cancelar o vencer.
-21. **El flete de facturación no se ve en la pantalla del viaje (26/12/2026).** El alta, el detalle, la edición y la corrección de tramos muestran y reciben solo el flete de liquidación del chofer. El servidor no envía el importe, la moneda ni la cotización de facturación a esa pantalla, para ningún usuario, y descarta esos campos si llegan en el formulario; al editar o corregir conserva los guardados. El flete de facturación se ve y se carga en «Resultado para la empresa» con `viajes.economico.ver` (`POST /viajes/operativos/{id}/tramos/{lid}/flete-facturacion`): en un viaje finalizado pide motivo, y se bloquea con comprobante vigente, liquidación pagada o cargo formalizado. El panel de cierre muestra el importe solo con ese permiso. El cierre del viaje sigue exigiendo ambos fletes.
+21. **El flete de facturación no se ve en la pantalla del viaje (26/12/2026).** El alta, el detalle, la edición y la corrección de tramos muestran y reciben solo el flete de liquidación del chofer. El servidor no envía el importe, la moneda ni la cotización de facturación a esa pantalla, para ningún usuario, y descarta esos campos si llegan en el formulario; al editar o corregir conserva los guardados. El flete de facturación se ve y se carga en «Resultado para la empresa» con `viajes.economico.ver` (`POST /viajes/operativos/{id}/tramos/{lid}/flete-facturacion`): en un viaje finalizado, cambiar un importe ya cargado pide motivo, y se bloquea con comprobante vigente o cargo formalizado. El panel de cierre muestra el importe solo con ese permiso. El cierre del viaje exige solo el de liquidación (regla 24).
 22. **Rentabilidad y la facturación del historial importado exigen permiso económico (26/12/2026).** `/viajes/rentabilidad` requiere `viajes.ver` y `viajes.economico.ver` en ruta, caso de uso, menú e Informes. El detalle del historial (`/viajes/{id}`) sigue visible con `viajes.ver`, pero sin ese permiso el servidor no envía precio, importes, % de facturación ni cobro de los tramos, ni los comprobantes asociados.
 23. **La facturación al cliente vive solo en «Resultado para la empresa» (26/12/2026).** Ahí están el estado, los comprobantes y los botones para facturar los tramos. El listado de viajes no informa el estado de facturación para ningún rol. El panel «Cierre del viaje» no factura: con `viajes.economico.ver` avisa si falta facturar y enlaza al resultado; sin ese permiso el servidor no manda nada de facturación. La fecha de fin de los tramos se sigue cargando en el panel.
+24. **El viaje se cierra sin el flete de facturación (26/12/2026).** Quien opera viajes no ve ese importe, así que no puede depender de él para cerrar. El cierre exige flete de liquidación y fecha de fin en todos los tramos. La empresa carga el flete de facturación en «Resultado para la empresa», antes o después del cierre, y lo puede modificar las veces que haga falta, porque muchas veces depende de un memo que el cliente emite después. La primera carga no pide motivo; modificarlo con el viaje finalizado, sí. La liquidación pagada no lo bloquea, porque no cambia; un comprobante o un cargo formalizado al cliente, sí. Mientras falte, el resultado y el margen del viaje quedan «sin datos suficientes».
 
 ---
 
@@ -298,7 +300,7 @@ El viaje es la raíz de consistencia. Contiene:
 
 - El viaje necesita empresa, sucursal, número y al menos un chofer.
 - El porcentaje de liquidación debe estar entre 0 y 100.
-- El flete de facturación y el de liquidación no pueden ser negativos. Mientras el viaje está abierto pueden ser nulos; al cerrar, todos los tramos deben tener ambos fletes.
+- El flete de facturación y el de liquidación no pueden ser negativos. Mientras el viaje está abierto pueden ser nulos; al cerrar, todos los tramos deben tener flete de liquidación.
 - Un viaje PLANIFICADO o EN_CURSO se puede editar. Un viaje FINALIZADO o CANCELADO no se modifica.
 - La suma de los tramos no puede quedar vacía al cerrar.
 - El km de regreso no puede ser menor al km de salida.
@@ -738,7 +740,7 @@ Reglas:
 
 - La fecha y el km de regreso son obligatorios.
 - El km de regreso no puede ser menor al de salida.
-- No se puede cerrar si algún tramo no tiene flete de facturación o de liquidación.
+- No se puede cerrar si algún tramo no tiene flete de liquidación. La falta del de facturación no impide cerrar.
 - Se muestran advertencias si faltan combustible o gastos, pero no se bloquea el cierre si el usuario confirma.
 - Al cerrar se genera una lectura del equipo con origen `VIAJE`.
 - Se guardan los snapshots de facturación, costo, comisión, liquidación y margen.
@@ -884,7 +886,7 @@ Reglas:
 - La liquidación suma comisión, haberes, gastos a favor, devoluciones y resta adelantos.
 - El saldo de cuenta corriente respeta débitos y créditos.
 - Km de regreso menor al de salida se rechaza.
-- Cierre rechazado si algún tramo no tiene flete de facturación o de liquidación.
+- Cierre rechazado si algún tramo no tiene flete de liquidación; aceptado si solo falta el de facturación.
 - Viaje finalizado no se edita.
 - La estadía se calcula por diferencia de fechas y descuenta la franquicia de cada etapa.
 - Una corrección manual de días sin motivo se rechaza.

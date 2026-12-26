@@ -56,9 +56,9 @@ const settlementUnavailableReason = computed(() => {
   if (current.driver_percentage === null || current.driver_percentage === undefined) {
     return 'Falta el porcentaje de liquidación del chofer.'
   }
-  const faltantes = current.legs_without_amounts ?? []
+  const faltantes = current.legs_without_liquidation ?? []
   if (faltantes.length > 0) {
-    return `Faltan importes en ${faltantes.length === 1 ? 'el tramo' : 'los tramos'} ${faltantes.map((orden) => `#${orden}`).join(', ')}.`
+    return `Falta el flete de liquidación en ${faltantes.length === 1 ? 'el tramo' : 'los tramos'} ${faltantes.map((orden) => `#${orden}`).join(', ')}.`
   }
   return 'Todavía no se puede calcular la liquidación de este viaje.'
 })

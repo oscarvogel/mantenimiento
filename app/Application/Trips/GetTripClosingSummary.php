@@ -140,7 +140,7 @@ final class GetTripClosingSummary
                 'canVoidSettlementPayment' => (bool) ($detail['canVoidSettlementPayment'] ?? false),
                 'multiple_drivers' => (bool) ($totals['multiple_drivers'] ?? false),
                 'driver_percentage' => $totals['driver_percentage'] ?? null,
-                'legs_without_amounts' => $totals['legs_without_amounts'] ?? [],
+                'legs_without_liquidation' => $totals['legs_without_liquidation'] ?? [],
             ],
             'options' => [
                 'paymentMethods' => $detail['options']['paymentMethods'] ?? [],

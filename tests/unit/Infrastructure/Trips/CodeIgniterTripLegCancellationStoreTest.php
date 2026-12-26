@@ -66,7 +66,7 @@ final class CodeIgniterTripLegCancellationStoreTest extends TestCase
     {
         $store = new CodeIgniterTripLegCancellationStore($this->database);
         $legs = new CodeIgniterTripLegRepository($this->database);
-        self::assertSame([2], $legs->ordersWithMissingAmounts(5, 55));
+        self::assertSame([2], $legs->ordersWithMissingLiquidation(5, 55));
         self::assertSame('2026-11-20', $legs->lastLegEndDate(5, 55)?->format('Y-m-d'));
 
         $store->cancel(5, 10, 55, 2, 'Cargado por error', 7);
@@ -85,7 +85,7 @@ final class CodeIgniterTripLegCancellationStoreTest extends TestCase
         self::assertSame('Cargado por error', json_decode((string) $audit['datos_nuevos'], true)['motivo_anulacion']);
 
         // El tramo anulado ya no bloquea el cierre ni define el regreso, y no se edita ni recibe costos.
-        self::assertSame([], $legs->ordersWithMissingAmounts(5, 55));
+        self::assertSame([], $legs->ordersWithMissingLiquidation(5, 55));
         self::assertSame('2026-11-18', $legs->lastLegEndDate(5, 55)?->format('Y-m-d'));
         self::assertFalse($legs->belongsToTrip(5, 55, 2));
         self::assertTrue($legs->belongsToTrip(5, 55, 1));

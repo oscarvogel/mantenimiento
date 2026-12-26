@@ -503,7 +503,7 @@ final class CreateTripLegsFake implements TripLegRepository
     {
     }
 
-    public function ordersWithMissingAmounts(int $companyId, int $tripId): array
+    public function ordersWithMissingLiquidation(int $companyId, int $tripId): array
     {
         return [];
     }

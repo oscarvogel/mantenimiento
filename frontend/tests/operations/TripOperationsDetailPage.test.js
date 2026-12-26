@@ -1214,7 +1214,7 @@ describe('detalle de viaje operativo', () => {
     wrapper.unmount()
   })
 
-  it('bloquea el cierre si falta el flete de algún tramo', () => {
+  it('bloquea el cierre si falta el flete de liquidación de algún tramo', () => {
     const wrapper = mount(TripOperationsDetailPage, {
       props: {
         data: {
@@ -1231,8 +1231,7 @@ describe('detalle de viaje operativo', () => {
           }],
           totals: {
             has_legs: true, invoice_ars: null, liquidation_ars: null,
-            liquidation_complete: false, legs_without_amounts: [1],
-            legs_without_invoice: [1], legs_without_liquidation: [1],
+            liquidation_complete: false, legs_without_liquidation: [1],
             commission_ars: null, driver_percentage: 14, drivers_count: 1, multiple_drivers: false,
             fuel_amount_ars: 0, expense_amount_ars: 0,
           },
@@ -1240,7 +1239,8 @@ describe('detalle de viaje operativo', () => {
       },
     })
 
-    expect(wrapper.text()).toContain('Falta el flete de facturación de los tramos 1. Pedíselo a quien tenga acceso')
+    expect(wrapper.text()).toContain('Completá el flete de liquidación de los tramos 1 antes de cerrar el viaje.')
+    expect(wrapper.text()).not.toContain('flete de facturación')
     const closeButton = wrapper.findAll('button').find((button) => button.text().includes('Cerrar y generar lectura'))
     expect(closeButton.attributes('disabled')).toBeDefined()
     expect(wrapper.text()).toContain('Sin datos')

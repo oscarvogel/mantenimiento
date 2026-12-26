@@ -12,7 +12,6 @@ use App\Application\Trips\Port\TripDirectoryLookup;
 use App\Application\Trips\Port\TripLegFormalizedChargeLookup;
 use App\Application\Trips\Port\TripLegInvoiceStore;
 use App\Application\Trips\Port\TripLegRepository;
-use App\Application\Trips\Port\TripSettlementPaymentRepository;
 use App\Application\Trips\Port\TripsUnitOfWork;
 use App\Domain\Trips\Trip;
 use App\Domain\Trips\TripLegCorrectionReason;
@@ -23,8 +22,11 @@ use DomainException;
  *
  * La pantalla del viaje se usa para liquidar al chofer y no muestra ni recibe
  * este importe (decisión del cliente, 26/12/2026), así que lo carga quien puede
- * ver el resultado de la empresa. En un viaje finalizado es una corrección: pide
- * motivo y tiene los mismos bloqueos que {@see CorrectTripLeg}.
+ * ver el resultado de la empresa. Muchas veces depende de un memo que el cliente
+ * emite después, así que se carga y se modifica también con el viaje finalizado,
+ * aunque la liquidación del chofer esté pagada: no depende de este importe.
+ * Cambiar uno ya cargado en un viaje finalizado pide motivo. Lo que sí bloquea es
+ * un comprobante o un cargo formalizado al cliente.
  */
 final class SetTripLegInvoice
 {
@@ -37,7 +39,6 @@ final class SetTripLegInvoice
         private readonly TripDirectoryLookup $directory,
         private readonly TripsUnitOfWork $unitOfWork,
         private readonly EstadoFacturacionDeViaje $estadoFacturacion,
-        private readonly TripSettlementPaymentRepository $payments,
         private readonly TripLegFormalizedChargeLookup $formalizedCharges,
         private readonly ?TripCommercialForecast $forecast = null,
     ) {
@@ -70,7 +71,7 @@ final class SetTripLegInvoice
             }
 
             $reason = $trip->status() === Trip::FINALIZADO
-                ? $this->assertCorrectable($companyId, $command)
+                ? $this->assertOpenAfterClosing($companyId, $command)
                 : $this->assertNotBilled($companyId, $command);
 
             $this->invoices->updateInvoice(
@@ -97,19 +98,29 @@ final class SetTripLegInvoice
         return null;
     }
 
-    private function assertCorrectable(int $companyId, SetTripLegInvoiceCommand $command): string
+    /** @return string|null Motivo auditado; la primera carga no corrige nada y no lo pide. */
+    private function assertOpenAfterClosing(int $companyId, SetTripLegInvoiceCommand $command): ?string
     {
-        $reason = TripLegCorrectionReason::desdeString($command->reason);
+        $reason = $this->invoices->hasInvoice($companyId, $command->tripId, $command->legId)
+            ? TripLegCorrectionReason::desdeString($command->reason)->valor()
+            : null;
+        $this->assertNotLinkedToDocument($companyId, $command);
+        $this->assertNoFormalizedCharge($companyId, $command);
+
+        return $reason;
+    }
+
+    private function assertNotLinkedToDocument(int $companyId, SetTripLegInvoiceCommand $command): void
+    {
         if ($this->estadoFacturacion->porTramos($companyId, [$command->legId]) !== []) {
             throw new DomainException('El tramo ya está vinculado a un comprobante de facturación: no se puede corregir.');
         }
-        if ($this->payments->activeForTrip($companyId, $command->tripId) !== null) {
-            throw new DomainException('La liquidación del chofer de este viaje está pagada: no se pueden corregir sus tramos.');
-        }
+    }
+
+    private function assertNoFormalizedCharge(int $companyId, SetTripLegInvoiceCommand $command): void
+    {
         if ($this->formalizedCharges->hasActiveCharge($companyId, $command->legId)) {
             throw new DomainException('El tramo tiene un cargo formalizado en la cuenta corriente del cliente: anulá el cargo antes de corregirlo.');
         }
-
-        return $reason->valor();
     }
 }

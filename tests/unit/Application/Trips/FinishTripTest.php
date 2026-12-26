@@ -99,7 +99,7 @@ final class FinishTripTest extends TestCase
         $handler = new FinishTrip($trips, $legs, new FinishTripReadingFake(), new FinishTripUnitOfWorkFake(), new FinishTripClockFake());
 
         $this->expectException(DomainException::class);
-        $this->expectExceptionMessage('Faltan los tramos: 1, 3');
+        $this->expectExceptionMessage('Completá el flete de liquidación de todos los tramos antes de cerrar el viaje. Faltan los tramos: 1, 3');
 
         $handler->execute($this->actor(['viajes.operar']), 55, null, 145_700);
     }
@@ -164,7 +164,7 @@ final class FinishTripLegsFake implements TripLegRepository
     public function correct(int $companyId, int $branchId, int $tripId, int $legId, TripLeg $leg, int $actorUserId, string $reason): void {}
     public function belongsToTrip(int $companyId, int $tripId, int $legId): bool { return true; }
     public function isAnnulled(int $companyId, int $tripId, int $legId): bool { return false; }
-    public function ordersWithMissingAmounts(int $companyId, int $tripId): array { return $this->missingOrders; }
+    public function ordersWithMissingLiquidation(int $companyId, int $tripId): array { return $this->missingOrders; }
     public function ordersWithMissingEndDate(int $companyId, int $tripId): array { return $this->missingEndDates; }
     public function completeEndDate(int $companyId, int $branchId, int $tripId, int $legId, DateTimeImmutable $endDate, int $actorUserId, string $reason): bool { return false; }
     public function lastLegEndDate(int $companyId, int $tripId): ?DateTimeImmutable { return null; }

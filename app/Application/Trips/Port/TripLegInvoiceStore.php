@@ -15,6 +15,9 @@ use App\Domain\Trips\TripLegAmount;
  */
 interface TripLegInvoiceStore
 {
+    /** ¿El tramo ya tiene cargado el flete de facturación? */
+    public function hasInvoice(int $companyId, int $tripId, int $legId): bool;
+
     /**
      * Cambia importe, moneda y cotización de facturación y deja auditoría.
      *

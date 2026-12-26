@@ -238,13 +238,13 @@ describe('TripOperationsDetailPage · cierre bloqueado por fechas faltantes', ()
             baseLeg({ id: 9, orden: 1, fecha_fin: null }),
             baseLeg({ id: 10, orden: 2, fecha_fin: '' }),
           ],
-          totals: { ...baseData().totals, legs_without_amounts: [2], legs_without_invoice: [2] },
+          totals: { ...baseData().totals, legs_without_liquidation: [2] },
         }),
       },
     })
 
     const form = wrapper.find('[data-testid="close-trip-form"]')
-    expect(form.text()).toContain('Falta el flete de facturación de los tramos 2.')
+    expect(form.text()).toContain('Completá el flete de liquidación de los tramos 2 antes de cerrar el viaje.')
     expect(form.text()).toContain('Cargá la fecha de fin de todos los tramos antes de cerrar el viaje. Faltan los tramos: 1, 2.')
     expect(wrapper.find('[data-testid="close-submit"]').attributes('disabled')).toBeDefined()
     wrapper.unmount()

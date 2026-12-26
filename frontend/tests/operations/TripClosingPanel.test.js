@@ -65,7 +65,7 @@ const summary = (overrides = {}) => ({
   settlement: {
     available: true, driver: 'Pérez, Juan', total_ars: 674000, payment: null, paid: false,
     canMarkSettlementPaid: true, canVoidSettlementPayment: false, multiple_drivers: false,
-    driver_percentage: 14, legs_without_amounts: [],
+    driver_percentage: 14, legs_without_liquidation: [],
   },
   options: { paymentMethods: [{ id: 3, label: 'Transferencia' }] },
   links: {
@@ -189,7 +189,7 @@ describe('panel Cierre del viaje', () => {
         available: true, driver: 'Pérez, Juan', total_ars: 674000,
         payment: { id: 9, total_ars: 674000, fecha_pago: '2026-12-03 10:00:00', medio_pago: 'Transferencia', comprobante: 'REC-1', pagado_por_nombre: 'Administración' },
         paid: true, canMarkSettlementPaid: false, canVoidSettlementPayment: true, multiple_drivers: false,
-        driver_percentage: 14, legs_without_amounts: [],
+        driver_percentage: 14, legs_without_liquidation: [],
       },
     })
     const { wrapper } = await mountPanel(payload)
@@ -235,7 +235,7 @@ describe('panel Cierre del viaje', () => {
         available: true, driver: 'Pérez, Juan', total_ars: 674000,
         payment: { total_ars: 674000, fecha_pago: '2026-12-03 10:00:00' },
         paid: true, canMarkSettlementPaid: false, canVoidSettlementPayment: false, multiple_drivers: false,
-        driver_percentage: 14, legs_without_amounts: [],
+        driver_percentage: 14, legs_without_liquidation: [],
       },
     })
     const { wrapper } = await mountPanel(payload)
@@ -250,7 +250,7 @@ describe('panel Cierre del viaje', () => {
       settlement: {
         available: false, driver: null, total_ars: null, payment: null, paid: false,
         canMarkSettlementPaid: false, canVoidSettlementPayment: false, multiple_drivers: true,
-        driver_percentage: null, legs_without_amounts: [2, 3],
+        driver_percentage: null, legs_without_liquidation: [2, 3],
       },
     })
     const { wrapper } = await mountPanel(payload)
@@ -390,7 +390,7 @@ const closingSummary = (overrides = {}) => ({
     canVoidSettlementPayment: false,
     multiple_drivers: false,
     driver_percentage: 14,
-    legs_without_amounts: [],
+    legs_without_liquidation: [],
   },
   options: { paymentMethods: [] },
   links: {
