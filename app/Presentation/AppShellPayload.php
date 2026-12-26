@@ -55,7 +55,7 @@ final readonly class AppShellPayload
                 $actor->hasPermission('viajes.operar')
                     ? $this->item('trips-fuel-pending', 'Combustible sin precio', 'viajes/operativos/combustible-sin-precio', 'module-fuel', $active)
                     : null,
-                $actor->hasPermission('viajes.ver')
+                $actor->hasPermission('viajes.ver') && $actor->hasPermission('viajes.economico.ver')
                     ? $this->item('trips-profitability', 'Rentabilidad', 'viajes/rentabilidad', 'chart', $active)
                     : null,
                 $actor->hasPermission('clientes.cc.ver')

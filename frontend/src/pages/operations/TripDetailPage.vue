@@ -5,14 +5,23 @@ import PanelCard from './components/PanelCard.vue'
 
 const props = defineProps({ data: { type: Object, required: true } })
 const trip = computed(() => props.data.trip ?? {})
-const sections = computed(() => [
+// Sin permiso económico el servidor no manda la facturación al cliente.
+const companyColumns = ['precio', 'importe', 'importe_inicial', 'porcentaje_facturacion', 'cobrado']
+const allSections = [
   { key: 'segments', title: 'Tramos', columns: [['item', 'Ítem'], ['codigo_origen_destino', 'Código de recorrido'], ['descripcion_origen', 'Origen'], ['descripcion_destino', 'Destino'], ['cantidad_kilometros', 'Km informados'], ['toneladas', 'Toneladas'], ['codigo_cliente_origen', 'Código cliente de origen'], ['cliente_id', 'Cliente vinculado'], ['remito', 'Remito'], ['codigo_alternativo', 'Código alternativo'], ['fecha_salida', 'Salida'], ['fecha_llegada', 'Llegada'], ['precio', 'Precio'], ['importe', 'Importe'], ['importe_inicial', 'Importe inicial'], ['porcentaje_facturacion', '% facturación'], ['cobrado', 'Cobrado'], ['observaciones_1', 'Observación 1'], ['observaciones_2', 'Observación 2'], ['observaciones_3', 'Observación 3'], ['observaciones_4', 'Observación 4']] },
   { key: 'fuel', title: 'Combustible', columns: [['item', 'Ítem'], ['fecha', 'Fecha'], ['codigo_concepto', 'Concepto'], ['litros', 'Litros'], ['importe', 'Importe'], ['kilometraje_actual', 'Odómetro'], ['observaciones', 'Observaciones']] },
   { key: 'expenses', title: 'Gastos', columns: [['item', 'Ítem'], ['fecha', 'Fecha'], ['codigo_concepto', 'Concepto'], ['importe', 'Importe'], ['observaciones', 'Observaciones']] },
   { key: 'accounts', title: 'Cuenta corriente del viaje', columns: [['item', 'Ítem'], ['fecha', 'Fecha'], ['codigo_concepto', 'Concepto'], ['debitos', 'Débitos'], ['creditos', 'Créditos'], ['debitos_moneda', 'Débitos en moneda'], ['creditos_moneda', 'Créditos en moneda'], ['importe_moneda', 'Importe en moneda'], ['id_moneda', 'Moneda (ID)'], ['cotizacion', 'Cotización'], ['observaciones', 'Observaciones']] },
   { key: 'accountSegments', title: 'Comprobantes asociados', columns: [['item', 'Ítem'], ['sub_item', 'Subítem'], ['tipo_comprobante', 'Tipo'], ['punto_venta', 'Punto de venta'], ['numero_comprobante', 'Número'], ['fecha', 'Fecha'], ['importe', 'Importe']] },
   { key: 'otherEarnings', title: 'Otros haberes', columns: [['item', 'Ítem'], ['fecha', 'Fecha'], ['codigo_concepto', 'Concepto'], ['importe', 'Importe'], ['observaciones', 'Observaciones']] },
-])
+]
+const sections = computed(() => props.data.canViewInvoiceAmounts
+  ? allSections
+  : allSections
+    .filter((section) => section.key !== 'accountSegments')
+    .map((section) => section.key === 'segments'
+      ? { ...section, columns: section.columns.filter(([key]) => !companyColumns.includes(key)) }
+      : section))
 
 const display = (value) => value === null || value === undefined || value === '' ? '—' : String(value)
 const date = (value) => {

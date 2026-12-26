@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Controllers;
 
 use App\Application\Identity\ActorContext;
+use App\Application\Trips\GetTripCompanyResult;
 use App\Application\Trips\TripDashboardFilters;
 use App\Infrastructure\Identity\SessionActorContext;
 use CodeIgniter\HTTP\RedirectResponse;
@@ -25,7 +26,7 @@ final class TripsDashboard extends BaseController
                 'index' => base_url('viajes'),
                 'dashboard' => base_url('viajes/operativos/dashboard'),
                 'operational' => base_url('viajes/operativos'),
-                'profitability' => base_url('viajes/rentabilidad'),
+                'profitability' => GetTripCompanyResult::canView($actor) ? base_url('viajes/rentabilidad') : null,
             ];
 
             return $this->renderApp(

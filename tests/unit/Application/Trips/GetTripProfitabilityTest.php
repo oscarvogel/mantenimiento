@@ -19,7 +19,7 @@ final class GetTripProfitabilityTest extends TestCase
         ]);
 
         $payload = (new GetTripProfitability($readModel))->execute(
-            new ActorContext(1, 5, false, true, [], ['viajes.ver'], []),
+            new ActorContext(1, 5, false, true, [], ['viajes.ver', 'viajes.economico.ver'], []),
             new TripProfitabilityFilters(),
         );
 
@@ -36,14 +36,19 @@ final class GetTripProfitabilityTest extends TestCase
         self::assertNull($payload['trips'][1]['margin']);
     }
 
-    public function testRejectsActorWithoutTripPermission(): void
+    public function testRejectsActorWithoutTripAndEconomicsPermission(): void
     {
-        $this->expectException(DomainException::class);
-
-        (new GetTripProfitability(new ProfitabilityReadModelFake([])))->execute(
-            new ActorContext(1, 5, false, true, [], [], []),
-            new TripProfitabilityFilters(),
-        );
+        foreach ([[], ['viajes.ver', 'viajes.operar', 'viajes.liquidar'], ['viajes.economico.ver']] as $permissions) {
+            try {
+                (new GetTripProfitability(new ProfitabilityReadModelFake([])))->execute(
+                    new ActorContext(1, 5, false, true, [], $permissions, []),
+                    new TripProfitabilityFilters(),
+                );
+                self::fail('Debe rechazar: ' . implode(', ', $permissions));
+            } catch (DomainException $exception) {
+                self::assertStringContainsString('permiso', $exception->getMessage());
+            }
+        }
     }
 
     /** @return array<string,mixed> */

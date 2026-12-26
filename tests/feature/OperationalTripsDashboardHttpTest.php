@@ -86,6 +86,20 @@ final class OperationalTripsDashboardHttpTest extends CIUnitTestCase
         self::assertStringContainsString('chofer=11', (string) $data['links']['driverTrips']);
     }
 
+    public function testProfitabilityIsClosedAndHiddenWithoutTheEconomicsPermission(): void
+    {
+        $this->withSession(['usuario_id' => 12]);
+        $this->get('viajes/rentabilidad')->assertStatus(403);
+
+        $renderer = new DashboardPayloadCapturingRenderer();
+        Services::injectMock('renderer', $renderer);
+        $this->withSession(['usuario_id' => 12]);
+        $this->get('viajes/operativos/dashboard')->assertStatus(200);
+        $payload = json_encode($renderer->data['appPayload'] ?? null, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES);
+        self::assertStringContainsString('viajes/operativos', $payload);
+        self::assertStringNotContainsString('viajes/rentabilidad', $payload);
+    }
+
     private function buildIdentitySchema(): void
     {
         $this->dropTables();

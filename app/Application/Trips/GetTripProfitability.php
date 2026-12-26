@@ -27,7 +27,9 @@ final class GetTripProfitability
     /** @return array<string,mixed> */
     public function execute(ActorContext $actor, TripProfitabilityFilters $filters, int $page = 1): array
     {
-        if ($actor->isSuperAdmin() || $actor->companyId() === null || ! $actor->hasPermission('viajes.ver')) {
+        // Ingresos y margen son de la empresa: no alcanza con ver viajes.
+        if ($actor->isSuperAdmin() || $actor->companyId() === null
+            || ! $actor->hasPermission('viajes.ver') || ! GetTripCompanyResult::canView($actor)) {
             throw new DomainException('No tenés permiso para analizar la rentabilidad de viajes.');
         }
         if ($page < 1) {
