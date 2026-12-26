@@ -101,6 +101,11 @@ capturas ni archivos fuente de imagen.
 
    **Flags del deploy automatizado (`scripts/deploy-ferozo.py`):**
 
+   - Rutas remotas: la cuenta FTPS entra directo a la carpeta de la app, asi que
+     `/` es la app. Subida, descarga, listado y borrado parten de ahi. El script
+     no usa `paths.mantenimiento_dir`: por FTP esa ruta lleva a una copia vieja
+     anidada. Hasta el 26/12/2026 el borrado y la descarga la usaban y, en los
+     deploys con migraciones, `migrate.php` quedaba publicado (HTTP 401).
    - `--allow-remote-delete RUTA` (repetible): autoriza borrar en Ferozo una
      ruta runtime que figura como eliminada en el diff. Antes de borrarla se
      descarga un respaldo a `.deploy/backup-<YYYYMMDD-HHMMSS>/<ruta>`; si la ruta
