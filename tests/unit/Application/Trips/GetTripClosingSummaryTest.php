@@ -82,6 +82,22 @@ final class GetTripClosingSummaryTest extends TestCase
         self::assertArrayNotHasKey('expenses', $summary);
     }
 
+    public function testElFleteDeFacturacionSoloViajaConPermisoEconomico(): void
+    {
+        $run = fn (array $permissions): array => $this->summary(new TripClosingSummaryReadModelFake($this->detail()), new TripClosingSummaryAccountStateFake([]), null)
+            ->execute(new ActorContext(1, 5, false, false, [], $permissions, [10]), 55);
+
+        $sin = $run(['viajes.ver', 'viajes.liquidar']);
+        self::assertFalse($sin['canViewInvoiceAmounts']);
+        foreach (['flete_facturacion', 'flete_facturacion_ars', 'moneda', 'cotizacion'] as $key) {
+            self::assertArrayNotHasKey($key, $sin['legs'][0]);
+        }
+
+        $con = $run(['viajes.ver', 'viajes.economico.ver']);
+        self::assertTrue($con['canViewInvoiceAmounts']);
+        self::assertSame(1000000.0, $con['legs'][0]['flete_facturacion_ars']);
+    }
+
     public function testSoloHabilitaCargarLaFechaDeFinEnUnViajeFinalizadoConPermisoDeOperar(): void
     {
         $readModel = new TripClosingSummaryReadModelFake($this->detail());

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Application\Trips;
 
 use App\Domain\Trips\TripLegAmount;
+use App\Domain\Trips\TripLegCommercialData;
 use App\Domain\Trips\TripLegLiquidationBasis;
 use DateTimeImmutable;
 use DomainException;
@@ -16,6 +17,9 @@ final readonly class AddTripLegCommand
      *                                    significa que hereda la de facturacion.
      * @param ?float $liquidationExchangeRate Cotizacion del flete de liquidacion.
      *                                         Null significa que hereda la de facturacion.
+     * @param bool $invoiceProvided Si la entrada trae el flete de facturación. La
+     *                              pantalla del viaje no lo envía: en ese caso se
+     *                              conserva el guardado (decisión del 26/12/2026).
      */
     public function __construct(
         public int $tripId,
@@ -37,6 +41,7 @@ final readonly class AddTripLegCommand
         public string $liquidationCurrency = '',
         public ?float $liquidationExchangeRate = null,
         public ?TripLegLiquidationBasis $liquidationBasis = null,
+        public bool $invoiceProvided = true,
     ) {
     }
 
@@ -48,7 +53,8 @@ final readonly class AddTripLegCommand
             throw new DomainException('El viaje del tramo no es válido.');
         }
 
-        $currency = strtoupper(trim((string) ($input['moneda'] ?? 'ARS')));
+        $invoiceProvided = array_key_exists('flete_facturacion', $input);
+        $currency = $invoiceProvided ? strtoupper(trim((string) ($input['moneda'] ?? 'ARS'))) : 'ARS';
         $liquidationCurrency = strtoupper(trim((string) ($input['moneda_liquidacion'] ?? '')));
 
         $command = new self(
@@ -60,7 +66,7 @@ final readonly class AddTripLegCommand
             self::optionalAmount($input['km'] ?? null, 'Los kilómetros'),
             self::requiredPositiveInt($input['cliente_id'] ?? null, 'Elegí un cliente para el tramo.'),
             $currency,
-            self::rate($input['cotizacion'] ?? null, $currency),
+            $invoiceProvided ? self::rate($input['cotizacion'] ?? null, $currency) : 1.0,
             self::nullableText($input['observaciones'] ?? null),
             self::optionalPositiveInt($input['codigo_origen_destino'] ?? null, 'El código de ruta anterior no es válido.'),
             self::optionalAmount($input['toneladas'] ?? null, 'Las toneladas'),
@@ -74,6 +80,7 @@ final readonly class AddTripLegCommand
                 $input,
                 self::optionalAmount($input['flete_liquidacion'] ?? null, 'El flete de liquidación'),
             ),
+            $invoiceProvided,
         );
 
         // Se resuelve la liquidacion para avisar temprano si le falta la
@@ -89,6 +96,22 @@ final readonly class AddTripLegCommand
     public function invoice(): TripLegAmount
     {
         return new TripLegAmount($this->invoiceAmount, $this->currency, $this->exchangeRate);
+    }
+
+    /**
+     * Flete de facturación que debe quedar guardado al editar o corregir: el de
+     * la entrada o, si la pantalla no lo envió, el que ya tenía el tramo.
+     */
+    public function invoiceKeeping(?TripLegCommercialData $stored): TripLegAmount
+    {
+        if ($this->invoiceProvided) {
+            return $this->invoice();
+        }
+        if ($stored === null) {
+            throw new DomainException('No se pudo leer el tramo guardado para conservar sus datos de facturación.');
+        }
+
+        return new TripLegAmount($stored->invoiceAmount, $stored->currency, $stored->exchangeRate);
     }
 
     /**

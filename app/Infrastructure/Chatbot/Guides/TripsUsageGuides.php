@@ -47,7 +47,7 @@ final class TripsUsageGuides implements UsageGuideProvider
                 'En «Datos del viaje» elegí «Tractor o camión», «Semirremolques del viaje» si corresponde y «Sucursal de origen». Al elegir el tractor se completan empresa, dominio, sucursal, último km y los semirremolques enganchados, y podés ajustarlos.',
                 'Completá «Fecha real de salida» y «Odómetro real de salida (km)». La pantalla muestra la última lectura registrada como referencia.',
                 'Elegí uno o más «Choferes» y revisá el «% de liquidación del chofer» de cada uno; se guarda el porcentaje vigente y después se puede ajustar.',
-                'Cargá al menos un tramo en «Tramos de flete»: «Localidad de origen», «Localidad de destino», «Cliente del tramo», y de forma opcional «Toneladas», «Km del tramo», monedas, cotizaciones, «Flete de facturación», el acuerdo de liquidación, fechas y observaciones. Podés sumar más con «Agregar tramo».',
+                'Cargá al menos un tramo en «Tramos de flete»: «Localidad de origen», «Localidad de destino», «Cliente del tramo», y de forma opcional «Toneladas», «Km del tramo», la moneda y cotización de liquidación, el acuerdo de liquidación, fechas y observaciones. Podés sumar más con «Agregar tramo».',
                 'Revisá «Observaciones» si querés y presioná «Iniciar viaje». El sistema confirma «El viaje #N quedó iniciado y en curso.» y abre la ficha del viaje para completar combustible, gastos, caja y demás datos.',
             ],
             requiredData: [
@@ -92,7 +92,7 @@ final class TripsUsageGuides implements UsageGuideProvider
             summary: 'Abrí el viaje existente desde Viajes operativos y cargá sus tramos, combustible, gastos, otros haberes y caja mientras esté En curso o Planificado.',
             steps: [
                 'Entrá a Viajes → Operación → Viajes operativos y abrí el viaje en el que querés cargar datos.',
-                'En «Tramos», completá «Localidad de origen», «Localidad de destino», «Cliente», las toneladas y km opcionales, la moneda y cotización del flete de facturación, el «Flete de facturación» y el acuerdo de liquidación con el chofer; presioná «Agregar tramo».',
+                'En «Tramos», completá «Localidad de origen», «Localidad de destino», «Cliente», las toneladas y km opcionales, la moneda y cotización del flete de liquidación y el acuerdo de liquidación con el chofer; presioná «Agregar tramo». El flete de facturación se carga en «Resultado para la empresa», con permiso para ver el resultado económico.',
                 'Para cambiar un tramo existente usá «Editar» en la fila mientras el viaje esté abierto y «Guardar tramo». Los importes son opcionales mientras el viaje está abierto, pero al cerrar todos los tramos deben tener flete de facturación y de liquidación, y fecha de fin.',
                 'Para combustible usá «Cargar combustible»: fecha y hora, litros, destino (Camión, Cámara fría (equipo de frío) o Urea (AdBlue)), importe opcional, moneda, cotización, odómetro, estación, tramo opcional, comprobante y observaciones; guardá con «Guardar combustible». Si aún no tenés el precio, dejá el importe vacío y completalo después desde «Combustible sin precio».',
                 'Para gastos usá «Cargar gasto»: categoría, concepto del catálogo, cantidad, fecha y hora, importe, moneda, cotización, medio de pago, tramo opcional, «Pagado por» (Empresa, Chofer (a reintegrar) o Caja del chofer), comprobante y observaciones; guardá con «Guardar gasto».',
@@ -147,7 +147,7 @@ final class TripsUsageGuides implements UsageGuideProvider
                 'Entrá a Viajes → Operación → Viajes operativos y abrí el viaje que querés finalizar.',
                 'Si el viaje está Planificado, en «Acciones del viaje» completá «Fecha de salida» y «Odómetro de salida» y presioná «Iniciar viaje»; el viaje pasa a En curso.',
                 'En «Cierre del viaje» completá «Fecha de regreso» y «Odómetro de regreso». Si el recorrido ya terminó, el formulario sugiere la fecha del último tramo cerrado y el último km conocido o de telemetría, y podés corregirlos.',
-                'Revisá el resumen de odómetro de salida, km recorridos, litros y consumo, y las advertencias. Si falta el flete de facturación o de liquidación de algún tramo, o la fecha de fin, completalo en «Tramos» antes de cerrar.',
+                'Revisá el resumen de odómetro de salida, km recorridos, litros y consumo, y las advertencias. Si falta el flete de liquidación o la fecha de fin de algún tramo, completalo en «Tramos». Si falta el flete de facturación, se carga en «Resultado para la empresa».',
                 'Hacé clic en «Cerrar y generar lectura» y confirmá en «¿Cerrar el viaje #N?» con «Cerrar viaje». El viaje pasa a Finalizado y ya no se edita.',
                 'El sistema genera la lectura del equipo con el km de regreso y confirma «El viaje quedó cerrado y se generó la lectura del equipo.»',
             ],

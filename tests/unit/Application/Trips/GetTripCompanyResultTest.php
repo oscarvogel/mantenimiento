@@ -171,9 +171,9 @@ final class GetTripCompanyResultTest extends TestCase
         $detail = (new GetOperationalTrip(new CompanyResultReadModelFake($this->trip())))->execute($this->actor(), 55);
         $screen = OperationalTripOperatorView::fromDetail($detail);
 
-        // El flete de facturación se carga en el tramo y el importe de cada
-        // carga de combustible se sigue viendo (decisión del cliente).
-        self::assertSame(1_000_000.0, $screen['legs'][0]['flete_facturacion_ars']);
+        // El flete de liquidación es del chofer; el importe de cada carga de
+        // combustible se sigue viendo (decisión del cliente).
+        self::assertSame(800_000.0, $screen['legs'][0]['flete_liquidacion_ars']);
         self::assertSame(200_000.0, $screen['fuel'][0]['importe_ars']);
         self::assertSame(200_000.0, $screen['totals']['fuel_amount_ars']);
         self::assertSame(112_000.0, $screen['totals']['commission_ars']);

@@ -9,6 +9,7 @@ use App\Application\Identity\ActorContext;
 use App\Application\Trips\Port\OperationalTripRepository;
 use App\Application\Trips\Port\TripCommercialForecast;
 use App\Application\Trips\Port\TripDirectoryLookup;
+use App\Application\Trips\Port\TripLegCommercialLookup;
 use App\Application\Trips\Port\TripLegFormalizedChargeLookup;
 use App\Application\Trips\Port\TripLegRepository;
 use App\Application\Trips\Port\TripLocalityLookup;
@@ -43,6 +44,7 @@ final class CorrectTripLeg
         private readonly TripSettlementPaymentRepository $payments,
         private readonly TripLegFormalizedChargeLookup $formalizedCharges,
         private readonly ?TripCommercialForecast $forecast = null,
+        private readonly ?TripLegCommercialLookup $commercial = null,
     ) {
     }
 
@@ -57,7 +59,7 @@ final class CorrectTripLeg
         $reason = TripLegCorrectionReason::desdeString($command->reason);
         $legCommand = $command->leg;
 
-        if (! $this->directory->currencyExists($legCommand->currency)) {
+        if ($legCommand->invoiceProvided && ! $this->directory->currencyExists($legCommand->currency)) {
             throw new DomainException('La moneda elegida no está disponible.');
         }
         $liquidation = $legCommand->liquidation();
@@ -97,10 +99,14 @@ final class CorrectTripLeg
                 throw new DomainException('El tramo tiene un cargo formalizado en la cuenta corriente del cliente: anulá el cargo antes de corregirlo.');
             }
 
+            // La pantalla del viaje no envía el flete de facturación: se conserva.
+            $guardado = $legCommand->invoiceProvided
+                ? null
+                : $this->commercial?->find($trip->companyId(), $legCommand->tripId, $command->legId);
             $leg = new TripLeg(
                 $origin['name'],
                 $destination['name'],
-                $legCommand->invoice(),
+                $legCommand->invoiceKeeping($guardado),
                 $liquidation,
                 $legCommand->kilometers,
                 $legCommand->customerId,

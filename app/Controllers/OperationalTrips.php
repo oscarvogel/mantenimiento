@@ -16,6 +16,7 @@ use App\Application\Trips\ListOperationalTrips;
 use App\Application\Trips\MarkTripSettlementPaidCommand;
 use App\Application\Trips\OperationalTripFilters;
 use App\Application\Trips\OperationalTripOperatorView;
+use App\Application\Trips\SetTripLegInvoiceCommand;
 use App\Application\Trips\RegisterTripCashMovementCommand;
 use App\Application\Trips\RegisterTripExpenseCommand;
 use App\Application\Trips\RegisterTripFuelCommand;
@@ -198,7 +199,7 @@ final class OperationalTrips extends BaseController
     public function store(): RedirectResponse
     {
         try {
-            $command = CreateTripCommand::fromInput((array) $this->request->getPost());
+            $command = CreateTripCommand::fromInput($this->tripPostWithoutInvoice());
             $result = service('createTrip')->execute($this->actor(), $command);
 
             return redirect()->to('/viajes/operativos/' . $result->id)->with(
@@ -213,7 +214,10 @@ final class OperationalTrips extends BaseController
     public function addLeg(int $tripId): RedirectResponse
     {
         try {
-            $command = AddTripLegCommand::fromInput((array) $this->request->getPost() + ['viaje_id' => $tripId]);
+            $command = AddTripLegCommand::fromInput(array_replace(
+                self::withoutInvoice((array) $this->request->getPost()),
+                ['viaje_id' => $tripId],
+            ));
             service('addTripLeg')->execute($this->actor(), $command);
 
             return redirect()->to('/viajes/operativos/' . $tripId)->with('success', 'El tramo quedó agregado.');
@@ -238,7 +242,7 @@ final class OperationalTrips extends BaseController
     {
         try {
             $command = UpdateTripLegCommand::fromInput(array_replace(
-                (array) $this->request->getPost(),
+                self::withoutInvoice((array) $this->request->getPost()),
                 ['viaje_id' => $tripId, 'leg_id' => $legId],
             ));
             service('updateTripLeg')->execute($this->actor(), $command);
@@ -253,7 +257,7 @@ final class OperationalTrips extends BaseController
     {
         try {
             $command = CorrectTripLegCommand::fromInput(array_replace(
-                (array) $this->request->getPost(),
+                self::withoutInvoice((array) $this->request->getPost()),
                 ['viaje_id' => $tripId, 'leg_id' => $legId],
             ));
             service('correctTripLeg')->execute($this->actor(), $command);
@@ -264,6 +268,23 @@ final class OperationalTrips extends BaseController
             );
         } catch (Throwable $exception) {
             return $this->failure($exception, 'No se pudo corregir el tramo.', '/viajes/operativos/' . $tripId);
+        }
+    }
+
+    /** Flete de facturación del tramo: se carga desde «Resultado para la empresa». */
+    public function setLegInvoice(int $tripId, int $legId): RedirectResponse
+    {
+        $location = '/viajes/operativos/' . $tripId . '/resultado-empresa';
+        try {
+            $command = SetTripLegInvoiceCommand::fromInput(array_replace(
+                (array) $this->request->getPost(),
+                ['viaje_id' => $tripId, 'leg_id' => $legId],
+            ));
+            service('setTripLegInvoice')->execute($this->actor(), $command);
+
+            return redirect()->to($location)->with('success', 'El flete de facturación quedó guardado.');
+        } catch (Throwable $exception) {
+            return $this->failure($exception, 'No se pudo guardar el flete de facturación.', $location);
         }
     }
 
@@ -995,6 +1016,32 @@ final class OperationalTrips extends BaseController
         }
 
         throw new DomainException($label . ' no es válida.');
+    }
+
+    /**
+     * Las pantallas del viaje no cargan el flete de facturación: si igual llega
+     * en el envío, se descarta (decisión del cliente, 26/12/2026).
+     *
+     * @param array<string,mixed> $leg
+     * @return array<string,mixed>
+     */
+    private static function withoutInvoice(array $leg): array
+    {
+        return array_diff_key($leg, array_flip(OperationalTripOperatorView::INVOICE_LEG_FIELDS));
+    }
+
+    /** @return array<string,mixed> */
+    private function tripPostWithoutInvoice(): array
+    {
+        $input = (array) $this->request->getPost();
+        if (is_array($input['tramos'] ?? null)) {
+            $input['tramos'] = array_map(
+                static fn (mixed $leg): mixed => is_array($leg) ? self::withoutInvoice($leg) : $leg,
+                $input['tramos'],
+            );
+        }
+
+        return $input;
     }
 
     private function assertCanImportFuel(ActorContext $actor): int

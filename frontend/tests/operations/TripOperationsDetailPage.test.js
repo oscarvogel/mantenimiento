@@ -557,12 +557,11 @@ describe('detalle de viaje operativo', () => {
     })
 
     expect(wrapper.text()).toContain('Rosario → Córdoba')
-    // El detalle muestra ambos fletes con su moneda visible y sin «(ARS)» fijo.
-    expect(wrapper.text()).toContain('Flete facturación')
+    // Solo el flete del chofer: el de facturación nunca se muestra acá.
+    expect(wrapper.text()).not.toMatch(/flete (de )?facturación/i)
     expect(wrapper.text()).toContain('Flete liquidación')
-    expect(wrapper.text()).not.toContain('Flete facturación (ARS)')
     expect(wrapper.text()).not.toContain('Flete liquidación (ARS)')
-    expect(wrapper.text()).toContain('ARS $ 1.000.000,00')
+    expect(wrapper.text()).not.toContain('1.000.000,00')
     expect(wrapper.text()).toContain('ARS $ 800.000,00')
     expect(wrapper.text()).not.toContain('Facturado')
     // Con esta pantalla se liquida al chofer: ni margen ni costos de la empresa.
@@ -1127,9 +1126,10 @@ describe('detalle de viaje operativo', () => {
     await editLeg.trigger('click')
     await nextTick()
     const legForm = wrapper.get('form[action="/mantenimiento/viajes/operativos/42/tramos/9"]')
-    expect(legForm.get('input[name="flete_facturacion"]').element.value).toBe('1000000')
+    expect(legForm.find('input[name="flete_facturacion"]').exists()).toBe(false)
+    expect(legForm.find('[name="moneda"]').exists()).toBe(false)
+    expect(legForm.find('[name="cotizacion"]').exists()).toBe(false)
     expect(legForm.get('input[name="flete_liquidacion"]').element.value).toBe('800000')
-    expect(legForm.get('input[name="flete_facturacion"]').attributes('required')).toBeUndefined()
     expect(legForm.get('input[name="fecha_inicio"]').element.value).toBe('2026-10-20')
     expect(legForm.get('input[name="fecha_fin"]').element.value).toBe('2026-10-21')
     wrapper.unmount()
@@ -1231,7 +1231,8 @@ describe('detalle de viaje operativo', () => {
           }],
           totals: {
             has_legs: true, invoice_ars: null, liquidation_ars: null,
-            invoice_complete: false, liquidation_complete: false, legs_without_amounts: [1],
+            liquidation_complete: false, legs_without_amounts: [1],
+            legs_without_invoice: [1], legs_without_liquidation: [1],
             commission_ars: null, driver_percentage: 14, drivers_count: 1, multiple_drivers: false,
             fuel_amount_ars: 0, expense_amount_ars: 0,
           },
@@ -1239,14 +1240,14 @@ describe('detalle de viaje operativo', () => {
       },
     })
 
-    expect(wrapper.text()).toContain('Completá el flete de facturación y el de liquidación de los tramos 1')
+    expect(wrapper.text()).toContain('Falta el flete de facturación de los tramos 1. Pedíselo a quien tenga acceso')
     const closeButton = wrapper.findAll('button').find((button) => button.text().includes('Cerrar y generar lectura'))
     expect(closeButton.attributes('disabled')).toBeDefined()
     expect(wrapper.text()).toContain('Sin datos')
     wrapper.unmount()
   })
 
-  it('carga el flete de liquidación en pesos aunque la facturación esté en dólares', async () => {
+  it('edita la liquidación en pesos sin mostrar la facturación en dólares', async () => {
     const wrapper = mount(TripOperationsDetailPage, {
       props: {
         data: {
@@ -1277,11 +1278,8 @@ describe('detalle de viaje operativo', () => {
       },
     })
 
-    // La tabla muestra la facturación en su moneda original y el equivalente en ARS.
-    expect(wrapper.find('td[title="USD 4.700,00"]').exists()).toBe(true)
-    expect(wrapper.find('td[title="ARS $ 5.875.000,00"]').exists()).toBe(true)
-    expect(wrapper.find('[data-testid="leg-invoice-primary"]').text()).toBe('USD 4.700,00')
-    expect(wrapper.find('[data-testid="leg-invoice-ars"]').text()).toBe('ARS $ 5.875.000,00')
+    expect(wrapper.html()).not.toContain('4.700,00')
+    expect(wrapper.find('[data-testid="leg-invoice-primary"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="leg-liquidation-primary"]').text()).toBe('ARS $ 5.875.000,00')
 
     const editLeg = wrapper.findAll('button').find((button) => button.text() === 'Editar')
@@ -1289,7 +1287,7 @@ describe('detalle de viaje operativo', () => {
     await nextTick()
 
     const legForm = wrapper.get('form[action="/mantenimiento/viajes/operativos/42/tramos/9"]')
-    expect(legForm.get('select[name="moneda"]').element.value).toBe('USD')
+    expect(legForm.find('select[name="moneda"]').exists()).toBe(false)
     expect(legForm.get('select[name="moneda_liquidacion"]').element.value).toBe('ARS')
     expect(legForm.get('input[name="cotizacion_liquidacion"]').attributes('disabled')).toBeDefined()
     expect(legForm.get('input[name="flete_liquidacion"]').element.value).toBe('5875000')
@@ -1313,12 +1311,10 @@ describe('detalle de viaje operativo', () => {
     })
 
     const legForm = wrapper.get('form[action="/mantenimiento/viajes/operativos/42/tramos"]')
-    await legForm.get('select[name="moneda"]').setValue('USD')
+    await legForm.get('select[name="moneda_liquidacion"]').setValue('USD')
     await nextTick()
 
-    // Mientras la liquidación sigue a la facturación, comparte su cotización.
-    expect(legForm.get('select[name="moneda_liquidacion"]').element.value).toBe('USD')
-    expect(legForm.get('input[name="cotizacion_liquidacion"]').attributes('disabled')).toBeDefined()
+    expect(legForm.get('input[name="cotizacion_liquidacion"]').attributes('disabled')).toBeUndefined()
 
     const pesos = legForm.findAll('button').find((button) => button.text() === 'En pesos')
     await pesos.trigger('click')

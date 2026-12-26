@@ -176,12 +176,11 @@ describe('TripOperationsDetailPage · tramos', () => {
     })
 
     const headers = wrapper.find('[data-testid="trip-legs-table"] thead').text()
-    expect(headers).toContain('Flete facturación')
+    expect(headers).not.toContain('acturación')
     expect(headers).toContain('Flete liquidación')
     expect(headers).not.toContain('(ARS)')
 
-    expect(wrapper.find('[data-testid="leg-invoice-primary"]').text()).toBe('ARS $ 1.000.000,00')
-    expect(wrapper.find('[data-testid="leg-invoice-ars"]').exists()).toBe(false)
+    expect(wrapper.html()).not.toContain('1.000.000,00')
     expect(wrapper.find('[data-testid="leg-liquidation-primary"]').text()).toBe('ARS $ 800.000,00')
     expect(wrapper.find('[data-testid="leg-liquidation-ars"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="leg-basis-mode"]').text()).toBe('Monto acordado')
@@ -204,8 +203,7 @@ describe('TripOperationsDetailPage · tramos', () => {
     })
     const wrapper = mount(TripOperationsDetailPage, { props: { data } })
 
-    expect(wrapper.find('[data-testid="leg-invoice-primary"]').text()).toBe('BRL 4.970,00')
-    expect(wrapper.find('[data-testid="leg-invoice-ars"]').text()).toBe('ARS $ 1.441.300,00')
+    expect(wrapper.html()).not.toMatch(/4\.970,00|1\.441\.300,00/)
     expect(wrapper.find('[data-testid="leg-liquidation-primary"]').text()).toBe('USD 640,00')
     expect(wrapper.find('[data-testid="leg-liquidation-ars"]').text()).toBe('ARS $ 800.000,00')
     expect(wrapper.find('[data-testid="leg-basis-mode"]').text()).toBe('Monto acordado')
@@ -240,13 +238,13 @@ describe('TripOperationsDetailPage · cierre bloqueado por fechas faltantes', ()
             baseLeg({ id: 9, orden: 1, fecha_fin: null }),
             baseLeg({ id: 10, orden: 2, fecha_fin: '' }),
           ],
-          totals: { ...baseData().totals, legs_without_amounts: [2] },
+          totals: { ...baseData().totals, legs_without_amounts: [2], legs_without_invoice: [2] },
         }),
       },
     })
 
     const form = wrapper.find('[data-testid="close-trip-form"]')
-    expect(form.text()).toContain('Completá el flete de facturación y el de liquidación de los tramos 2 antes de cerrar el viaje.')
+    expect(form.text()).toContain('Falta el flete de facturación de los tramos 2.')
     expect(form.text()).toContain('Cargá la fecha de fin de todos los tramos antes de cerrar el viaje. Faltan los tramos: 1, 2.')
     expect(wrapper.find('[data-testid="close-submit"]').attributes('disabled')).toBeDefined()
     wrapper.unmount()

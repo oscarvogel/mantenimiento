@@ -53,6 +53,7 @@ const summary = (overrides = {}) => ({
       }),
     }),
   ],
+  canViewInvoiceAmounts: true,
   facturacion: { estado: 'sin_facturar', estado_label: 'Sin facturar', puede_emitir: true },
   cuentaCorriente: {
     visible: true, canFormalize: true, canOperateTrips: true,
@@ -104,6 +105,16 @@ afterEach(() => {
 const track = (wrapper) => { mounted.push(wrapper); return wrapper }
 
 describe('panel Cierre del viaje', () => {
+  it('muestra el flete de facturación solo con permiso económico', async () => {
+    const con = await mountPanel()
+    track(con.wrapper)
+    expect(con.wrapper.text()).toContain('Flete facturación')
+
+    const sin = await mountPanel(summary({ canViewInvoiceAmounts: false }))
+    track(sin.wrapper)
+    expect(sin.wrapper.text()).not.toContain('Flete facturación')
+  })
+
   it('consulta el cierre del viaje y muestra la guía de pendientes', async () => {
     const { wrapper, fetchMock } = await mountPanel()
     track(wrapper)

@@ -300,6 +300,30 @@ final class UpdateTripLegTest extends TestCase
         self::assertSame(1_500_000.0, $legs->updated->invoice()->amount());
     }
 
+    public function testKeepsTheStoredInvoiceWhenTheTripScreenDoesNotSendIt(): void
+    {
+        $legs = new UpdateLegRepositoryFake();
+        $handler = new UpdateTripLeg(
+            new UpdateLegTripRepositoryFake(Trip::EN_CURSO),
+            $legs,
+            new UpdateLegDirectoryFake(),
+            new UpdateLegLocalityFake(),
+            new UpdateLegUnitOfWorkFake(),
+            new TramoComprometido(new InMemoryEstadoFacturacionDeViaje()),
+            new UpdateLegCommercialLookupFake(new TripLegCommercialData(3, 'Rosario', 'Córdoba', 1, 2, null, null, 'USD', 1530.0, 2800.0)),
+        );
+
+        $handler->execute($this->actor(), new UpdateTripLegCommand(9, AddTripLegCommand::fromInput([
+            'viaje_id' => 55, 'localidad_origen_id' => 1, 'localidad_destino_id' => 2, 'cliente_id' => 3,
+            'moneda_liquidacion' => 'ARS', 'modo_liquidacion' => 'MONTO_ACORDADO', 'flete_liquidacion' => '750000',
+        ])));
+
+        self::assertSame(2800.0, $legs->updated?->invoice()->amount());
+        self::assertSame('USD', $legs->updated->invoice()->currency());
+        self::assertSame(1530.0, $legs->updated->invoice()->exchangeRate());
+        self::assertSame(750_000.0, $legs->updated->liquidation()->amount());
+    }
+
     private function storedCommercial(): TripLegCommercialData
     {
         return new TripLegCommercialData(

@@ -1,5 +1,5 @@
 <script setup>
-import { secondaryButton } from '../../ui/buttons.js'
+import { primaryButton, secondaryButton } from '../../ui/buttons.js'
 import * as format from '../../ui/format.js'
 /**
  * Resultado del viaje para la empresa.
@@ -7,11 +7,13 @@ import * as format from '../../ui/format.js'
  * La pantalla del viaje se usa para liquidar con el chofer y no muestra el
  * margen ni los costos de la empresa. Esos valores están acá: facturación,
  * costo operativo, costos asignados y sin asignar, margen e indicadores por km.
+ * El flete de facturación de cada tramo también se carga desde acá.
  */
-import { computed } from 'vue'
+import { computed, nextTick, ref } from 'vue'
 import { ArrowDownTrayIcon } from '@heroicons/vue/24/outline'
 import PageHeading from './components/PageHeading.vue'
 import PanelCard from './components/PanelCard.vue'
+import { fieldClass } from './helpers.js'
 import { legAmountDisplay } from './legAmountDisplay.js'
 
 const props = defineProps({ data: { type: Object, required: true } })
@@ -29,6 +31,29 @@ const marginTone = (value) => (value === null || value === undefined ? 'text-ink
 const pct = (value) => (value === null || value === undefined ? 'Sin datos suficientes' : `${String(value).replace('.', ',')} %`)
 const legInvoiceDisplay = (leg) => legAmountDisplay(leg, 'invoice')
 const legLiquidationDisplay = (leg) => legAmountDisplay(leg, 'liquidation')
+
+const csrf = computed(() => props.data.csrf ?? { name: 'csrf_test_name', hash: '' })
+const currencies = computed(() => (props.data.options?.currencies?.length ? props.data.options.currencies : [{ code: 'ARS', label: 'Peso argentino' }]))
+const canEditLegInvoice = (leg) => Boolean(props.data.canEditInvoice && props.data.links?.legsBase) && !leg.facturacion?.comprobante_id
+const invoiceDialog = ref(null)
+const invoiceDraft = ref(null)
+const openInvoice = (leg) => {
+  const currency = leg.moneda || 'ARS'
+  invoiceDraft.value = {
+    id: leg.id,
+    title: `${leg.orden}. ${leg.origen} → ${leg.destino}`,
+    isNew: leg.flete_facturacion === null || leg.flete_facturacion === undefined,
+    amount: leg.flete_facturacion ?? '',
+    currency,
+    rate: currency === 'ARS' ? '1' : (leg.cotizacion ?? ''),
+    reason: '',
+  }
+  nextTick(() => invoiceDialog.value?.showModal())
+}
+const setInvoiceCurrency = () => {
+  const code = invoiceDraft.value.currency
+  invoiceDraft.value.rate = code === 'ARS' ? '1' : String(currencies.value.find((currency) => currency.code === code)?.rate ?? '')
+}
 
 const missingNote = computed(() => {
   if (!totals.value.has_legs) return 'El viaje todavía no tiene tramos: no hay facturación ni margen para calcular.'
@@ -126,6 +151,7 @@ const indicators = computed(() => [
               <td class="px-3 py-2 text-right text-ink" data-testid="company-leg-invoice-cell">
                 <span class="block" data-testid="company-leg-invoice-primary">{{ legInvoiceDisplay(leg).primary }}</span>
                 <span v-if="legInvoiceDisplay(leg).secondary" class="block text-xs font-normal text-ink-muted" data-testid="company-leg-invoice-ars">{{ legInvoiceDisplay(leg).secondary }}</span>
+                <button v-if="canEditLegInvoice(leg)" type="button" aria-haspopup="dialog" class="mt-1 text-xs font-semibold text-primary hover:text-primary-hover" :data-testid="`company-leg-invoice-edit-${leg.id}`" @click="openInvoice(leg)">{{ leg.flete_facturacion === null || leg.flete_facturacion === undefined ? 'Cargar flete' : 'Editar flete' }}</button>
               </td>
               <td class="px-3 py-2 text-right text-ink-muted" data-testid="company-leg-liquidation-cell">
                 <span class="block" data-testid="company-leg-liquidation-primary">{{ legLiquidationDisplay(leg).primary }}</span>
@@ -140,5 +166,38 @@ const indicators = computed(() => [
         </table>
       </div>
     </PanelCard>
+
+    <dialog v-if="data.canEditInvoice" ref="invoiceDialog" aria-labelledby="company-invoice-title" class="m-auto w-[min(32rem,calc(100vw-2rem))] max-h-[calc(100vh-2rem)] overflow-y-auto rounded-card bg-surface-raised p-0 text-ink shadow-xl backdrop:bg-black/60" @close="invoiceDraft = null" @click.self="invoiceDialog?.close()">
+      <form v-if="invoiceDraft" method="post" :action="`${data.links.legsBase}${invoiceDraft.id}/flete-facturacion`" class="p-5 sm:p-6" data-testid="company-invoice-form">
+        <input type="hidden" :name="csrf.name" :value="csrf.hash" />
+        <h2 id="company-invoice-title" class="text-lg font-bold text-ink">{{ invoiceDraft.isNew ? 'Cargar' : 'Editar' }} flete de facturación</h2>
+        <p class="mt-1 text-sm text-ink-muted">{{ invoiceDraft.title }}. No cambia la liquidación del chofer.</p>
+        <div class="mt-5 grid gap-4 sm:grid-cols-2">
+          <label class="block sm:col-span-2">
+            <span class="mb-1.5 block text-sm font-semibold text-ink">Flete de facturación ({{ invoiceDraft.currency }})</span>
+            <input v-model="invoiceDraft.amount" type="number" name="flete_facturacion" min="0" step="0.01" required :class="fieldClass" />
+          </label>
+          <label class="block">
+            <span class="mb-1.5 block text-sm font-semibold text-ink">Moneda</span>
+            <select v-model="invoiceDraft.currency" name="moneda" required :class="fieldClass" @change="setInvoiceCurrency">
+              <option v-for="currency in currencies" :key="currency.code" :value="currency.code">{{ currency.code }} · {{ currency.label }}</option>
+            </select>
+          </label>
+          <label class="block">
+            <span class="mb-1.5 block text-sm font-semibold text-ink">Cotización a ARS</span>
+            <input v-model="invoiceDraft.rate" type="number" name="cotizacion" min="0.000001" step="0.000001" :required="invoiceDraft.currency !== 'ARS'" :disabled="invoiceDraft.currency === 'ARS'" :class="fieldClass" />
+          </label>
+          <label v-if="data.invoiceReasonRequired" class="block sm:col-span-2">
+            <span class="mb-1.5 block text-sm font-semibold text-ink">Motivo de la corrección</span>
+            <input v-model="invoiceDraft.reason" type="text" name="motivo_correccion" minlength="5" maxlength="255" required :class="fieldClass" />
+            <span class="mt-1.5 block text-xs text-ink-muted">El viaje está finalizado: el cambio queda auditado con este motivo.</span>
+          </label>
+        </div>
+        <div class="mt-5 flex flex-wrap justify-end gap-2 border-t border-border-subtle pt-4">
+          <button type="button" :class="secondaryButton" @click="invoiceDialog?.close()">Volver</button>
+          <button type="submit" :class="primaryButton">Guardar flete</button>
+        </div>
+      </form>
+    </dialog>
   </div>
 </template>

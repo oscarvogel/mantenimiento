@@ -45,10 +45,14 @@ final class GetTripClosingSummary
             ? $this->accountState->legsForTrip($companyId, $branchIds, $tripId)
             : [];
 
+        // El flete de facturación es de la empresa: sin permiso económico no sale
+        // del servidor (decisión del cliente, 26/12/2026).
+        $canViewInvoice = GetTripCompanyResult::canView($actor);
+
         $legs = [];
         foreach ($detail['legs'] ?? [] as $leg) {
             $legId = (int) $leg['id'];
-            $legs[] = [
+            $row = [
                 'id' => $legId,
                 'orden' => (int) ($leg['orden'] ?? 0),
                 'origen' => $leg['origen'] ?? null,
@@ -70,6 +74,9 @@ final class GetTripClosingSummary
                     ? $this->accountRow($accountLegs[$legId] ?? null, $canFormalize)
                     : null,
             ];
+            $legs[] = $canViewInvoice
+                ? $row
+                : array_diff_key($row, array_flip(OperationalTripOperatorView::INVOICE_LEG_FIELDS));
         }
 
         $tractor = null;
@@ -101,6 +108,7 @@ final class GetTripClosingSummary
 
         return [
             'canCompleteLegEndDate' => $canCompleteLegEndDate,
+            'canViewInvoiceAmounts' => $canViewInvoice,
             'trip' => [
                 'id' => (int) ($trip['id'] ?? $tripId),
                 'numero' => (int) ($trip['numero'] ?? 0),
@@ -149,6 +157,9 @@ final class GetTripClosingSummary
             ],
             'links' => [
                 'legsBase' => base_url('viajes/cierre-comercial/tramos/'),
+                'companyResult' => ($detail['canViewCompanyResult'] ?? false)
+                    ? base_url('viajes/operativos/' . $tripId . '/resultado-empresa')
+                    : null,
                 'operationalLegsBase' => base_url('viajes/operativos/' . $tripId . '/tramos/'),
                 'markSettlementPaid' => base_url('viajes/operativos/' . $tripId . '/liquidacion/pagar'),
                 'voidSettlementPayment' => base_url('viajes/operativos/' . $tripId . '/liquidacion/revertir'),

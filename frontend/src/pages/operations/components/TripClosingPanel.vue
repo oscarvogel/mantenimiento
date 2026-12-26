@@ -50,6 +50,8 @@ const settlement = computed(() => summary.value?.settlement ?? {})
 const canFormalize = computed(() => Boolean(cuenta.value.canFormalize))
 
 // Facturación: mismas reglas que el detalle (un cliente por factura).
+// Sin permiso económico el servidor no manda el flete de facturación.
+const canViewInvoiceAmounts = computed(() => Boolean(summary.value?.canViewInvoiceAmounts))
 const canInvoice = computed(() => Boolean(facturacion.value?.puede_emitir && links.value.billingCreate))
 const tramosSeleccionados = computed(() => legs.value.filter((leg) => Boolean(seleccion[leg.id])))
 const puedeSeleccionarLeg = (leg) => puedeSeleccionarAhora(leg, tramosSeleccionados.value)
@@ -181,10 +183,11 @@ const pendientes = computed(() => {
         testid: 'closing-pending-action-facturacion',
         tone: 'secondary',
       }
-    } else if (current.facturacion?.puede_emitir && props.detailHref) {
+    } else if (current.facturacion?.puede_emitir && (links.value.companyResult || props.detailHref)) {
       item.action = {
         label: 'Revisar los tramos',
-        href: detailWithSection('#viaje-tramos'),
+        // El flete de facturación se carga en «Resultado para la empresa».
+        href: links.value.companyResult || detailWithSection('#viaje-tramos'),
         testid: 'closing-pending-action-facturacion',
         tone: 'secondary',
       }
@@ -374,7 +377,7 @@ const settlementModalData = computed(() => ({
                       <th v-if="canInvoice" class="px-3 py-2 text-center">Facturar</th>
                       <th class="px-3 py-2">Recorrido</th>
                       <th class="px-3 py-2">Cliente</th>
-                      <th class="px-3 py-2 text-right">Flete facturación</th>
+                      <th v-if="canViewInvoiceAmounts" class="px-3 py-2 text-right">Flete facturación</th>
                       <th class="px-3 py-2">Estado</th>
                     </tr>
                   </thead>
@@ -400,7 +403,7 @@ const settlementModalData = computed(() => ({
                         </p>
                       </td>
                       <td class="px-3 py-2 text-ink-muted">{{ leg.cliente ?? 'Sin cliente' }}</td>
-                      <td class="px-3 py-2 text-right text-ink">{{ moneyOrDash(leg.flete_facturacion_ars) }}</td>
+                      <td v-if="canViewInvoiceAmounts" class="px-3 py-2 text-right text-ink">{{ moneyOrDash(leg.flete_facturacion_ars) }}</td>
                       <td class="px-3 py-2 text-xs">
                         <form
                           v-if="showsEndDateForm(leg)"
