@@ -301,6 +301,8 @@ $routes->get('telemetria', 'Telemetria::flota', ['filter' => 'permission:equipos
     $routes->get('facturacion/exportacion/parametros', 'FacturacionComprobantes::exportParameters', ['filter' => ['auth', 'permission:facturacion.emitir']]);
     $routes->post('facturacion', 'FacturacionComprobantes::store', ['filter' => ['auth', 'permission:facturacion.emitir']]);
     $routes->post('facturacion/(:num)/consultar', 'FacturacionComprobantes::refresh/$1', ['filter' => ['auth', 'permission:facturacion.emitir']]);
+    $routes->post('facturacion/(:num)/reintentar', 'FacturacionComprobantes::retry/$1', ['filter' => ['auth', 'permission:facturacion.emitir']]);
+    $routes->post('facturacion/(:num)/descartar', 'FacturacionComprobantes::discard/$1', ['filter' => ['auth', 'permission:facturacion.emitir']]);
     $routes->get('facturacion/(:num)/imprimir', 'FacturacionComprobantes::printPdf/$1', ['filter' => ['auth', 'permission:facturacion.imprimir']]);
     // Configuración (H4): conexión con el Portal Vogel, emisor fiscal y
     // alícuotas estándar. Son rutas literales y van antes de `(:num)`.

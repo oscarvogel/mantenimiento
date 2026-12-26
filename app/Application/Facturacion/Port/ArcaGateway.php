@@ -36,7 +36,25 @@ use App\Application\Facturacion\ComprobanteParaAutorizar;
  * `ArcaUnavailableException`, consultar por la misma referencia con
  * `statusByReference()`. Si el resultado es `ERROR` (el portal fallo sin
  * emitir: no hay CAE), se puede emitir de nuevo con una referencia nueva.
- * Si es `PENDIENTE`, esperar y volver a consultar. **Nunca** emitir con otra
+ * Si es `PENDIENTE`, hay que mirar el codigo:
+ *
+ * - `NO_RECIBIDA`: el portal nunca registro el pedido (404 con
+ *   `detail.status = no_recibida`). Reintentar con la misma referencia es
+ *   seguro.
+ * - `EMISION_INCIERTA`: el portal reservo numero (`cbte_nro`) o respondio 409
+ *   con `EMISION_ESTADO_INCIERTO` (normalizado a `EMISION_INCIERTA`). ARCA
+ *   pudo haber autorizado: nunca liberar los tramos ni emitir con otra
+ *   referencia.
+ * - `EMISION_EN_PROCESO`: el portal respondio 409 porque todavia esta
+ *   procesando la referencia; conserva su propio codigo. Tampoco se libera
+ *   ningun tramo ni se emite con otra referencia.
+ * - `REFERENCIA_INCONSISTENTE`: la referencia no coincide con el comprobante
+ *   guardado en el portal; nunca se reenvia.
+ *
+ * Cualquier otro 404 no prueba que el comprobante no se haya recibido: el
+ * adaptador lo informa como `ArcaUnavailableException` (URL o proxy mal
+ * configurado). Un resultado con `environment` distinto al ambiente de la
+ * conexion es `ArcaConfigurationException`. **Nunca** emitir con otra
  * referencia mientras el estado sea incierto, porque eso generaria un
  * segundo CAE para el mismo hecho.
  */

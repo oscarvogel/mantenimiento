@@ -61,7 +61,17 @@ final class AplicadorResultadoArca
 
             case AutorizacionResult::ESTADO_PENDIENTE:
                 if ($actual === Comprobante::PENDIENTE) {
-                    return false;
+                    // PENDIENTE sobre PENDIENTE solo agrega una novedad cuando
+                    // cambia el código conocido. El barrido automático no debe
+                    // llenar el historial con repeticiones iguales.
+                    $ultimoCodigo = $comprobante->ultimoEstado()?->codigo();
+                    if ($codigo === null || $codigo === $ultimoCodigo) {
+                        return false;
+                    }
+
+                    $comprobante->registrarNovedadPendiente($codigo, $detalle, $ahora);
+
+                    return true;
                 }
 
                 $comprobante->marcarPendiente($codigo, $detalle, $ahora);

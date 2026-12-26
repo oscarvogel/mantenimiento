@@ -67,6 +67,32 @@ final class ReconciliarComprobantesPendientesTest extends TestCase
         self::assertSame([], $arca->authorizeCalls);
     }
 
+    public function testErrorConNumeroEnElBarridoSiguePendienteYNoRepiteNovedadesNiLlamaAuthorize(): void
+    {
+        $repositorio = new InMemoryComprobanteRepository();
+        $id = $repositorio->createDraft($this->comprobantePendiente(7, 'ref-incierta', 15));
+        $vinculos = new InMemoryComprobanteViajeRepository();
+        $vinculos->sembrar(7, $id, 11);
+
+        $arca = new GuionArcaGateway();
+        $arca->encolarConsulta($this->incierta());
+        $arca->encolarConsulta($this->incierta());
+        $caso = $this->caso($repositorio, $arca, $vinculos);
+
+        $caso->execute();
+        $guardados = $repositorio->saveCalls;
+        $historial = count($repositorio->findForUpdate(7, $id)?->historial() ?? []);
+
+        $caso->execute();
+
+        self::assertSame(Comprobante::PENDIENTE, $repositorio->findForUpdate(7, $id)?->estado());
+        self::assertSame($guardados, $repositorio->saveCalls, 'El barrido repetido no agrega novedades iguales.');
+        self::assertSame($historial, count($repositorio->findForUpdate(7, $id)?->historial() ?? []));
+        self::assertSame(0, $vinculos->liberaciones);
+        self::assertCount(1, $vinculos->links());
+        self::assertSame([], $arca->authorizeCalls);
+    }
+
     public function testUnPendienteAutorizadoPasaAAutorizadoYConservaElVinculo(): void
     {
         $repositorio = new InMemoryComprobanteRepository();
@@ -248,6 +274,17 @@ final class ReconciliarComprobantesPendientesTest extends TestCase
             caeVencimiento: new DateTimeImmutable('2027-01-01'),
             estado: AutorizacionResult::ESTADO_AUTORIZADO,
             numero: 42,
+            referenciaExterna: 'ref-1',
+        );
+    }
+
+    private function incierta(): AutorizacionResult
+    {
+        return new AutorizacionResult(
+            aprobado: false,
+            codigo: AutorizacionResult::CODIGO_EMISION_INCIERTA,
+            mensaje: 'El portal informó un error con un número reservado.',
+            estado: AutorizacionResult::ESTADO_PENDIENTE,
             referenciaExterna: 'ref-1',
         );
     }

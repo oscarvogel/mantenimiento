@@ -84,6 +84,16 @@ final class VogelPortalArcaGateway implements ArcaGateway, ExportacionParametros
             );
         }
 
+        if ($statusCode === 404) {
+            if ($this->esNoRecibida($body)) {
+                return $this->noRecibida($comprobante->externalReference);
+            }
+
+            throw new ArcaUnavailableException(
+                'El portal respondio 404 sin informar que no hubiera recibido la emision. Revisá la URL o el proxy configurado; no se puede asegurar que ARCA no la haya recibido.'
+            );
+        }
+
         if (in_array($statusCode, [400, 401, 403], true)) {
             throw new ArcaConfigurationException($this->configMessage($statusCode, $body, $connection->apiKey));
         }
@@ -116,21 +126,18 @@ final class VogelPortalArcaGateway implements ArcaGateway, ExportacionParametros
         $statusCode = $response->getStatusCode();
         $body = $this->decode((string) $response->getBody());
 
+        $this->assertAmbienteRespuesta($body, $connection);
+
         if ($statusCode === 404) {
-            // La emision pudo no haber llegado: no es un error, es "pendiente
-            // de que exista" y el caller decide si reintenta con la misma
-            // referencia.
-            return new AutorizacionResult(
-                false,
-                null,
-                null,
-                null,
-                'El portal no tiene un comprobante con esa referencia.',
-                AutorizacionResult::ESTADO_PENDIENTE,
-                null,
-                $externalReference,
-                [],
-            );
+            if (! $this->esNoRecibida($body)) {
+                throw new ArcaUnavailableException(
+                    'El portal respondio 404 sin informar que no hubiera recibido la referencia. Revisá la URL o el proxy configurado; no se puede asegurar que ARCA no la haya recibido.'
+                );
+            }
+
+            // El portal confirma que nunca registro el pedido: es seguro
+            // reenviar con la misma referencia.
+            return $this->noRecibida($externalReference);
         }
 
         if ($statusCode === 409) {
@@ -573,7 +580,7 @@ final class VogelPortalArcaGateway implements ArcaGateway, ExportacionParametros
             false,
             null,
             null,
-            $this->portalCode($body, $apiKey),
+            $this->codigoPendiente($body, $apiKey),
             $this->portalMessage($body, $apiKey) ?? $mensaje ?? 'El comprobante esta pendiente de procesamiento.',
             AutorizacionResult::ESTADO_PENDIENTE,
             null,
@@ -582,18 +589,65 @@ final class VogelPortalArcaGateway implements ArcaGateway, ExportacionParametros
         );
     }
 
+    private function noRecibida(string $referenciaExterna): AutorizacionResult
+    {
+        return new AutorizacionResult(
+            false,
+            null,
+            null,
+            AutorizacionResult::CODIGO_NO_RECIBIDA,
+            'El portal no tiene un comprobante con esa referencia.',
+            AutorizacionResult::ESTADO_PENDIENTE,
+            null,
+            $referenciaExterna,
+            [],
+        );
+    }
+
+    /** @param array<string,mixed>|null $body */
+    private function esNoRecibida(?array $body): bool
+    {
+        $detail = $body['detail'] ?? null;
+        if (! is_array($detail)) {
+            return false;
+        }
+
+        return strtolower(trim((string) ($detail['status'] ?? ''))) === 'no_recibida';
+    }
+
     /**
-     * Error del portal sin CAE (`status: "error"`, p. ej. `AFIP_NO_DISPONIBLE`):
-     * es un resultado con certeza de que esa referencia no emitio nada. No
-     * se distingue de una caida en el transporte conservandolo como
-     * excepcion: como resultado, el caller sabe que puede emitir de nuevo
-     * con una referencia nueva porque no hay CAE.
+     * Error del portal (`status: "error"`, p. ej. `AFIP_NO_DISPONIBLE`).
+     *
+     * Solo cuando no trae `cbte_nro` es un resultado con certeza de que esa
+     * referencia no emitio nada: como `ERROR` definitivo, el caller puede
+     * emitir de nuevo con una referencia nueva. Si trae `cbte_nro` numerico,
+     * el portal reservo numero y ARCA pudo haber autorizado: se devuelve
+     * PENDIENTE con codigo `EMISION_INCIERTA` y no se libera ningun tramo.
      *
      * @param array<string, mixed>|null $body
      */
     private function errorResult(?array $body, string $referenciaExterna, string $apiKey): AutorizacionResult
     {
         $body ??= [];
+        $numero = $body['cbte_nro'] ?? null;
+
+        if ($numero !== null && is_numeric($numero)) {
+            // El portal reservo un numero antes de fallar: ARCA pudo haber
+            // autorizado. No es un ERROR definitivo: el comprobante sigue
+            // PENDIENTE y no se libera ningun tramo.
+            return new AutorizacionResult(
+                false,
+                null,
+                null,
+                AutorizacionResult::CODIGO_EMISION_INCIERTA,
+                $this->portalMessage($body, $apiKey)
+                    ?? 'El portal informo un error con un numero reservado: ARCA pudo haber autorizado el comprobante.',
+                AutorizacionResult::ESTADO_PENDIENTE,
+                null,
+                $referenciaExterna,
+                $this->observaciones($body, $apiKey),
+            );
+        }
 
         return new AutorizacionResult(
             false,
@@ -659,7 +713,55 @@ final class VogelPortalArcaGateway implements ArcaGateway, ExportacionParametros
             }
         }
 
+        $detail = $body['detail'] ?? null;
+        if (is_array($detail)) {
+            foreach (['error_code', 'codigo', 'code', 'status'] as $key) {
+                if (isset($detail[$key]) && is_scalar($detail[$key]) && trim((string) $detail[$key]) !== '') {
+                    return $this->sanitize((string) $detail[$key], $apiKey);
+                }
+            }
+        }
+
         return null;
+    }
+
+    /** @param array<string, mixed> $body */
+    private function codigoPendiente(array $body, string $apiKey): ?string
+    {
+        $codigo = $this->portalCode($body, $apiKey);
+        if ($codigo === null) {
+            return null;
+        }
+
+        $codigo = trim($codigo);
+        if ($codigo === '') {
+            return null;
+        }
+
+        if ($codigo === AutorizacionResult::CODIGO_EMISION_ESTADO_INCIERTO) {
+            $codigo = AutorizacionResult::CODIGO_EMISION_INCIERTA;
+        }
+
+        return mb_substr($codigo, 0, 20);
+    }
+
+    /** @param array<string, mixed>|null $body */
+    private function assertAmbienteRespuesta(?array $body, FacturacionConnection $connection): void
+    {
+        if ($body === null || ! isset($body['environment']) || ! is_scalar($body['environment'])) {
+            return;
+        }
+
+        $ambienteRespuesta = strtolower(trim((string) $body['environment']));
+        if ($ambienteRespuesta === '') {
+            return;
+        }
+
+        if ($ambienteRespuesta !== strtolower(trim($connection->ambiente))) {
+            throw new ArcaConfigurationException(
+                'El ambiente del comprobante consultado (' . $ambienteRespuesta . ') no coincide con el ambiente configurado en la conexion de la empresa (' . $connection->ambiente . ').'
+            );
+        }
     }
 
     /** @param array<string, mixed> $body */

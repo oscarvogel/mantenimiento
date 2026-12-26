@@ -263,6 +263,131 @@ describe('ficha de comprobante', () => {
     expect(wrapper.text()).toContain('Bonificación USD 10,00')
   })
 
+  it('en pendiente no recibido ofrece reintentar y descartar con motivo obligatorio', () => {
+    const wrapper = mount(ComprobanteFichaPage, {
+      props: {
+        data: data({
+          estado: 'PENDIENTE',
+          cae: null,
+          puedeConsultar: true,
+          puedeReintentar: true,
+          puedeDescartar: true,
+          codigo_resultado: 'NO_RECIBIDA',
+          ambiente: 'produccion',
+          imp_total: '121.00',
+          reimpresionDisponible: false,
+          resultado: { titulo: 'La emisión quedó pendiente', detalle: 'El portal no tiene el comprobante.', codigo: 'NO_RECIBIDA' },
+        }),
+      },
+    })
+
+    expect(wrapper.get('[data-testid="pendiente-mensaje"]').text()).toBe('La factura no llegó a ARCA. Podés reintentarla o descartarla.')
+    const reintentar = wrapper.get('[data-testid="reintentar-emision"]')
+    expect(reintentar.attributes('action')).toBe('/mantenimiento/facturacion/2/reintentar')
+    expect(reintentar.attributes('data-confirm')).toBeDefined()
+    const confirmacion = reintentar.attributes('data-confirm-text')
+    expect(confirmacion).toContain('Factura C')
+    expect(confirmacion).toContain('Acme S.A.')
+    expect(confirmacion).toContain('ARS 121,00')
+    expect(confirmacion).toContain('producción')
+    expect(confirmacion).toContain('factura real')
+
+    const descartar = wrapper.get('[data-testid="descartar-form"]')
+    expect(descartar.attributes('action')).toBe('/mantenimiento/facturacion/2/descartar')
+    const motivo = wrapper.get('[data-testid="descartar-motivo"]')
+    expect(motivo.attributes('name')).toBe('motivo')
+    expect(motivo.attributes('required')).toBeDefined()
+    expect(motivo.attributes('minlength')).toBe('5')
+    expect(motivo.attributes('maxlength')).toBe('255')
+  })
+
+  it('en pendiente incierto avisa que ARCA pudo autorizar y no ofrece descartar', () => {
+    const wrapper = mount(ComprobanteFichaPage, {
+      props: {
+        data: data({
+          estado: 'PENDIENTE',
+          cae: null,
+          puedeConsultar: true,
+          puedeReintentar: true,
+          puedeDescartar: false,
+          codigo_resultado: 'EMISION_INCIERTA',
+          ambiente: 'homologacion',
+          reimpresionDisponible: false,
+          resultado: { titulo: 'La emisión quedó pendiente', detalle: 'ARCA pudo haberla autorizado.', codigo: 'EMISION_INCIERTA' },
+        }),
+      },
+    })
+
+    expect(wrapper.get('[data-testid="pendiente-mensaje"]').text()).toBe(
+      'ARCA pudo haberla autorizado. No hagas otra factura por este viaje. Reintentá: el sistema comprueba antes de emitir. Si sigue igual, verificá el comprobante en ARCA.',
+    )
+    expect(wrapper.find('[data-testid="reintentar-emision"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="descartar-form"]').exists()).toBe(false)
+    expect(wrapper.get('[data-testid="reintentar-emision"]').attributes('data-confirm-text')).toContain('homologación')
+  })
+
+  it('en pendiente sin código pide consultar el estado en unos minutos', () => {
+    const wrapper = mount(ComprobanteFichaPage, {
+      props: {
+        data: data({
+          estado: 'PENDIENTE',
+          cae: null,
+          puedeConsultar: true,
+          puedeReintentar: false,
+          puedeDescartar: false,
+          reimpresionDisponible: false,
+          resultado: { titulo: 'La emisión quedó pendiente', detalle: 'El portal está procesando.', codigo: '' },
+        }),
+      },
+    })
+
+    expect(wrapper.get('[data-testid="pendiente-mensaje"]').text()).toBe(
+      'Todavía se está procesando. Consultá el estado en unos minutos; si sigue igual después de 10, reintentá la emisión.',
+    )
+    expect(wrapper.find('[data-testid="reintentar-emision"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="descartar-form"]').exists()).toBe(false)
+  })
+
+  it('en pendiente con salidas titula la sección Qué podés hacer', () => {
+    const wrapper = mount(ComprobanteFichaPage, {
+      props: {
+        data: data({
+          estado: 'PENDIENTE',
+          cae: null,
+          puedeConsultar: true,
+          puedeReintentar: true,
+          puedeDescartar: false,
+          codigo_resultado: 'EMISION_INCIERTA',
+          ambiente: 'homologacion',
+          reimpresionDisponible: false,
+          resultado: { titulo: 'La emisión quedó pendiente', detalle: 'ARCA pudo haberla autorizado.', codigo: 'EMISION_INCIERTA' },
+        }),
+      },
+    })
+
+    expect(wrapper.get('[data-testid="pendiente-salida"]').text()).toContain('Qué podés hacer')
+    expect(wrapper.get('[data-testid="pendiente-salida"]').text()).not.toContain('Salida del comprobante pendiente')
+  })
+
+  it('muestra el descarte como comprobante descartado con su motivo', () => {
+    const wrapper = mount(ComprobanteFichaPage, {
+      props: {
+        data: data({
+          estado: 'ERROR',
+          cae: null,
+          reimpresionDisponible: false,
+          codigo_resultado: 'DESCARTADO',
+          resultado: { titulo: 'Comprobante descartado', detalle: 'Se cargó dos veces el mismo viaje.', codigo: 'DESCARTADO' },
+          historial: [{ id: 2, estado: 'ERROR', codigo: 'DESCARTADO', detalle: 'Se cargó dos veces el mismo viaje.', fecha: '2026-12-11 10:11:00' }],
+        }),
+      },
+    })
+
+    const resultado = wrapper.get('[data-testid="resultado-arca"]')
+    expect(resultado.text()).toContain('Comprobante descartado')
+    expect(resultado.text()).toContain('Se cargó dos veces el mismo viaje.')
+  })
+
   it('omite fecha de pago y permiso en la ficha de exportación cuando no vienen', () => {
     const wrapper = mount(ComprobanteFichaPage, {
       props: {

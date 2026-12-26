@@ -26,6 +26,24 @@ final readonly class AutorizacionResult
     public const ESTADO_PENDIENTE = 'PENDIENTE';
     public const ESTADO_ERROR = 'ERROR';
 
+    /** El portal nunca recibió el pedido: reintentar con la misma referencia es seguro. */
+    public const CODIGO_NO_RECIBIDA = 'NO_RECIBIDA';
+
+    /** El portal reservó número: ARCA pudo haber autorizado. No se libera nada. */
+    public const CODIGO_EMISION_INCIERTA = 'EMISION_INCIERTA';
+
+    /** El portal todavía está procesando la emisión de esta referencia. */
+    public const CODIGO_EMISION_EN_PROCESO = 'EMISION_EN_PROCESO';
+
+    /** Código original del portal para el estado incierto; se normaliza a EMISION_INCIERTA. */
+    public const CODIGO_EMISION_ESTADO_INCIERTO = 'EMISION_ESTADO_INCIERTO';
+
+    /** Código local del comprobante pendiente descartado por el operador. */
+    public const CODIGO_DESCARTADO = 'DESCARTADO';
+
+    /** Código del portal cuando la referencia no coincide con el comprobante guardado: nunca se reenvía. */
+    public const CODIGO_REFERENCIA_INCONSISTENTE = 'REFERENCIA_INCONSISTENTE';
+
     /** @var string Estado del comprobante: AUTORIZADO, RECHAZADO, PENDIENTE o ERROR. */
     public string $estado;
 

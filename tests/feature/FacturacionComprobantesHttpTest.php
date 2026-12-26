@@ -10,6 +10,7 @@ use App\Application\Facturacion\AutorizacionResult;
 use App\Application\Facturacion\BuscarClientesFacturacion;
 use App\Application\Facturacion\ComprobanteParaAutorizar;
 use App\Application\Facturacion\ConsultarEstadoComprobante;
+use App\Application\Facturacion\DescartarComprobantePendiente;
 use App\Application\Facturacion\EmitirComprobante;
 use App\Application\Facturacion\EmitirFacturaDeViaje;
 use App\Application\Facturacion\GetComprobanteFicha;
@@ -23,6 +24,7 @@ use App\Application\Facturacion\Port\ComprobantePdfRenderer;
 use App\Application\Facturacion\Port\ExportacionParametrosReader;
 use App\Application\Facturacion\PrepararEmisionComprobante;
 use App\Application\Facturacion\PrepararFacturaDeViajeForm;
+use App\Application\Facturacion\ReintentarEmisionComprobante;
 use App\Application\Trips\GetOperationalTrip;
 use App\Application\Trips\OperationalTripFilters;
 use App\Application\Trips\Port\OperationalTripReadModel;
@@ -94,6 +96,25 @@ final class FacturacionComprobantesHttpTest extends CIUnitTestCase
             new AplicadorResultadoArca(),
             $this->vinculos,
         ));
+        Services::injectMock('reintentarEmisionComprobante', new ReintentarEmisionComprobante(
+            new CodeIgniterComprobanteRepository($this->database),
+            new CodeIgniterClienteFiscalReader($this->database),
+            new CodeIgniterFacturacionUnitOfWork($this->database),
+            new SystemFacturacionClock(),
+            $this->gateway,
+            new AplicadorResultadoArca(),
+            new CodeIgniterAuditTrail($this->database),
+            $this->vinculos,
+        ));
+        Services::injectMock('descartarComprobantePendiente', new DescartarComprobantePendiente(
+            new CodeIgniterComprobanteRepository($this->database),
+            new CodeIgniterFacturacionUnitOfWork($this->database),
+            new SystemFacturacionClock(),
+            $this->gateway,
+            new AplicadorResultadoArca(),
+            new CodeIgniterAuditTrail($this->database),
+            $this->vinculos,
+        ));
         Services::injectMock('prepararFacturaDeViajeForm', new PrepararFacturaDeViajeForm(
             new CodeIgniterTramoFacturableReader($this->database),
             new CodeIgniterComprobanteReadModel($this->database),
@@ -160,6 +181,8 @@ final class FacturacionComprobantesHttpTest extends CIUnitTestCase
             "get('facturacion/exportacion/parametros'" => 'facturacion.emitir',
             "post('facturacion'" => 'facturacion.emitir',
             "post('facturacion/(:num)/consultar'" => 'facturacion.emitir',
+            "post('facturacion/(:num)/reintentar'" => 'facturacion.emitir',
+            "post('facturacion/(:num)/descartar'" => 'facturacion.emitir',
             "get('facturacion/(:num)/imprimir'" => 'facturacion.imprimir',
             "get('facturacion/(:num)'" => 'facturacion.ver',
         ];
@@ -555,6 +578,313 @@ final class FacturacionComprobantesHttpTest extends CIUnitTestCase
         self::assertSame(77, (int) $actualizado['numero']);
         self::assertSame('74123456789013', $actualizado['cae']);
         self::assertStringContainsString('CAE', (string) session()->getFlashdata('success'));
+    }
+
+    public function testRetryAndDiscardRequireEmitPermissionAndCompanyScope(): void
+    {
+        $this->insertComprobante(600, 8, 10, 'PENDIENTE', 'fact-otra-empresa');
+
+        $this->actingAs(13)->post('mantenimiento/facturacion/600/reintentar', $this->form([]))->assertStatus(403);
+        $this->actingAs(13)->post('mantenimiento/facturacion/600/descartar', $this->form(['motivo' => 'Motivo suficiente']))->assertStatus(403);
+
+        $response = $this->actingAs(12)->post('mantenimiento/facturacion/600/reintentar', $this->form([]));
+        $response->assertRedirectTo(base_url('mantenimiento/facturacion/600'));
+        self::assertStringContainsString('no pertenece a la empresa', (string) session()->getFlashdata('error'));
+        self::assertCount(0, $this->gateway->authorized);
+    }
+
+    public function testRetryFromFichaResendsPendingWithSameReference(): void
+    {
+        $this->gateway->mode = 'caido';
+
+        $this->actingAs(12)->post('mantenimiento/facturacion', $this->form($this->formPayload([
+            'referencia_externa' => 'fact-reintentar',
+        ])));
+
+        $row = $this->database->table('comprobantes_venta')
+            ->where('external_reference', 'fact-reintentar')
+            ->get()->getRowArray();
+        self::assertNotNull($row);
+        self::assertSame('PENDIENTE', $row['estado']);
+
+        $this->gateway->mode = 'autorizado';
+        $this->gateway->statusMode = 'no_recibida';
+
+        $response = $this->actingAs(12)->post(
+            'mantenimiento/facturacion/' . $row['id'] . '/reintentar',
+            $this->form([]),
+        );
+
+        $actualizado = $this->database->table('comprobantes_venta')
+            ->where('id', $row['id'])
+            ->get()->getRowArray();
+
+        $response->assertRedirectTo(base_url('mantenimiento/facturacion/' . $row['id']));
+        self::assertSame('AUTORIZADO', $actualizado['estado']);
+        self::assertSame('fact-reintentar', $this->gateway->authorized[1]->externalReference);
+
+        $auditoria = $this->database->table('auditoria')->get()->getResultArray();
+        $reintento = array_filter(
+            $auditoria,
+            static fn (array $fila): bool => str_contains((string) json_encode($fila), 'facturacion.emision_reintentada'),
+        );
+        self::assertCount(1, $reintento);
+    }
+
+    public function testDiscardFromFichaRequiresMotivoWaitsTenMinutesAndAudits(): void
+    {
+        $this->gateway->mode = 'caido';
+
+        $this->actingAs(12)->post('mantenimiento/facturacion', $this->form($this->formPayload([
+            'referencia_externa' => 'fact-descartar',
+        ])));
+
+        $row = $this->database->table('comprobantes_venta')
+            ->where('external_reference', 'fact-descartar')
+            ->get()->getRowArray();
+        self::assertNotNull($row);
+        self::assertSame('PENDIENTE', $row['estado']);
+
+        $this->gateway->mode = 'autorizado';
+        $this->gateway->statusMode = 'no_recibida';
+
+        // Recién creado: todavía no se puede descartar.
+        $this->actingAs(12)->post(
+            'mantenimiento/facturacion/' . $row['id'] . '/descartar',
+            $this->form(['motivo' => 'Se cargó dos veces el mismo viaje.']),
+        )->assertRedirectTo(base_url('mantenimiento/facturacion/' . $row['id']));
+        self::assertStringContainsString('menos de 10 minutos', (string) session()->getFlashdata('error'));
+
+        // Motivo corto rechazado por el caso de uso.
+        $campos = $this->database->getFieldNames('comprobantes_venta_estados');
+        $columnaFecha = in_array('fecha', $campos, true) ? 'fecha' : 'created_at';
+        $this->database->table('comprobantes_venta_estados')
+            ->where('comprobante_id', $row['id'])
+            ->update([$columnaFecha => '2026-12-01 00:00:00']);
+
+        $this->actingAs(12)->post(
+            'mantenimiento/facturacion/' . $row['id'] . '/descartar',
+            $this->form(['motivo' => 'abc']),
+        );
+        self::assertStringContainsString('al menos 5 caracteres', (string) session()->getFlashdata('error'));
+
+        $this->actingAs(12)->post(
+            'mantenimiento/facturacion/' . $row['id'] . '/descartar',
+            $this->form(['motivo' => 'Se cargó dos veces el mismo viaje.']),
+        )->assertRedirectTo(base_url('mantenimiento/facturacion/' . $row['id']));
+
+        $actualizado = $this->database->table('comprobantes_venta')
+            ->where('id', $row['id'])
+            ->get()->getRowArray();
+        self::assertSame('ERROR', $actualizado['estado']);
+
+        $historial = $this->database->table('comprobantes_venta_estados')
+            ->where('comprobante_id', $row['id'])
+            ->orderBy('id', 'DESC')
+            ->get()->getResultArray();
+        self::assertSame('ERROR', $historial[0]['estado']);
+        self::assertSame('DESCARTADO', $historial[0]['codigo']);
+        self::assertSame('Se cargó dos veces el mismo viaje.', $historial[0]['detalle']);
+
+        $auditoria = $this->database->table('auditoria')->get()->getResultArray();
+        $descarte = array_filter(
+            $auditoria,
+            static fn (array $fila): bool => str_contains((string) json_encode($fila), 'facturacion.comprobante_descartado'),
+        );
+        self::assertCount(1, $descarte);
+
+        self::assertSame(
+            'Comprobante descartado. Si era de un viaje, ya podés volver a facturarlo.',
+            (string) session()->getFlashdata('success'),
+        );
+
+        $this->actingAs(12)->get('mantenimiento/facturacion/' . $row['id'])->assertStatus(200);
+        $ficha = $this->payload()['data'];
+        self::assertSame('Comprobante descartado', $ficha['resultado']['titulo']);
+        self::assertSame('Se cargó dos veces el mismo viaje.', $ficha['resultado']['detalle']);
+        self::assertSame('DESCARTADO', $ficha['resultado']['codigo']);
+    }
+
+    public function testRefreshPendingNoRecibidaShowsTheSameGuidanceAsTheFicha(): void
+    {
+        $this->gateway->mode = 'caido';
+
+        $this->actingAs(12)->post('mantenimiento/facturacion', $this->form($this->formPayload([
+            'referencia_externa' => 'fact-consultar-no-recibida',
+        ])));
+
+        $row = $this->database->table('comprobantes_venta')
+            ->where('external_reference', 'fact-consultar-no-recibida')
+            ->get()->getRowArray();
+        self::assertNotNull($row);
+
+        $this->gateway->statusMode = 'no_recibida';
+
+        $this->actingAs(12)->post(
+            'mantenimiento/facturacion/' . $row['id'] . '/consultar',
+            $this->form([]),
+        )->assertRedirectTo(base_url('mantenimiento/facturacion/' . $row['id']));
+
+        $aviso = (string) session()->getFlashdata('warning');
+        self::assertStringContainsString('La factura no llegó a ARCA. Podés reintentarla o descartarla.', $aviso);
+        self::assertStringNotContainsString('consultá el estado', $aviso);
+
+        $this->actingAs(12)->get('mantenimiento/facturacion/' . $row['id'])->assertStatus(200);
+        $ficha = $this->payload()['data'];
+        self::assertSame('NO_RECIBIDA', $ficha['resultado']['codigo']);
+        self::assertTrue($ficha['puedeReintentar']);
+        self::assertTrue($ficha['puedeDescartar']);
+    }
+
+    public function testRefreshPendingInProcessShowsTheNewGuidanceToWait(): void
+    {
+        $this->gateway->mode = 'caido';
+
+        $this->actingAs(12)->post('mantenimiento/facturacion', $this->form($this->formPayload([
+            'referencia_externa' => 'fact-consultar-en-proceso',
+        ])));
+
+        $row = $this->database->table('comprobantes_venta')
+            ->where('external_reference', 'fact-consultar-en-proceso')
+            ->get()->getRowArray();
+        self::assertNotNull($row);
+
+        $this->actingAs(12)->post(
+            'mantenimiento/facturacion/' . $row['id'] . '/consultar',
+            $this->form([]),
+        )->assertRedirectTo(base_url('mantenimiento/facturacion/' . $row['id']));
+
+        $aviso = (string) session()->getFlashdata('warning');
+        self::assertStringContainsString(
+            'Todavía se está procesando. Consultá el estado en unos minutos; si sigue igual después de 10, reintentá la emisión.',
+            $aviso,
+        );
+    }
+
+    public function testRetryPendingWithPortalDownShowsTheUncertainGuidance(): void
+    {
+        $this->gateway->mode = 'caido';
+
+        $this->actingAs(12)->post('mantenimiento/facturacion', $this->form($this->formPayload([
+            'referencia_externa' => 'fact-reintentar-portal-caido',
+        ])));
+
+        $row = $this->database->table('comprobantes_venta')
+            ->where('external_reference', 'fact-reintentar-portal-caido')
+            ->get()->getRowArray();
+        self::assertNotNull($row);
+        self::assertSame('PENDIENTE', $row['estado']);
+
+        $this->gateway->mode = 'caido';
+        $this->gateway->statusMode = 'no_recibida';
+
+        $this->actingAs(12)->post(
+            'mantenimiento/facturacion/' . $row['id'] . '/reintentar',
+            $this->form([]),
+        )->assertRedirectTo(base_url('mantenimiento/facturacion/' . $row['id']));
+
+        $aviso = (string) session()->getFlashdata('warning');
+        self::assertStringContainsString(
+            'ARCA pudo haberla autorizado. No hagas otra factura por este viaje. Reintentá: el sistema comprueba antes de emitir. Si sigue igual, verificá el comprobante en ARCA.',
+            $aviso,
+        );
+
+        $actualizado = $this->database->table('comprobantes_venta')
+            ->where('id', $row['id'])
+            ->get()->getRowArray();
+        self::assertSame('PENDIENTE', $actualizado['estado']);
+    }
+
+    /**
+     * @dataProvider comprobantesReenviados
+     * @param array<string,mixed> $overrides
+     */
+    public function testRetryResendsSameDtoRebuiltFromPersistedComprobante(int $tipo, string $referencia, array $overrides): void
+    {
+        $this->gateway->mode = 'caido';
+
+        $payload = $this->formPayload(array_replace([
+            'referencia_externa' => $referencia,
+            'tipo_comprobante' => (string) $tipo,
+            'fecha' => '2026-12-11',
+        ], $overrides));
+
+        $this->actingAs(12)->post('mantenimiento/facturacion', $this->form($payload))->assertRedirect();
+
+        $row = $this->database->table('comprobantes_venta')
+            ->where('external_reference', $referencia)
+            ->get()->getRowArray();
+        self::assertNotNull($row);
+        self::assertSame('PENDIENTE', $row['estado']);
+        self::assertSame($tipo, (int) $row['tipo_comprobante']);
+        self::assertCount(1, $this->gateway->authorized);
+        $original = $this->gateway->authorized[0];
+
+        // Relectura real desde la base: el reintento arma el DTO con esto.
+        $persistido = (new CodeIgniterComprobanteRepository($this->database))->findForUpdate(7, (int) $row['id']);
+        self::assertNotNull($persistido);
+        self::assertSame($referencia, $persistido->referenciaExterna()->valor());
+        self::assertSame($tipo, $persistido->tipoComprobante());
+
+        $this->gateway->mode = 'autorizado';
+        $this->gateway->statusMode = 'no_recibida';
+
+        $this->actingAs(12)->post(
+            'mantenimiento/facturacion/' . $row['id'] . '/reintentar',
+            $this->form([]),
+        )->assertRedirectTo(base_url('mantenimiento/facturacion/' . $row['id']));
+
+        $actualizado = $this->database->table('comprobantes_venta')
+            ->where('id', $row['id'])
+            ->get()->getRowArray();
+        self::assertSame('AUTORIZADO', $actualizado['estado']);
+        self::assertCount(2, $this->gateway->authorized);
+        self::assertEquals($original, $this->gateway->authorized[1]);
+    }
+
+    /** @return iterable<string, array{0:int,1:string,2:array<string,mixed>}> */
+    public static function comprobantesReenviados(): iterable
+    {
+        yield 'Factura A' => [1, 'fact-reenvio-a', [
+            'cliente_id' => '10',
+            'tipo_comprobante' => '1',
+            'renglones' => [[
+                'descripcion' => 'Servicio de transporte',
+                'cantidad' => '2',
+                'precio_unitario' => '100',
+                'alicuota_iva_id' => '2',
+            ]],
+        ]];
+
+        yield 'Factura C' => [11, 'fact-reenvio-c', [
+            'cliente_id' => '10',
+            'tipo_comprobante' => '11',
+        ]];
+
+        yield 'Factura E' => [19, 'fact-reenvio-e', [
+            'cliente_id' => '18',
+            'tipo_comprobante' => '19',
+            'moneda' => 'DOL',
+            'cotizacion' => '1191,7390',
+            'exportacion' => [
+                'tipo_expo' => '1',
+                'forma_pago' => '1',
+                'incoterms' => 'FOB',
+                'incoterms_ds' => 'Puerto de Asunción',
+                'idioma_cbte' => '1',
+                'fecha_pago' => '',
+                'permiso_existente' => '',
+            ],
+            'renglones' => [[
+                'descripcion' => 'Producto de exportación',
+                'cantidad' => '1',
+                'precio_unitario' => '100',
+                'alicuota_iva_id' => '2',
+                'umed' => '1',
+                'codigo_exportacion' => 'COD-9',
+                'bonificacion' => '10,00',
+            ]],
+        ]];
     }
 
     public function testSuperAdminWithoutCompanyCannotOperateBilling(): void
@@ -1798,6 +2128,19 @@ final class FacturacionFakeArcaGateway implements ArcaGateway
                 null,
                 AutorizacionResult::ESTADO_AUTORIZADO,
                 77,
+                $externalReference,
+            );
+        }
+
+        if ($this->statusMode === 'no_recibida') {
+            return new AutorizacionResult(
+                false,
+                null,
+                null,
+                AutorizacionResult::CODIGO_NO_RECIBIDA,
+                'El portal no tiene un comprobante con esa referencia.',
+                AutorizacionResult::ESTADO_PENDIENTE,
+                null,
                 $externalReference,
             );
         }
