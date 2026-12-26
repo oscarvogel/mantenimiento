@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace App\Infrastructure\Notifications;
 
 use App\Application\Notifications\Port\AutomationOverviewReader;
+use App\Application\Notifications\Port\NotificationClock;
+use App\Application\Notifications\WhatsAppDeliveryConfirmationWindow;
 use CodeIgniter\Database\BaseBuilder;
 use CodeIgniter\Database\BaseConnection;
 use Config\Database;
@@ -49,9 +51,12 @@ final class CodeIgniterAutomationOverviewReader implements AutomationOverviewRea
 
     private readonly BaseConnection $db;
 
-    public function __construct(?BaseConnection $db = null)
+    private readonly NotificationClock $clock;
+
+    public function __construct(?BaseConnection $db = null, ?NotificationClock $clock = null)
     {
         $this->db = $db ?? Database::connect();
+        $this->clock = $clock ?? new SystemNotificationClock();
     }
 
     public function forCompany(int $companyId, ?array $branchIds): array
@@ -266,6 +271,7 @@ final class CodeIgniterAutomationOverviewReader implements AutomationOverviewRea
         if ($whatsAppTypes !== [] && $this->hasTable('notificacion_whatsapp_entregas')) {
             $builder = $this->db->table('notificacion_whatsapp_entregas w')
                 ->select('w.estado, COUNT(*) c, MAX(COALESCE(w.enviada_en, w.updated_at, w.created_at)) last_at', false)
+                ->select($this->pendingCountExpression('w'), false)
                 ->where('w.empresa_id', $companyId)
                 ->whereIn('w.tipo_evento', $whatsAppTypes);
             if ($branchIds !== null) {
@@ -345,6 +351,7 @@ final class CodeIgniterAutomationOverviewReader implements AutomationOverviewRea
 
         $builder = $this->db->table('notificacion_whatsapp_entregas w')
             ->select('w.estado, COUNT(*) c, MAX(COALESCE(w.enviada_en, w.updated_at, w.created_at)) last_at', false)
+            ->select($this->pendingCountExpression('w'), false)
             ->where('w.empresa_id', $companyId);
         if ($branchIds !== null) {
             $builder->join('equipos eq', 'eq.id = w.equipo_id AND eq.empresa_id = w.empresa_id', 'inner')
@@ -378,6 +385,21 @@ final class CodeIgniterAutomationOverviewReader implements AutomationOverviewRea
     }
 
     /**
+     * Columna agregada con la cantidad de filas que sí cuentan como pendientes.
+     *
+     * Las entregas PENDIENTE_CONFIRMACION fuera del plazo de confirmación
+     * conservan su estado y el resto de los conteos, pero ya no son pendientes.
+     */
+    private function pendingCountExpression(string $alias): string
+    {
+        $cutoff = $this->db->escape(WhatsAppDeliveryConfirmationWindow::cutoff($this->clock->now()));
+
+        return 'SUM(CASE WHEN UPPER(' . $alias . '.estado) = ' . $this->db->escape('PENDIENTE_CONFIRMACION')
+            . ' AND COALESCE(' . $alias . '.updated_at, ' . $alias . '.created_at) < ' . $cutoff
+            . ' THEN 0 ELSE 1 END) pending_c';
+    }
+
+    /**
      * @param list<array<string,mixed>> $rows
      *
      * @return array{pending:int,failed:int,sent:int,lastAt:?string}
@@ -388,8 +410,9 @@ final class CodeIgniterAutomationOverviewReader implements AutomationOverviewRea
         foreach ($rows as $row) {
             $state = strtoupper((string) ($row['estado'] ?? ''));
             $count = (int) ($row['c'] ?? 0);
+            $pendingCount = array_key_exists('pending_c', $row) ? (int) $row['pending_c'] : $count;
             if (in_array($state, self::PENDING_STATES, true)) {
-                $evidence['pending'] += $count;
+                $evidence['pending'] += $pendingCount;
             } elseif (in_array($state, self::FAILED_STATES, true)) {
                 $evidence['failed'] += $count;
             } elseif (in_array($state, self::SENT_STATES, true)) {
