@@ -408,7 +408,7 @@ final class UpdateLegRepositoryFake implements TripLegRepository
     }
     public function belongsToTrip(int $companyId, int $tripId, int $legId): bool { return $this->belongs; }
     public function isAnnulled(int $companyId, int $tripId, int $legId): bool { return $this->annulled; }
-    public function ordersWithMissingAmounts(int $companyId, int $tripId): array { return []; }
+    public function ordersWithMissingLiquidation(int $companyId, int $tripId): array { return []; }
     public function lastLegEndDate(int $companyId, int $tripId): ?DateTimeImmutable { return null; }
     public function ordersWithMissingEndDate(int $companyId, int $tripId): array { return []; }
     public function completeEndDate(int $companyId, int $branchId, int $tripId, int $legId, DateTimeImmutable $endDate, int $actorUserId, string $reason): bool { return false; }

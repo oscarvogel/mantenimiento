@@ -65,7 +65,6 @@ final class OperationalTripLegCorrectionHttpTest extends CIUnitTestCase
             new CodeIgniterTripDirectoryLookup($db),
             new CodeIgniterTripsUnitOfWork($db),
             $this->estados,
-            $this->payments,
             $this->charges,
         ));
         Services::injectMock('completeTripLegEndDate', new \App\Application\Trips\CompleteTripLegEndDate(
@@ -235,11 +234,56 @@ final class OperationalTripLegCorrectionHttpTest extends CIUnitTestCase
         self::assertStringContainsString('Flete mal cargado', (string) $audit[0]['datos_nuevos']);
     }
 
+    public function testCompanyLoadsTheMissingInvoiceOfAClosedAndPaidTripWithoutAReason(): void
+    {
+        $this->withoutInvoice();
+        $this->payments->active = ['id' => 7];
+
+        $this->actingAs(14)->post(self::INVOICE_ROUTE, $this->form($this->invoice(['motivo_correccion' => ''])))
+            ->assertRedirectTo(base_url('viajes/operativos/55/resultado-empresa'));
+
+        $leg = $this->leg();
+        self::assertEquals(4_284_000.0, (float) $leg['flete_facturacion_ars']);
+        self::assertEquals(800_000.0, (float) $leg['flete_liquidacion_ars'], 'La liquidación pagada no cambia.');
+        self::assertSame(['EDICION'], array_column($this->audit(), 'accion'));
+
+        // El memo del cliente llegó después: se modifica con motivo, aunque el chofer ya cobró.
+        $this->actingAs(14)->post(self::INVOICE_ROUTE, $this->form($this->invoice(['flete_facturacion' => '9000', 'motivo_correccion' => ''])));
+        self::assertEquals(2_800.0, (float) $this->leg()['flete_facturacion'], 'Sin motivo no cambia.');
+        $this->actingAs(14)->post(self::INVOICE_ROUTE, $this->form($this->invoice(['flete_facturacion' => '9000', 'motivo_correccion' => 'Memo del cliente'])));
+        self::assertEquals(9_000.0, (float) $this->leg()['flete_facturacion']);
+        self::assertEquals(800_000.0, (float) $this->leg()['flete_liquidacion_ars'], 'La liquidación pagada no cambia.');
+        self::assertSame(['EDICION', 'CORRECCION'], array_column($this->audit(), 'accion'));
+    }
+
+    public function testTheMissingInvoiceIsNotLoadedByWhoOperatesTripsNorOverACommittedLeg(): void
+    {
+        $this->withoutInvoice();
+        $this->actingAs(11)->post(self::INVOICE_ROUTE, $this->form($this->invoice()));
+        self::assertNull($this->leg()['flete_facturacion']);
+
+        $this->charges->active = true;
+        $this->actingAs(14)->post(self::INVOICE_ROUTE, $this->form($this->invoice()));
+        self::assertStringContainsString('cargo formalizado', (string) session()->getFlashdata('error'));
+        self::assertNull($this->leg()['flete_facturacion']);
+
+        $this->charges->active = false;
+        $this->estados->registrarTramo(new EstadoTramoFacturado(9, 100, 42, '00000042', 'AUTORIZADO', '74123456789012'));
+        $this->actingAs(14)->post(self::INVOICE_ROUTE, $this->form($this->invoice()));
+        self::assertStringContainsString('comprobante', (string) session()->getFlashdata('error'));
+        self::assertNull($this->leg()['flete_facturacion']);
+    }
+
+    private function withoutInvoice(): void
+    {
+        $this->database->table('viaje_operativo_tramos')->where('id', 9)
+            ->update(['flete_facturacion' => null, 'flete_facturacion_ars' => null]);
+    }
+
     public function testInvoiceIsBlockedWhenTheLegIsAlreadyCommitted(): void
     {
         $blocks = [
-            'liquidación del chofer' => fn () => $this->payments->active = ['id' => 7],
-            'cargo formalizado' => function (): void { $this->payments->active = null; $this->charges->active = true; },
+            'cargo formalizado' => function (): void { $this->charges->active = true; },
             'comprobante' => function (): void {
                 $this->charges->active = false;
                 $this->estados->registrarTramo(new EstadoTramoFacturado(9, 100, 42, '00000042', 'AUTORIZADO', '74123456789012'));

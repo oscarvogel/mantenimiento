@@ -414,9 +414,7 @@ const legLiquidationInPesos = () => {
 /** El importe original del flete, con su moneda, para el tooltip de la tabla. */
 const legAmountTitle = (leg, kind) => legAmountDisplay(leg, kind).primary
 const legLiquidationDisplay = (leg) => legAmountDisplay(leg, 'liquidation')
-const legsWithoutInvoice = computed(() => totals.value.legs_without_invoice ?? [])
 const legsWithoutLiquidation = computed(() => totals.value.legs_without_liquidation ?? [])
-const canViewCompanyResult = computed(() => Boolean(props.data.canViewCompanyResult && props.data.links?.companyResult))
 const legsWithoutEndDate = computed(() => legs.value.filter((leg) => {
   const end = String(leg.fecha_fin ?? '').trim()
   return end === '' || end.startsWith('0000-00-00')
@@ -425,9 +423,6 @@ const closeBlockMessages = computed(() => {
   const messages = []
   if (legsWithoutLiquidation.value.length > 0) {
     messages.push(`Completá el flete de liquidación de los tramos ${legsWithoutLiquidation.value.join(', ')} antes de cerrar el viaje.`)
-  }
-  if (legsWithoutInvoice.value.length > 0) {
-    messages.push(`Falta el flete de facturación de los tramos ${legsWithoutInvoice.value.join(', ')}. ${canViewCompanyResult.value ? 'Cargalo en «Resultado para la empresa».' : 'Pedíselo a quien tenga acceso a «Resultado para la empresa».'}`)
   }
   if (legsWithoutEndDate.value.length > 0) {
     messages.push(`Cargá la fecha de fin de todos los tramos antes de cerrar el viaje. Faltan los tramos: ${legsWithoutEndDate.value.join(', ')}.`)

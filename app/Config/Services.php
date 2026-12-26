@@ -1575,7 +1575,6 @@ public static function getEquipmentTelemetry(bool $getShared = true): \App\Appli
             new \App\Infrastructure\Trips\CodeIgniterTripDirectoryLookup($db),
             new \App\Infrastructure\Trips\CodeIgniterTripsUnitOfWork($db),
             static::estadoFacturacionDeViaje(false),
-            static::tripSettlementPayments(false),
             new \App\Infrastructure\Trips\CustomerAccountsTripLegFormalizedChargeLookup(
                 new \App\Infrastructure\CustomerAccounts\CodeIgniterCustomerAccountRepository($db),
             ),

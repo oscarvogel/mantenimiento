@@ -65,6 +65,16 @@ final class CodeIgniterTripLegRepository implements TripLegRepository, TripLegIn
         $this->persist($companyId, $branchId, $tripId, $legId, $leg, $actorUserId, 'CORRECCION', $reason);
     }
 
+    public function hasInvoice(int $companyId, int $tripId, int $legId): bool
+    {
+        return $this->database->table('viaje_operativo_tramos')
+            ->where('empresa_id', $companyId)
+            ->where('viaje_id', $tripId)
+            ->where('id', $legId)
+            ->where('flete_facturacion IS NOT NULL', null, false)
+            ->countAllResults() > 0;
+    }
+
     public function updateInvoice(
         int $companyId,
         int $branchId,
@@ -205,17 +215,14 @@ final class CodeIgniterTripLegRepository implements TripLegRepository, TripLegIn
             ->countAllResults() > 0;
     }
 
-    public function ordersWithMissingAmounts(int $companyId, int $tripId): array
+    public function ordersWithMissingLiquidation(int $companyId, int $tripId): array
     {
         $rows = $this->database->table('viaje_operativo_tramos')
             ->select('orden')
             ->where('empresa_id', $companyId)
             ->where('viaje_id', $tripId)
             ->where('anulado_at', null)
-            ->groupStart()
-            ->where('flete_facturacion', null)
-            ->orWhere('flete_liquidacion', null)
-            ->groupEnd()
+            ->where('flete_liquidacion', null)
             ->orderBy('orden', 'ASC')
             ->get()->getResultArray();
 

@@ -309,7 +309,7 @@ final class CompleteEndDateLegRepositoryFake implements TripLegRepository
     public function correct(int $companyId, int $branchId, int $tripId, int $legId, TripLeg $leg, int $actorUserId, string $reason): void { $this->corrections++; }
     public function belongsToTrip(int $companyId, int $tripId, int $legId): bool { return $this->belongs; }
     public function isAnnulled(int $companyId, int $tripId, int $legId): bool { return $this->annulled; }
-    public function ordersWithMissingAmounts(int $companyId, int $tripId): array { return []; }
+    public function ordersWithMissingLiquidation(int $companyId, int $tripId): array { return []; }
     public function ordersWithMissingEndDate(int $companyId, int $tripId): array { return []; }
 
     public function completeEndDate(

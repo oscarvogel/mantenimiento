@@ -465,7 +465,7 @@ final class AddLegRepositoryFake implements TripLegRepository
         return false;
     }
 
-    public function ordersWithMissingAmounts(int $companyId, int $tripId): array
+    public function ordersWithMissingLiquidation(int $companyId, int $tripId): array
     {
         return [];
     }

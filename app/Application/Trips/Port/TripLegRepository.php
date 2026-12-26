@@ -24,8 +24,8 @@ interface TripLegRepository
     /** ¿El tramo existe en el viaje y está anulado? */
     public function isAnnulled(int $companyId, int $tripId, int $legId): bool;
 
-    /** @return list<int> Números de orden de los tramos a los que les falta alguno de los dos fletes. */
-    public function ordersWithMissingAmounts(int $companyId, int $tripId): array;
+    /** @return list<int> Números de orden de los tramos sin flete de liquidación del chofer. */
+    public function ordersWithMissingLiquidation(int $companyId, int $tripId): array;
 
     /** @return list<int> Números de orden de los tramos no anulados sin fecha de fin. */
     public function ordersWithMissingEndDate(int $companyId, int $tripId): array;

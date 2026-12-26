@@ -1181,7 +1181,7 @@ flowchart TD
 26. Un comprobante autorizado con CAE no se modifica ni se anula: se emite una nota de crédito.
 27. Un comprobante con CAE vencido no se reimprime sin autorización vigente.
 28. Un viaje `PLANIFICADO` o `EN_CURSO` se puede editar. Al cerrarlo, todos sus tramos deben tener flete de
-    facturación y de liquidación; mientras está abierto, ambos fletes pueden quedar pendientes.
+    liquidación; el de facturación puede cargarse después del cierre (26/12/2026).
 
 ---
 
