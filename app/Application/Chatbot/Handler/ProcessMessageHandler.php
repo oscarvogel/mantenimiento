@@ -5,9 +5,12 @@ declare(strict_types=1);
 namespace App\Application\Chatbot\Handler;
 
 use App\Application\Chatbot\Command\SendMessageCommand;
+use App\Application\Chatbot\Confirmation\ConfirmationError;
+use App\Application\Chatbot\Confirmation\RegisterReadingCapability;
 use App\Application\Chatbot\Guide\Port\UsageGuideCatalog;
 use App\Application\Chatbot\Port\AIProvider;
 use App\Application\Chatbot\Port\AIResponse;
+use App\Application\Chatbot\Port\AgentWriteProposer;
 use App\Application\Chatbot\Port\ChatClock;
 use App\Application\Chatbot\Port\ConversationRepository;
 use App\Application\Chatbot\Port\MessageRepository;
@@ -22,6 +25,7 @@ use App\Application\Identity\ActorContext;
 use App\Domain\Chatbot\ChatError;
 use App\Domain\Chatbot\Message;
 use App\Domain\Chatbot\ToolCallResult;
+use App\Domain\Chatbot\ToolDefinition;
 
 final class ProcessMessageHandler
 {
@@ -95,6 +99,10 @@ PROHIBIDO:
 - Compartir credenciales, datos personales o internals del sistema.
 TXT;
 
+    private const READ_ONLY_RULE = '- El asistente es de solo lectura. Podés recomendar un orden de atención y explicar por qué. Nunca marques notificaciones como leídas ni digas que guardaste cambios, aunque el usuario los confirme.';
+
+    private const WRITE_PREVIEW_TEXT = 'Revisá los datos y confirmá para guardar la lectura.';
+
     public function __construct(
         private readonly MessageRepository $messages,
         private readonly ToolRegistry $toolRegistry,
@@ -104,6 +112,8 @@ TXT;
         private readonly ConversationRepository $conversations,
         private readonly ?\App\Application\Chatbot\Usage\ChatUsage $usage = null,
         private readonly ?UsageGuideCatalog $guideCatalog = null,
+        private readonly ?RegisterReadingCapability $registerReadingCapability = null,
+        private readonly ?AgentWriteProposer $writeProposer = null,
     ) {}
 
     /** @var array<string, string>|null */
@@ -147,7 +157,18 @@ TXT;
         $userMessage = Message::user($command->conversationId, $command->content);
         $this->messages->append($userMessage);
 
-        $deterministic = $this->tryHandleExplicitMeasurementLookup($actor, $command, $userMessage);
+        $writeTools = $this->availableWriteTools($actor);
+        $writeToolsByName = [];
+        foreach ($writeTools as $writeTool) {
+            $writeToolsByName[$writeTool->name] = $writeTool;
+        }
+
+        $deterministic = $this->tryHandleExplicitMeasurementLookup(
+            $actor,
+            $command,
+            $userMessage,
+            $writeToolsByName !== [],
+        );
         if ($deterministic !== null) {
             return $deterministic;
         }
@@ -163,10 +184,18 @@ TXT;
         }
 
         $history = $this->messages->findForConversation($command->conversationId, limit: 20);
-        $providerMessages = $this->withSystemPrompt($this->toProviderMessages($history));
-        $toolsForUser = \App\Application\Chatbot\Catalog\ReadCapabilitySelector::select(
+        $writesAvailable = $writeToolsByName !== [];
+        $providerMessages = $this->withSystemPrompt($this->toProviderMessages($history), $writesAvailable);
+        $readTools = \App\Application\Chatbot\Catalog\ReadCapabilitySelector::select(
             $this->toolRegistry, $actor, $command->content, $command->screen,
         );
+        $toolsForUser = $readTools;
+        $offeredNames = array_fill_keys(array_map(static fn (ToolDefinition $tool): string => $tool->name, $readTools), true);
+        foreach ($writeTools as $writeTool) {
+            if (! isset($offeredNames[$writeTool->name])) {
+                $toolsForUser[] = $writeTool;
+            }
+        }
         $aiResponse = $this->askProvider($provider, $providerMessages, $toolsForUser, $onChunk);
 
         $round = 0;
@@ -202,7 +231,42 @@ TXT;
                 $currentToolCalls[] = $tc;
             }
 
+            $writeCalls = array_values(array_filter(
+                $currentToolCalls,
+                static fn (array $tc): bool => isset($writeToolsByName[$tc['name']]),
+            ));
+            if (count($writeCalls) > 1) {
+                return $this->finishDeterministic(
+                    $command->conversationId,
+                    $userMessage,
+                    'Podés registrar una lectura por vez. Indicá una sola lectura para preparar la vista previa.',
+                    $readResults,
+                );
+            }
+
             foreach ($currentToolCalls as $tc) {
+                if (isset($writeToolsByName[$tc['name']])) {
+                    $outcome = $this->handleWriteCall(
+                        $actor,
+                        $command->conversationId,
+                        $tc,
+                        $writeToolsByName[$tc['name']],
+                    );
+                    $toolCall = $tc;
+                    $toolCall['arguments'] = $outcome['arguments'];
+                    $toolMsg = $this->buildToolMessage($command->conversationId, $toolCall, $outcome['result']);
+                    $this->messages->append($toolMsg);
+                    $turnToolMessages[] = $toolMsg;
+
+                    return $this->finishDeterministic(
+                        $command->conversationId,
+                        $userMessage,
+                        $outcome['message'],
+                        $readResults,
+                        $outcome['proposal'] === null ? [] : [$outcome['proposal']],
+                    );
+                }
+
                 $result = $this->executeRead($tc['name'], $tc['arguments'], $actor);
                 $readResults[] = $result;
                 $toolMsg = $this->buildToolMessage($command->conversationId, $tc, $result);
@@ -216,7 +280,7 @@ TXT;
                 $providerMessages[] = $providerToolMessage;
             }
 
-            $aiResponse = $this->askProvider($provider, $this->withSystemPrompt($providerMessages), $toolsForUser, $onChunk);
+            $aiResponse = $this->askProvider($provider, $this->withSystemPrompt($providerMessages, $writesAvailable), $toolsForUser, $onChunk);
         }
 
         $assistantMessage = Message::assistant(
@@ -395,7 +459,14 @@ TXT;
         ActorContext $actor,
         SendMessageCommand $command,
         Message $userMessage,
+        bool $writeActionAvailable = false,
     ): ?MessageProcessedResult {
+        if ($writeActionAvailable
+            && ($this->isExplicitLoadRequest($command->content)
+                || $this->followsPreviousLoadRequest($command->content, $command->conversationId))) {
+            return null;
+        }
+
         $identifier = $this->extractExplicitIdentifierForMeasurement($command->content, $command->conversationId);
         if ($identifier === null || ! $actor->hasPermission('equipos.ver')) {
             return null;
@@ -600,13 +671,195 @@ TXT;
         return false;
     }
 
-    private function finishDeterministic(int $conversationId, Message $userMessage, string $content, array $readResults = []): MessageProcessedResult
+    private function isExplicitMeasurementQuestion(string $content): bool
     {
+        $normalized = mb_strtolower(trim($content), 'UTF-8');
+        if (preg_match('/\b(cu[aá]nt[oa]s?|cu[aá]l(?:es)?|qu[eé])\b/u', $normalized) !== 1) {
+            return false;
+        }
+
+        return str_contains($normalized, '?')
+            || preg_match('/^(?:cu[aá]nt[oa]s?|cu[aá]l(?:es)?|qu[eé])\b/u', $normalized) === 1;
+    }
+
+    private function isExplicitLoadRequest(string $content): bool
+    {
+        if ($this->isExplicitMeasurementQuestion($content)) {
+            return false;
+        }
+
+        $normalized = mb_strtolower(trim($content), 'UTF-8');
+        if (preg_match(
+            '/\b(?:registr[aá]r?|carg[aá]r?|anot[aá]r?|pon[eé]r?|actualiz[aá]r?)(?:les|los|las|me|te|se|nos|le|lo|la){0,2}\b/u',
+            $normalized,
+        ) === 1) {
+            return true;
+        }
+
+        return preg_match(
+            '/\btiene\b[^?]*\b\d[\d.,]*\s*(?:km|kms|kil[oó]metros?|horas?|h|hor[oó]metro)\b/u',
+            $normalized,
+        ) === 1;
+    }
+
+    /**
+     * Reconoce un seguimiento (equipo, valor o respuesta corta) cuya peticion
+     * de carga vive en un mensaje anterior del usuario. En ese caso debe llegar
+     * al modelo para completar la propuesta, no al atajo de consulta.
+     */
+    private function followsPreviousLoadRequest(string $content, int $conversationId): bool
+    {
+        if ($this->isExplicitMeasurementQuestion($content)) {
+            return false;
+        }
+
+        $normalized = mb_strtolower(trim($content), 'UTF-8');
+        $isFollowUpShape = preg_match(self::ELLIPTIC_FOLLOW_UP_PATTERN, $normalized) === 1
+            || preg_match(self::MEASUREMENT_INTENT_PATTERN, $normalized) === 1;
+        if (! $isFollowUpShape) {
+            return false;
+        }
+
+        $history = $this->messages->findForConversation($conversationId, limit: 50);
+        $userMessages = array_values(array_filter(
+            $history,
+            static fn (Message $message): bool => $message->role === 'user',
+        ));
+        if (count($userMessages) < 2) {
+            return false;
+        }
+        $previousUserMessages = array_reverse(array_slice($userMessages, 0, count($userMessages) - 1));
+
+        $inspected = 0;
+        foreach ($previousUserMessages as $candidate) {
+            if ($inspected >= self::INTENT_HISTORY_LOOKBACK) {
+                return false;
+            }
+            $inspected++;
+
+            if ($this->isExplicitMeasurementQuestion($candidate->content)) {
+                return false;
+            }
+            if ($this->isExplicitLoadRequest($candidate->content)) {
+                return true;
+            }
+
+            $candidateNormalized = mb_strtolower(trim($candidate->content), 'UTF-8');
+            if (preg_match(self::TOPIC_CHANGE_KEYWORDS_PATTERN, $candidateNormalized) === 1
+                && preg_match(self::MEASUREMENT_INTENT_PATTERN, $candidateNormalized) !== 1) {
+                return false;
+            }
+
+            if (preg_match(self::ELLIPTIC_FOLLOW_UP_PATTERN, $candidateNormalized) === 1
+                || preg_match(self::MEASUREMENT_INTENT_PATTERN, $candidateNormalized) === 1) {
+                continue;
+            }
+
+            return false;
+        }
+
+        return false;
+    }
+
+    /** @return list<ToolDefinition> */
+    private function availableWriteTools(ActorContext $actor): array
+    {
+        if ($this->writeProposer === null || $this->registerReadingCapability === null) {
+            return [];
+        }
+
+        $available = [];
+        foreach ($this->writeProposer->availableFor($actor) as $tool) {
+            if (! $tool instanceof ToolDefinition || $tool->name !== RegisterReadingCapability::NAME
+                || ! $tool->isWrite || ! $tool->confirmationRequired
+                || $actor->isSuperAdmin() || ($actor->companyId() ?? 0) <= 0
+                || ! $actor->hasPermission('chatbot.usar') || ! $actor->hasPermission($tool->permission)) {
+                continue;
+            }
+            $available[$tool->name] = $tool;
+        }
+
+        return array_values($available);
+    }
+
+    /**
+     * @param array<string, mixed> $tc
+     * @return array{result:ToolCallResult,message:string,proposal:array<string,mixed>|null,arguments:array<string,mixed>}
+     */
+    private function handleWriteCall(ActorContext $actor, int $conversationId, array $tc, ToolDefinition $tool): array
+    {
+        $callId = (string) ($tc['id'] ?? '');
+        $name = $tool->name;
+        $arguments = is_array($tc['arguments'] ?? null) ? $tc['arguments'] : [];
+
+        try {
+            if ($this->registerReadingCapability === null || $this->writeProposer === null) {
+                throw new ConfirmationError('Esta operación no está disponible desde el asistente.', 422);
+            }
+
+            $canonical = $this->registerReadingCapability->resolveArguments($arguments);
+            if (! ReadToolPolicy::validArguments($tool, $arguments)) {
+                throw new ConfirmationError('Revisá los datos de la lectura: el equipo y los valores deben ser válidos.', 422);
+            }
+            $proposal = $this->writeProposer->propose($actor, $conversationId, $name, $canonical);
+            $preview = is_array($proposal['preview'] ?? null) ? $proposal['preview'] : [];
+            $safeResult = [
+                'status' => 'PENDIENTE',
+                'saved' => false,
+                'message' => 'Vista previa preparada para que el usuario la confirme.',
+                'preview' => [
+                    'title' => (string) ($preview['title'] ?? ''),
+                    'summary' => (string) ($preview['summary'] ?? ''),
+                ],
+            ];
+
+            return [
+                'result' => ToolCallResult::success($callId, $name, $safeResult),
+                'message' => self::WRITE_PREVIEW_TEXT,
+                'proposal' => $proposal,
+                'arguments' => $arguments,
+            ];
+        } catch (ConfirmationError $exception) {
+            $message = $exception->getCode() === 404
+                ? 'No encontré ese equipo entre los que podés usar.'
+                : $exception->getMessage();
+
+            return [
+                'result' => ToolCallResult::failure($callId, $name, $message),
+                'message' => $message,
+                'proposal' => null,
+                'arguments' => $arguments,
+            ];
+        } catch (\Throwable) {
+            $message = 'No pude preparar la vista previa de la lectura. Intentá de nuevo.';
+
+            return [
+                'result' => ToolCallResult::failure($callId, $name, $message),
+                'message' => $message,
+                'proposal' => null,
+                'arguments' => $arguments,
+            ];
+        }
+    }
+
+    private function finishDeterministic(
+        int $conversationId,
+        Message $userMessage,
+        string $content,
+        array $readResults = [],
+        array $pendingToolCalls = [],
+    ): MessageProcessedResult {
         $history = $this->messages->findForConversation($conversationId, limit: 20);
         $assistant = Message::assistant($conversationId, $this->guardAssistantContent($content, $history));
         $this->messages->append($assistant);
 
-        return new MessageProcessedResult(messages: [$userMessage, $assistant], streaming: false, readResults: $readResults, suggestions: $this->suggestionsFor($readResults));
+        return new MessageProcessedResult(
+            messages: [$userMessage, $assistant],
+            pendingToolCalls: $pendingToolCalls,
+            streaming: false,
+            readResults: $readResults,
+            suggestions: $this->suggestionsFor($readResults),
+        );
     }
 
     private function executeRead(string $name, array $arguments, ActorContext $actor): ToolCallResult
@@ -770,15 +1023,33 @@ TXT;
         return $id;
     }
 
-    private function withSystemPrompt(array $messages): array
+    private function withSystemPrompt(array $messages, bool $writesEnabled = false): array
     {
         if ($messages !== [] && ($messages[0]['role'] ?? null) === 'system') {
             return $messages;
         }
         return array_merge(
-            [['role' => 'system', 'content' => self::SYSTEM_PROMPT]],
+            [['role' => 'system', 'content' => $this->systemPrompt($writesEnabled)]],
             $messages,
         );
+    }
+
+    private function systemPrompt(bool $writesEnabled): string
+    {
+        if (! $writesEnabled) {
+            return self::SYSTEM_PROMPT;
+        }
+
+        $replacement = "- Podés proponer lecturas con registrar_lectura, pero nunca afirmes que guardaste cambios: el usuario debe revisar y confirmar la vista previa.\n"
+            . "- Antes de proponer una lectura, resolvé primero el equipo con buscar_equipo.\n"
+            . "- Si buscar_equipo devuelve varias coincidencias o no hay coincidencia exacta, preguntá al usuario cuál corresponde antes de proponer.\n"
+            . "- Si no queda claro si el valor indicado es km u horas, preguntá antes de proponer.\n"
+            . '- Fecha actual: ' . $this->clock->now()->format('Y-m-d')
+            . '. Usala para interpretar referencias como "ayer" en el campo date (YYYY-MM-DD).';
+
+        $prompt = str_replace(self::READ_ONLY_RULE, $replacement, self::SYSTEM_PROMPT);
+
+        return $prompt === self::SYSTEM_PROMPT ? self::SYSTEM_PROMPT . "\n" . $replacement : $prompt;
     }
 
     /**

@@ -11,7 +11,9 @@ use App\Application\Audit\Port\AuditTrail;
 use App\Application\Chatbot\Audit\SensitiveDataSanitizer;
 use App\Application\Chatbot\Port\ChatClock;
 use App\Application\Chatbot\Port\ConversationRepository;
+use App\Application\Chatbot\Port\MessageRepository;
 use App\Application\Identity\ActorContext;
+use App\Domain\Chatbot\Message;
 use DateTimeImmutable;
 use DateTimeZone;
 use InvalidArgumentException;
@@ -27,6 +29,7 @@ final class ConfirmationService
         private readonly array $capabilities = [],
         private readonly int $ttlSeconds = 600,
         private readonly ?ChatClock $clock = null,
+        private readonly ?MessageRepository $messages = null,
     ) {
         if ($ttlSeconds <= 0 || $ttlSeconds > 86400) {
             throw new InvalidArgumentException('Vigencia de confirmación fuera de rango.');
@@ -128,11 +131,32 @@ final class ConfirmationService
             $row['resultado'] = $this->canonical($result);
             $row['estado'] = 'EJECUTADA';
             $this->store->save($row);
+            $this->appendResultMessage($row, $result);
             $this->record($row, AuditAction::AGENTE_RESULTADO, 'PENDIENTE');
             return $this->response($row);
         });
 
         return $decision ?? throw ConfirmationError::stale();
+    }
+
+    /**
+     * Deja constancia en la conversación del resultado confirmado para que el
+     * usuario lo vea al recargar y el modelo conozca el efecto en el próximo
+     * turno. Ocurre dentro de la transacción y solo en la primera ejecución.
+     *
+     * @param array<string, mixed> $row
+     * @param array<string, mixed> $result
+     */
+    private function appendResultMessage(array $row, array $result): void
+    {
+        if ($this->messages === null) {
+            return;
+        }
+        $summary = $result['summary'] ?? null;
+        if (! is_string($summary) || trim($summary) === '') {
+            return;
+        }
+        $this->messages->append(Message::assistant((int) $row['conversacion_id'], $summary));
     }
 
     private function response(array $row): array

@@ -2687,6 +2687,19 @@ public static function getEquipmentTelemetry(bool $getShared = true): \App\Appli
         );
     }
 
+    public static function registerReadingCapability(bool $getShared = true): \App\Application\Chatbot\Confirmation\RegisterReadingCapability
+    {
+        if ($getShared) {
+            return static::getSharedInstance('registerReadingCapability');
+        }
+
+        return new \App\Application\Chatbot\Confirmation\RegisterReadingCapability(
+            new CodeIgniterEquipmentRepository(db_connect()),
+            static::registerReadingAndReevaluate(false),
+            static::measurementClock(false),
+        );
+    }
+
     public static function registerReadingBatch(bool $getShared = true): RegisterReadingBatchHandler
     {
         if ($getShared) {
@@ -3216,13 +3229,21 @@ return new AsignarPlan(
         }
 
         $database = db_connect();
+        $writesEnabled = filter_var(env('ai.agentWritesEnabled', false), FILTER_VALIDATE_BOOL);
+        $capabilities = $writesEnabled
+            ? [
+                \App\Application\Chatbot\Confirmation\RegisterReadingCapability::NAME
+                    => static::registerReadingCapability(false),
+            ]
+            : [];
         return new \App\Application\Chatbot\Confirmation\ConfirmationService(
             new \App\Infrastructure\Chatbot\Confirmation\CodeIgniterConfirmationStore($database),
             new \App\Infrastructure\Chatbot\Persistence\CodeIgniterConversationRepository($database),
             new CodeIgniterAuditTrail($database),
-            capabilities: [], // P0: ninguna escritura operativa autorizada.
+            capabilities: $capabilities, // Apagado por defecto: ninguna escritura operativa autorizada.
             ttlSeconds: (int) env('ai.confirmationTtlSeconds', 600),
             clock: new \App\Infrastructure\Chatbot\Persistence\SystemChatClock(),
+            messages: new \App\Infrastructure\Chatbot\Persistence\CodeIgniterMessageRepository($database),
         );
     }
 
@@ -3258,6 +3279,16 @@ return new AsignarPlan(
         $database = db_connect();
 
         $registry = new \App\Infrastructure\Chatbot\Tools\StaticToolRegistry();
+        $writesEnabled = filter_var(env('ai.agentWritesEnabled', false), FILTER_VALIDATE_BOOL);
+        $writeProposer = null;
+        $registerReadingCapability = null;
+        if ($writesEnabled) {
+            $registerReadingCapability = static::registerReadingCapability(false);
+            $writeProposer = new \App\Infrastructure\Chatbot\Confirmation\CodeIgniterAgentWriteProposer(
+                $database,
+                static::chatConfirmation(false),
+            );
+        }
         return new \App\Application\Chatbot\Handler\ProcessMessageHandler(
             new \App\Infrastructure\Chatbot\Persistence\CodeIgniterMessageRepository($database),
             $registry,
@@ -3272,6 +3303,8 @@ return new AsignarPlan(
             new \App\Infrastructure\Chatbot\Persistence\CodeIgniterConversationRepository($database),
             usage: static::chatUsage(),
             guideCatalog: new \App\Infrastructure\Chatbot\Guides\StaticUsageGuideCatalog(),
+            registerReadingCapability: $registerReadingCapability,
+            writeProposer: $writeProposer,
         );
     }
 
