@@ -29,6 +29,35 @@ final class GetTripDetailTest extends TestCase
         self::assertSame(['id' => 42], $detail['trip']);
     }
 
+    public function testCustomerBillingOnlyTravelsWithTheEconomicsPermission(): void
+    {
+        $readModel = new class implements TripDetailReadModel {
+            public function find(int $companyId, ?array $branchIds, int $tripId): ?array
+            {
+                return [
+                    'trip' => ['id' => $tripId],
+                    'segments' => [['item' => 1, 'toneladas' => 30, 'precio' => 7654321, 'importe' => 7654321, 'importe_inicial' => 7654321, 'porcentaje_facturacion' => 7654321, 'cobrado' => 1]],
+                    'fuel' => [['importe' => 500]],
+                    'accountSegments' => [['numero_comprobante' => 9, 'importe' => 7654321]],
+                ];
+            }
+        };
+        $run = static fn (array $permissions): array => (new GetTripDetail($readModel))
+            ->execute(new ActorContext(12, 7, false, false, [], $permissions, [3]), 42);
+
+        $sin = $run(['viajes.ver', 'viajes.operar', 'viajes.liquidar']);
+        self::assertFalse($sin['canViewInvoiceAmounts']);
+        self::assertSame([['item' => 1, 'toneladas' => 30]], $sin['segments']);
+        self::assertArrayNotHasKey('accountSegments', $sin);
+        self::assertSame([['importe' => 500]], $sin['fuel']);
+        self::assertStringNotContainsString('7654321', json_encode($sin, JSON_THROW_ON_ERROR));
+
+        $con = $run(['viajes.ver', 'viajes.economico.ver']);
+        self::assertTrue($con['canViewInvoiceAmounts']);
+        self::assertSame(7654321, $con['segments'][0]['importe']);
+        self::assertCount(1, $con['accountSegments']);
+    }
+
     public function testRejectsTripOutsideActorScopeAsNotFound(): void
     {
         $readModel = new class implements TripDetailReadModel {

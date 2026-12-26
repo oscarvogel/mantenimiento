@@ -25,7 +25,11 @@ final class GetReportCatalogTest extends TestCase
 
     public function testTripsReportsAreOfferedOnlyWithTheirPermission(): void
     {
-        $entries = (new GetReportCatalog())->execute($this->tenant(['reportes.ver', 'viajes.ver']));
+        $withoutEconomics = (new GetReportCatalog())->execute($this->tenant(['reportes.ver', 'viajes.ver']));
+        self::assertNull($this->find($withoutEconomics, 'trips-profitability'), 'La rentabilidad es de la empresa.');
+        self::assertSame('available', $this->entry($withoutEconomics, 'trips-history')['state']);
+
+        $entries = (new GetReportCatalog())->execute($this->tenant(['reportes.ver', 'viajes.ver', 'viajes.economico.ver']));
 
         $profitability = $this->entry($entries, 'trips-profitability');
         self::assertSame('available', $profitability['state']);

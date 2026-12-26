@@ -34,7 +34,7 @@ $routes->get('inicio', 'CommandCenter::index', ['filter' => 'auth']);
 // Dashboard de viajes: lectura del historico importado, con scope de empresa y sucursal.
 $routes->get('viajes', 'TripsDashboard::index', ['filter' => ['auth', 'permission:viajes.ver']]);
 $routes->get('viajes/(:num)', 'TripsDashboard::detail/$1', ['filter' => ['auth', 'permission:viajes.ver']]);
-$routes->get('viajes/rentabilidad', 'TripProfitability::index', ['filter' => ['auth', 'permission:viajes.ver']]);
+$routes->get('viajes/rentabilidad', 'TripProfitability::index', ['filter' => ['auth', 'permission:viajes.economico.ver']]);
 
 // Viajes operativos: tablero, planificación, inicio y cancelación con scope de empresa y sucursal.
 $routes->get('viajes/operativos/dashboard', 'OperationalTripsDashboard::index', ['filter' => ['auth', 'permission:viajes.ver']]);

@@ -10,6 +10,9 @@ use DomainException;
 
 final class GetTripDetail
 {
+    /** Importes del tramo importado con los que se factura al cliente. */
+    private const COMPANY_SEGMENT_FIELDS = ['precio', 'importe', 'importe_inicial', 'porcentaje_facturacion', 'cobrado'];
+
     public function __construct(private readonly TripDetailReadModel $readModel)
     {
     }
@@ -34,6 +37,17 @@ final class GetTripDetail
             throw new DomainException('El viaje solicitado no existe o no esta autorizado.');
         }
 
-        return $detail;
+        // La facturación al cliente es de la empresa: sin permiso económico no
+        // sale del servidor (decisión del cliente, 26/12/2026).
+        $canViewInvoice = GetTripCompanyResult::canView($actor);
+        if (! $canViewInvoice) {
+            $detail['segments'] = array_map(
+                static fn (array $segment): array => array_diff_key($segment, array_flip(self::COMPANY_SEGMENT_FIELDS)),
+                $detail['segments'] ?? [],
+            );
+            unset($detail['accountSegments']);
+        }
+
+        return $detail + ['canViewInvoiceAmounts' => $canViewInvoice];
     }
 }

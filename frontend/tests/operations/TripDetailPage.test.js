@@ -28,4 +28,19 @@ describe('detalle de viaje', () => {
     expect(wrapper.find('input').exists()).toBe(false)
     wrapper.unmount()
   })
+
+  it('muestra la facturación al cliente solo con permiso económico', () => {
+    const data = {
+      trip: { numero_viaje: 42 },
+      segments: [{ item: 1, precio: '7654321' }],
+      fuel: [], expenses: [], accounts: [], accountSegments: [], otherEarnings: [],
+    }
+    const con = mount(TripDetailPage, { props: { data: { ...data, canViewInvoiceAmounts: true } } })
+    expect(con.text()).toContain('7654321')
+    expect(con.text()).toContain('Comprobantes asociados')
+
+    const sin = mount(TripDetailPage, { props: { data: { ...data, canViewInvoiceAmounts: false } } })
+    expect(sin.text()).toContain('Tramos')
+    expect(sin.text()).not.toMatch(/7654321|Precio|% facturación|Cobrado|Comprobantes asociados/)
+  })
 })

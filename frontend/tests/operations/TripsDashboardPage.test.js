@@ -27,6 +27,14 @@ const data = {
 }
 
 describe('dashboard de viajes', () => {
+  it('ofrece Rentabilidad solo si el servidor manda el enlace', () => {
+    const sin = mount(TripsDashboardPage, { props: { data } })
+    expect(sin.text()).not.toContain('Rentabilidad')
+
+    const con = mount(TripsDashboardPage, { props: { data: { ...data, links: { ...data.links, profitability: '/viajes/rentabilidad' } } } })
+    expect(con.get('a[href="/viajes/rentabilidad"]').text()).toContain('Rentabilidad')
+  })
+
   it('muestra indicadores, actividad por mes y tabla por dominio', () => {
     const wrapper = mount(TripsDashboardPage, { props: { data } })
 

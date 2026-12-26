@@ -355,8 +355,8 @@ Todas las herramientas son de solo lectura, declaradas en `app/Infrastructure/Ch
 | ID | Pantalla / acción | Endpoint / tool | Controlador → caso de uso | Permiso | Scope | Params obligatorios | Tipo | Riesgo | Conf. | Cobertura | Reutilización · refactor | Pruebas (E/F) |
 |---|---|---|---|---|---|---|---|---|---|---|---|
 | VLE-01 | Dashboard de viajes históricos | `GET /viajes` | `TripsDashboard::index` | `viajes.ver` | E+S | filtros, page | R | B | No | REQUIRES_ADAPTER | Read model de viajes legacy; tool de lectura | E: `TripsDashboardHttpTest`, `TripsDashboardPage` · F: paridad/tool |
-| VLE-02 | Detalle de viaje histórico | `GET /viajes/{id}` | `TripsDashboard::detail` | `viajes.ver` | E+S | id | R | B | No | REQUIRES_ADAPTER | Read model existente; tool de lectura | E: `TripsDashboardHttpTest`, `TripDetailPage` · F: paridad/tool |
-| VLE-03 | Rentabilidad de viajes históricos | `GET /viajes/rentabilidad` | `TripProfitability::index` | `viajes.ver` | E+S | filtros | R | M | No | REQUIRES_ADAPTER | Read model/caso de uso existente; tool de análisis | E: `TripProfitabilityHttpTest`, `Trips/GetTripProfitabilityTest` · F: paridad/tool |
+| VLE-02 | Detalle de viaje histórico | `GET /viajes/{id}` | `TripsDashboard::detail` | `viajes.ver` (facturación: + `viajes.economico.ver`) | E+S | id | R | B | No | REQUIRES_ADAPTER | Read model existente; tool de lectura | E: `TripsDashboardHttpTest`, `TripDetailPage` · F: paridad/tool |
+| VLE-03 | Rentabilidad de viajes históricos | `GET /viajes/rentabilidad` | `TripProfitability::index` | `viajes.ver` + `viajes.economico.ver` | E+S | filtros | R | M | No | REQUIRES_ADAPTER | Read model/caso de uso existente; tool de análisis | E: `TripProfitabilityHttpTest`, `Trips/GetTripProfitabilityTest` · F: paridad/tool |
 
 ### 4.12 Viajes operativos, combustible y maestros de Viajes
 

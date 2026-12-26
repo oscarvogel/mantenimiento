@@ -61,14 +61,14 @@ final class GetReportCatalog
                     'url' => base_url('gerencial/viajes'),
                     'state' => 'available',
                 ];
+                $entries[] = [
+                    'key' => 'trips-profitability',
+                    'label' => 'Rentabilidad de viajes',
+                    'description' => 'Ingresos y márgenes del historial de viajes con vínculos aceptados, según las reglas de Viajes.',
+                    'url' => base_url('viajes/rentabilidad'),
+                    'state' => 'available',
+                ];
             }
-            $entries[] = [
-                'key' => 'trips-profitability',
-                'label' => 'Rentabilidad de viajes',
-                'description' => 'Ingresos y márgenes del historial de viajes con vínculos aceptados, según las reglas de Viajes.',
-                'url' => base_url('viajes/rentabilidad'),
-                'state' => 'available',
-            ];
             $entries[] = [
                 'key' => 'trips-history',
                 'label' => 'Historial de viajes',
