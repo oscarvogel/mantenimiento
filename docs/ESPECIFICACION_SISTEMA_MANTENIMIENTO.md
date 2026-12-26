@@ -634,6 +634,19 @@ código estable en `notificacion_whatsapp_entregas.motivo_cancelacion`, el detal
 una fila de auditoría `notificacion.whatsapp_cancelada`. Los contadores se suman al resumen del ciclo
 (`whatsapp_cancelled` y `whatsapp_cancelled_<motivo>`).
 
+#### Confirmación de entregas WhatsApp
+
+Una entrega de WhatsApp en estado `PENDIENTE_CONFIRMACION` (enviada al proveedor pero sin confirmación
+definitiva) sólo se consulta al proveedor y cuenta como pendiente en el panel de automatizaciones
+mientras `COALESCE(updated_at, created_at)` esté dentro de los últimos 7 días. Una entrega sin confirmar
+por más de 7 días **deja de consultarse, conserva su estado y no se reenvía**; tampoco se cuenta como
+pendiente. El plazo de 7 días es único y compartido por la cola de entregas y el lector del panel.
+
+El estado truncado `PENDIENTE_CONFIRMACI` que quedó grabado cuando la columna tenía 20 caracteres se
+corrige a `PENDIENTE_CONFIRMACION` mediante la migración
+`2026-12-26-100000_RepairTruncatedWhatsAppDeliveryStatus`, que amplía la columna antes de reparar el
+dato y no modifica `updated_at` ni ninguna otra columna.
+
 ---
 
 ### 5.12 Neumáticos y gomería

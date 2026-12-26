@@ -23,6 +23,7 @@ use App\Application\Notifications\ReadingReminderMessageBuilder;
 use App\Application\Notifications\ScheduleManagementReadingReport;
 use App\Application\Notifications\UserDailyDigestAssembler;
 use App\Application\Notifications\UserWhatsAppDigestSchedule;
+use App\Application\Notifications\WhatsAppDeliveryConfirmationWindow;
 use App\Domain\Notifications\DriverNotificationEligibility;
 use App\Domain\Notifications\DriverNotificationTypes;
 use App\Domain\Notifications\NotifiableEvent;
@@ -1471,9 +1472,12 @@ final class CodeIgniterWhatsAppNotificationDeliveryQueue implements WhatsAppNoti
 
     public function awaitingConfirmation(int $limit): array
     {
+        $cutoff = WhatsAppDeliveryConfirmationWindow::cutoff($this->clock->now());
+
         return $this->db->table('notificacion_whatsapp_entregas')
             ->where('estado', 'PENDIENTE_CONFIRMACION')
             ->where('gateway_message_id IS NOT NULL', null, false)
+            ->where('COALESCE(updated_at, created_at) >= ' . $this->db->escape($cutoff), null, false)
             ->orderBy('updated_at', 'ASC')
             ->limit(max(1, min(1000, $limit)))
             ->get()

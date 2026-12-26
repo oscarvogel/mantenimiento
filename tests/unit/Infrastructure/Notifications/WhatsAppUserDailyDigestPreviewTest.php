@@ -344,6 +344,34 @@ final class WhatsAppUserDailyDigestPreviewTest extends TestCase
         self::assertStringContainsString('• PROX01: faltan 5 días', $previews[0]['message']);
     }
 
+    public function testStalePendingConfirmationDeliveryStillCountsAsLastDigest(): void
+    {
+        $this->insertEquipment(1, 'PROX01', 0);
+        $this->insertExpiration(1, 1, 1, '2026-12-29');
+        $this->insertNotification(1, [
+            'tipo_evento' => 'equipo.vencimiento_proximo',
+            'clave_evento' => 'equipo.vencimiento_proximo:vencimiento:1:fecha:20261229',
+            'entidad_tipo' => 'equipo', 'entidad_id' => '1',
+            'created_at' => '2026-12-09 07:00:00',
+        ]);
+
+        self::assertCount(1, $this->queue()->previewUserDailyDigests(1));
+
+        // Entrega vieja, ya fuera del plazo de confirmación pero reconocida
+        // como último resumen: el aviso anterior a su creación deja de ser nuevo.
+        $this->insertDelivery(100, [
+            'usuario_id' => 8,
+            'estado' => 'PENDIENTE_CONFIRMACION',
+            'tipo_evento' => 'usuario.resumen_diario',
+            'clave_entrega' => 'resumen_previo:usuario:8:fecha:20261210',
+            'gateway_message_id' => 'msg-viejo',
+            'created_at' => '2026-12-10 08:00:00',
+            'updated_at' => '2026-12-10 08:05:00',
+        ]);
+
+        self::assertSame([], $this->queue()->previewUserDailyDigests(1));
+    }
+
     public function testCollectionFailureLeavesDigestPendingAndDoesNotStopTheBatch(): void
     {
         $this->insertDelivery(1, [
