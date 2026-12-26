@@ -8,7 +8,6 @@ import PanelCard from './components/PanelCard.vue'
 import AutocompleteSelect from './components/AutocompleteSelect.vue'
 import TripClosingPanel from './components/TripClosingPanel.vue'
 import { fieldClass, iconButtonSm, primaryButton, secondaryButton, tripRouteCounts, tripRouteLabel } from './helpers.js'
-import { billingStateLabel, billingStateTone } from './facturacionViaje.js'
 
 const props = defineProps({ data: { type: Object, required: true } })
 
@@ -190,7 +189,6 @@ onMounted(() => {
             <tr>
               <th class="px-4 py-3">Viaje</th>
               <th class="px-4 py-3">Estado</th>
-              <th class="px-4 py-3">Facturación</th>
               <th class="px-4 py-3">Salida</th>
               <th class="px-4 py-3">Recorrido</th>
               <th class="px-4 py-3">Tractor / acoplado</th>
@@ -218,12 +216,6 @@ onMounted(() => {
                 <span v-else-if="trip.estado === 'FINALIZADO'" class="mt-1 block" data-testid="settlement-pending-badge">
                   <span class="inline-flex rounded-full bg-warning-subtle px-2.5 py-1 text-xs font-semibold text-warning-strong">Pago pendiente</span>
                 </span>
-              </td>
-              <td class="px-4 py-3">
-                <span v-if="trip.facturacion_estado" class="inline-flex rounded-full px-2.5 py-1 text-xs font-semibold" :class="billingStateTone(trip.facturacion_estado)" data-testid="trip-billing-state">
-                  {{ trip.facturacion_label || billingStateLabel(trip.facturacion_estado) }}
-                </span>
-                <span v-else class="text-xs text-ink-muted">—</span>
               </td>
               <td class="whitespace-nowrap px-4 py-3 text-ink-muted">{{ fmtDate(trip.fecha_salida_real || trip.fecha_salida_planificada) }}</td>
               <td class="px-4 py-3">

@@ -9,7 +9,7 @@ use App\Application\Facturacion\TramoFacturable;
 use App\Application\Identity\ActorContext;
 use App\Application\Trips\EstadoFacturacionDeViajeResumen;
 use App\Application\Trips\GetOperationalTrip;
-use App\Application\Trips\ListOperationalTrips;
+use App\Application\Trips\GetTripCompanyResult;
 use App\Application\Trips\OperationalTripFilters;
 use App\Application\Trips\Port\OperationalTripReadModel;
 use PHPUnit\Framework\TestCase;
@@ -57,26 +57,28 @@ final class TripBillingEnrichmentTest extends TestCase
         self::assertArrayNotHasKey('facturacion', $detalle['legs'][0]);
     }
 
-    public function testListOperationalTripsAddsTheBillingIndicator(): void
+    public function testTheCompanyResultCarriesTheStateAndWhatIsNeededToInvoice(): void
     {
-        $estados = new InMemoryEstadoFacturacionDeViaje();
-        $estados->registrarViaje(1, 2, 0);
-        $estados->registrarViaje(2, 0, 1);
-        $estados->registrarViaje(3, 0, 0);
+        $lector = new InMemoryTramoFacturableReader();
+        $lector->registrar($this->tramo(11, orden: 1));
+        $caso = new GetTripCompanyResult(new GetOperationalTrip(
+            new TripBillingFakeReadModel($this->detalle()), null, null, $lector, new InMemoryEstadoFacturacionDeViaje(),
+        ));
+        $ver = static fn (string ...$extra): array => $caso->execute(
+            new ActorContext(1, 7, false, true, [], ['viajes.ver', 'viajes.economico.ver', ...$extra], []),
+            1,
+        );
 
-        $readModel = new TripBillingFakeReadModel(null, [
-            ['id' => 1, 'numero' => 9, 'estado' => 'FINALIZADO', 'estado_label' => 'Finalizado', 'tramos' => 2, 'tramos_cerrados' => 2],
-            ['id' => 2, 'numero' => 10, 'estado' => 'EN_CURSO', 'estado_label' => 'En curso', 'tramos' => 2, 'tramos_cerrados' => 2],
-            ['id' => 3, 'numero' => 11, 'estado' => 'EN_CURSO', 'estado_label' => 'En curso', 'tramos' => 2, 'tramos_cerrados' => 1],
-        ]);
+        $admin = $ver('facturacion.emitir', 'facturacion.ver');
+        self::assertSame('Sin facturar', $admin['facturacion']['estado_label']);
+        self::assertTrue($admin['facturacion']['puede_emitir']);
+        self::assertTrue($admin['legs'][0]['puede_facturar']);
+        self::assertSame(base_url('mantenimiento/facturacion/emitir'), $admin['links']['billingCreate']);
+        self::assertSame(base_url('mantenimiento/facturacion/'), $admin['links']['billingBase']);
 
-        $caso = new ListOperationalTrips($readModel, $estados);
-        $payload = $caso->execute($this->actor(), OperationalTripFilters::fromQuery([]));
-
-        self::assertSame(EstadoFacturacionDeViajeResumen::FACTURADO, $payload['trips'][0]['facturacion_estado']);
-        self::assertSame('Facturado', $payload['trips'][0]['facturacion_label']);
-        self::assertSame(EstadoFacturacionDeViajeResumen::EN_PROCESO, $payload['trips'][1]['facturacion_estado']);
-        self::assertSame(EstadoFacturacionDeViajeResumen::SIN_FACTURAR, $payload['trips'][2]['facturacion_estado']);
+        $gerencial = $ver();
+        self::assertFalse($gerencial['facturacion']['puede_emitir']);
+        self::assertNull($gerencial['links']['billingBase']);
     }
 
     private function actor(): ActorContext

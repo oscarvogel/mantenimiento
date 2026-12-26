@@ -14,7 +14,8 @@ use DomainException;
  *
  * La pantalla del viaje es la que se usa para liquidar con el chofer, así que
  * no muestra el margen ni los costos de la empresa (decisión del cliente,
- * 02/12/2026). Esos valores viven acá, detrás de `viajes.economico.ver`.
+ * 02/12/2026). Esos valores viven acá, detrás de `viajes.economico.ver`. También
+ * el estado de facturación y la emisión de facturas del viaje (26/12/2026).
  *
  * Reutiliza el cálculo de {@see GetOperationalTrip}, con su mismo scope de
  * empresa y sucursal: no hay un segundo cálculo de margen.
@@ -99,7 +100,10 @@ final class GetTripCompanyResult
                     : null,
                 'legsBase' => base_url('viajes/operativos/' . $tripId . '/tramos/'),
                 'billingCreate' => $detail['links']['billingCreate'] ?? null,
-                'billingBase' => $detail['links']['billingBase'] ?? null,
+                // Abrir un comprobante exige su propio permiso: sin él no se ofrece el enlace.
+                'billingBase' => $actor->hasPermission('facturacion.ver')
+                    ? ($detail['links']['billingBase'] ?? null)
+                    : null,
             ],
         ];
     }

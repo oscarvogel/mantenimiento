@@ -18,7 +18,7 @@ use Tests\Support\Facturacion\InMemoryTramoFacturableReader;
 
 final class ListOperationalTripsBillingTest extends TestCase
 {
-    public function testUsesTheSameFacturabilityRuleAsTheTripDetail(): void
+    public function testTheTripStateFollowsTheFacturabilityOfItsLegs(): void
     {
         $lector = new InMemoryTramoFacturableReader();
         // Viaje 1: tramo abierto -> no facturable.
@@ -54,13 +54,19 @@ final class ListOperationalTripsBillingTest extends TestCase
             $this->item(7, 'FINALIZADO', 1),
             $this->item(8, 'CANCELADO', 1),
         ];
-        $readModel = new ListTripsBillingReadModel($items, []);
-
-        $payload = (new ListOperationalTrips($readModel, $estados, $lector))->execute($this->actor(), OperationalTripFilters::fromQuery([]));
+        $details = [];
+        foreach ($items as $item) {
+            $id = (int) $item['id'];
+            $details[$id] = $this->detail($id, (string) $item['estado'], array_map(
+                static fn (int $orden): array => ['id' => $id * 100 + $orden, 'orden' => $orden],
+                range(1, (int) $item['tramos']),
+            ));
+        }
+        $useCase = new GetOperationalTrip(new ListTripsBillingReadModel($items, $details), null, null, $lector, $estados);
 
         $porViaje = [];
-        foreach ($payload['trips'] as $trip) {
-            $porViaje[$trip['id']] = $trip['facturacion_estado'];
+        foreach (array_keys($details) as $id) {
+            $porViaje[$id] = $useCase->execute($this->actor(), $id)['facturacion']['estado'];
         }
         self::assertSame(EstadoFacturacionDeViajeResumen::NO_FACTURABLE, $porViaje[1]);
         self::assertSame(EstadoFacturacionDeViajeResumen::NO_FACTURABLE, $porViaje[2]);
@@ -70,59 +76,21 @@ final class ListOperationalTripsBillingTest extends TestCase
         self::assertSame(EstadoFacturacionDeViajeResumen::FACTURADO, $porViaje[6]);
         self::assertSame(EstadoFacturacionDeViajeResumen::EN_PROCESO, $porViaje[7]);
         self::assertSame(EstadoFacturacionDeViajeResumen::NO_FACTURABLE, $porViaje[8]);
-        self::assertSame('No facturable', $payload['trips'][0]['facturacion_label']);
     }
 
-    public function testListAndDetailAgreeForTheSameTrips(): void
+    public function testTheListCarriesNoCustomerBillingForAnyone(): void
     {
-        $lector = new InMemoryTramoFacturableReader();
-        $lector->registrar(
-            $this->tramo(101, viajeId: 1, orden: 1, facturable: false, motivo: 'Abierto'),
-            $this->tramo(201, viajeId: 2, orden: 1),
-            $this->tramo(301, viajeId: 3, orden: 1),
-            $this->tramo(302, viajeId: 3, orden: 2),
-        );
-        $estados = new InMemoryEstadoFacturacionDeViaje();
-        $estados->registrarTramo(new EstadoTramoFacturado(301, 100, 42, '00000042', 'AUTORIZADO', '74123456789012'));
-
-        $items = [
-            $this->item(1, 'EN_CURSO', 1),
-            $this->item(2, 'FINALIZADO', 1),
-            $this->item(3, 'FINALIZADO', 2),
-        ];
-        $details = [
-            1 => $this->detail(1, 'EN_CURSO', [['id' => 101, 'orden' => 1]]),
-            2 => $this->detail(2, 'FINALIZADO', [['id' => 201, 'orden' => 1]]),
-            3 => $this->detail(3, 'FINALIZADO', [['id' => 301, 'orden' => 1], ['id' => 302, 'orden' => 2]]),
-        ];
-        $readModel = new ListTripsBillingReadModel($items, $details);
-
-        $list = (new ListOperationalTrips($readModel, $estados, $lector))->execute($this->actor(), OperationalTripFilters::fromQuery([]));
-        $detailUseCase = new GetOperationalTrip($readModel, null, null, $lector, $estados);
-
-        foreach ($list['trips'] as $row) {
-            $detail = $detailUseCase->execute($this->actor(), (int) $row['id']);
-            self::assertSame(
-                $detail['facturacion']['estado'],
-                $row['facturacion_estado'],
-                'Listado y ficha deben coincidir para el viaje ' . $row['id'],
+        foreach ([['viajes.ver'], ['viajes.ver', 'viajes.operar', 'viajes.economico.ver', 'facturacion.emitir']] as $permissions) {
+            $readModel = new ListTripsBillingReadModel([$this->item(1, 'FINALIZADO', 1)], []);
+            $list = (new ListOperationalTrips($readModel))->execute(
+                new ActorContext(1, 5, false, false, [], $permissions, [10, 20]),
+                OperationalTripFilters::fromQuery([]),
             );
-            self::assertSame($detail['facturacion']['estado_label'], $row['facturacion_label']);
+
+            self::assertSame([5, [10, 20]], $readModel->listQuery);
+            self::assertCount(1, $list['trips']);
+            self::assertStringNotContainsString('facturacion', json_encode($list, JSON_THROW_ON_ERROR));
         }
-    }
-
-    public function testReadsTheLegsScopedToTheActorCompanyAndBranches(): void
-    {
-        $lector = new InMemoryTramoFacturableReader();
-        $lector->registrar($this->tramo(101, viajeId: 1, orden: 1));
-        $estados = new InMemoryEstadoFacturacionDeViaje();
-        $readModel = new ListTripsBillingReadModel([$this->item(1, 'FINALIZADO', 1)], []);
-        $actor = new ActorContext(1, 5, false, false, [], ['viajes.ver'], [10, 20]);
-
-        $list = (new ListOperationalTrips($readModel, $estados, $lector))->execute($actor, OperationalTripFilters::fromQuery([]));
-
-        self::assertSame([5, [10, 20]], $readModel->listQuery);
-        self::assertSame(EstadoFacturacionDeViajeResumen::SIN_FACTURAR, $list['trips'][0]['facturacion_estado']);
     }
 
     private function actor(): ActorContext

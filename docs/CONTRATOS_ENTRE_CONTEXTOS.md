@@ -681,11 +681,10 @@ Contrato del proveedor en `Application/Facturacion/Port`; adaptador
 `App\Infrastructure\Facturacion\CodeIgniterEstadoFacturacionDeViaje`. Lee solo tablas de
 Facturación: el vínculo guarda `viaje_id`, así que no consulta Viajes. El **agregado** del viaje
 (`no_facturable`, `sin_facturar`, `parcial`, `facturado`, `en_proceso`) es una regla de Viajes y
-vive en `Application/Trips/EstadoFacturacionDeViajeResumen`; el adaptador no la decide. En el
-listado, el indicador se calcula con los conteos y la cantidad de tramos activos que ya trae la
-fila; no hay filtro por estado de facturación en esta versión. `GetOperationalTrip` enriquece cada
-tramo con su comprobante y `ListOperationalTrips` agrega `facturacion_estado`/`facturacion_label`
-por fila visible.
+vive en `Application/Trips/EstadoFacturacionDeViajeResumen`; el adaptador no la decide.
+`GetOperationalTrip` enriquece cada tramo con su comprobante y `GetTripCompanyResult` lo expone con
+`viajes.economico.ver`. Desde el 26/12/2026 el listado de viajes no informa la facturación:
+`resumenPorViajes()` quedó sin consumidores.
 
 ### 4.22 `LegAuthorizedInvoiceLookup` — responde Facturación, lo consume Cuenta corriente de clientes (23/12/2026)
 

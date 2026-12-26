@@ -13,7 +13,7 @@ namespace App\Presentation;
  */
 final class TripClosingReturn
 {
-    private const PATTERN = '#^/viajes/operativos(\?[A-Za-z0-9_=&%+.\-~]*)?$#';
+    private const PATTERN = '#^/viajes/operativos(/[1-9][0-9]*/resultado-empresa|\?[A-Za-z0-9_=&%+.\-~]*)?$#D';
 
     public static function sanitize(mixed $value): ?string
     {

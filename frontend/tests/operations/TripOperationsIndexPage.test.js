@@ -43,6 +43,13 @@ describe('viajes operativos', () => {
     wrapper.unmount()
   })
 
+  it('no muestra la facturación al cliente en el listado', () => {
+    const wrapper = mount(TripOperationsIndexPage, { props: { data } })
+    expect(wrapper.findAll('th').map((th) => th.text())).not.toContain('Facturación')
+    expect(wrapper.findAll('tbody tr')[0].findAll('td')).toHaveLength(wrapper.findAll('thead th').length)
+    wrapper.unmount()
+  })
+
   it('informa que el viaje no tiene recorrido cuando no hay tramos ni paradas', () => {
     const payload = { ...data, trips: [{ ...data.trips[0], origen: null, destino: null, paradas: 0, tramos: 0 }] }
     const wrapper = mount(TripOperationsIndexPage, { props: { data: payload } })

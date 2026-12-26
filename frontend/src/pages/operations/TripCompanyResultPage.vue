@@ -7,12 +7,14 @@ import * as format from '../../ui/format.js'
  * La pantalla del viaje se usa para liquidar con el chofer y no muestra el
  * margen ni los costos de la empresa. Esos valores están acá: facturación,
  * costo operativo, costos asignados y sin asignar, margen e indicadores por km.
- * El flete de facturación de cada tramo también se carga desde acá.
+ * El flete de facturación de cada tramo también se carga desde acá, y es el
+ * único lugar del viaje con el estado y los botones para facturar.
  */
 import { computed, nextTick, ref } from 'vue'
 import { ArrowDownTrayIcon } from '@heroicons/vue/24/outline'
 import PageHeading from './components/PageHeading.vue'
 import PanelCard from './components/PanelCard.vue'
+import TripBillingPanel from './components/TripBillingPanel.vue'
 import { fieldClass } from './helpers.js'
 import { legAmountDisplay } from './legAmountDisplay.js'
 
@@ -166,6 +168,14 @@ const indicators = computed(() => [
         </table>
       </div>
     </PanelCard>
+
+    <TripBillingPanel
+      :trip-id="Number(trip.id)"
+      :legs="legs"
+      :facturacion="data.facturacion ?? null"
+      :billing-create="data.links?.billingCreate ?? null"
+      :billing-base="data.links?.billingBase ?? null"
+    />
 
     <dialog v-if="data.canEditInvoice" ref="invoiceDialog" aria-labelledby="company-invoice-title" class="m-auto w-[min(32rem,calc(100vw-2rem))] max-h-[calc(100vh-2rem)] overflow-y-auto rounded-card bg-surface-raised p-0 text-ink shadow-xl backdrop:bg-black/60" @close="invoiceDraft = null" @click.self="invoiceDialog?.close()">
       <form v-if="invoiceDraft" method="post" :action="`${data.links.legsBase}${invoiceDraft.id}/flete-facturacion`" class="p-5 sm:p-6" data-testid="company-invoice-form">

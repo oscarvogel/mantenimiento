@@ -20,6 +20,11 @@ final class TripClosingReturnTest extends TestCase
         );
     }
 
+    public function testAceptaElResultadoParaLaEmpresa(): void
+    {
+        self::assertSame('/viajes/operativos/42/resultado-empresa', TripClosingReturn::sanitize('/viajes/operativos/42/resultado-empresa'));
+    }
+
     public function testRechazaDestinosExternosYFueraDelPanel(): void
     {
         foreach ([
@@ -28,6 +33,9 @@ final class TripClosingReturnTest extends TestCase
             '//evil.example/viajes/operativos',
             'https://evil.example/viajes/operativos',
             '/viajes/operativos/42',
+            '/viajes/operativos/0/resultado-empresa',
+            '/viajes/operativos/42/resultado-empresa/../../x',
+            '//evil.example/viajes/operativos/42/resultado-empresa',
             '/viajes/operativos?volver=https://evil.example',
             '/viajes/operativos#fragmento',
             '/mantenimiento/viajes/operativos',

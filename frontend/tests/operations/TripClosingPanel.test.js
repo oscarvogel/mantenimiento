@@ -29,9 +29,7 @@ const accountRow = (overrides = {}) => ({
 const leg = (overrides = {}) => ({
   id: 9, orden: 1, origen: 'Rosario', destino: 'Córdoba',
   cliente_id: 4, cliente: 'Grupo Pluma', cliente_facturacion_id: 4,
-  moneda: 'USD', cotizacion: 1530, flete_facturacion: 2800, flete_facturacion_ars: 4284000,
-  flete_liquidacion_ars: null, fecha_inicio: '2026-11-01', fecha_fin: '2026-11-03',
-  facturacion: null, puede_facturar: true, motivo_bloqueo: null,
+  flete_liquidacion_ars: null, fecha_inicio: '2026-11-01', fecha_fin: '2026-11-03', falta_fecha_fin: false,
   cuenta_corriente: accountRow(),
   ...overrides,
 })
@@ -45,16 +43,14 @@ const summary = (overrides = {}) => ({
   legs: [
     leg(),
     leg({
-      id: 10, orden: 2, origen: 'Córdoba', destino: 'Mendoza', moneda: 'ARS', cotizacion: 1,
-      flete_facturacion: 500000, flete_facturacion_ars: 500000,
+      id: 10, orden: 2, origen: 'Córdoba', destino: 'Mendoza',
       cuenta_corriente: accountRow({
         tramo_id: 10, orden: 2, origen: 'Córdoba', destino: 'Mendoza', moneda: 'ARS',
         flete_estimado: 500000, cotizacion_estimada: 1, flete_estimado_ars: 500000,
       }),
     }),
   ],
-  canViewInvoiceAmounts: true,
-  facturacion: { estado: 'sin_facturar', estado_label: 'Sin facturar', puede_emitir: true },
+  facturacion: { estado: 'sin_facturar' },
   cuentaCorriente: {
     visible: true, canFormalize: true, canOperateTrips: true,
     modalities: [
@@ -76,8 +72,7 @@ const summary = (overrides = {}) => ({
     legsBase: '/mantenimiento/viajes/cierre-comercial/tramos/',
     markSettlementPaid: '/mantenimiento/viajes/operativos/42/liquidacion/pagar',
     voidSettlementPayment: '/mantenimiento/viajes/operativos/42/liquidacion/revertir',
-    billingCreate: '/mantenimiento/facturacion/emitir',
-    billingBase: '/mantenimiento/facturacion/',
+    companyResult: '/mantenimiento/viajes/operativos/42/resultado-empresa',
   },
   ...overrides,
 })
@@ -105,14 +100,24 @@ afterEach(() => {
 const track = (wrapper) => { mounted.push(wrapper); return wrapper }
 
 describe('panel Cierre del viaje', () => {
-  it('muestra el flete de facturación solo con permiso económico', async () => {
-    const con = await mountPanel()
-    track(con.wrapper)
-    expect(con.wrapper.text()).toContain('Flete facturación')
+  it('no factura desde el panel: avisa y lleva a Resultado para la empresa', async () => {
+    const { wrapper } = await mountPanel()
+    track(wrapper)
 
-    const sin = await mountPanel(summary({ canViewInvoiceAmounts: false }))
-    track(sin.wrapper)
-    expect(sin.wrapper.text()).not.toContain('Flete facturación')
+    const action = wrapper.get('[data-testid="closing-pending-action-facturacion"]')
+    expect(action.text()).toBe('Ver en Resultado para la empresa')
+    expect(action.attributes('href')).toBe('/mantenimiento/viajes/operativos/42/resultado-empresa')
+    expect(wrapper.html()).not.toContain('facturacion/emitir')
+    expect(wrapper.text()).not.toMatch(/Flete facturación|Listo para facturar/)
+  })
+
+  it('sin permiso económico no menciona la facturación del viaje', async () => {
+    const payload = closingSummary({ facturacion: null })
+    const { wrapper } = await mountPanel({ ...payload, settlement: { ...payload.settlement, paid: true, payment: {} } })
+    track(wrapper)
+
+    expect(wrapper.text()).not.toMatch(/factura/i)
+    expect(wrapper.get('[data-testid="closing-pending-guide"]').text()).toContain('No quedan pasos pendientes en este panel.')
   })
 
   it('consulta el cierre del viaje y muestra la guía de pendientes', async () => {
@@ -133,39 +138,7 @@ describe('panel Cierre del viaje', () => {
     expect(guide).toContain('Falta formalizar tramos en la cuenta corriente del cliente.')
     expect(guide).not.toContain('Falta marcar como pagada la liquidación del chofer.')
 
-    expect(wrapper.get('[data-testid="closing-billing-state"]').text()).toBe('Sin facturar')
     expect(wrapper.get('[data-testid="closing-settlement-pending"]').text()).toContain('674.000,00')
-  })
-
-  it('arma el link de facturación con los tramos del mismo cliente y vuelve al panel', async () => {
-    const { wrapper } = await mountPanel()
-    track(wrapper)
-
-    await wrapper.get('[data-testid="closing-facturar-tramo-9"]').setValue(true)
-    const url = new URL(wrapper.get('[data-testid="closing-facturar-seleccionados"]').attributes('href'), 'http://localhost')
-    expect(url.pathname).toBe('/mantenimiento/facturacion/emitir')
-    expect(url.searchParams.get('viaje')).toBe('42')
-    expect(url.searchParams.getAll('tramos[]')).toEqual(['9'])
-    expect(url.searchParams.get('volver')).toBe(returnPath)
-
-    const direct = new URL(wrapper.get('[data-testid="closing-facturar-solo-10"]').attributes('href'), 'http://localhost')
-    expect(direct.searchParams.getAll('tramos[]')).toEqual(['10'])
-    expect(direct.searchParams.get('volver')).toBe(returnPath)
-  })
-
-  it('no permite elegir dos clientes distintos en la misma factura', async () => {
-    const payload = summary({
-      legs: [
-        leg(),
-        leg({ id: 10, cliente_id: 5, cliente: 'Otro Cliente', cliente_facturacion_id: 5 }),
-      ],
-    })
-    const { wrapper } = await mountPanel(payload)
-    track(wrapper)
-
-    await wrapper.get('[data-testid="closing-facturar-tramo-9"]').setValue(true)
-    const other = wrapper.get('[data-testid="closing-facturar-tramo-10"]')
-    expect(other.attributes('disabled')).toBeDefined()
   })
 
   it('abre el diálogo de formalización con la factura electrónica sugerida', async () => {
@@ -251,15 +224,13 @@ describe('panel Cierre del viaje', () => {
     const payload = summary({
       legs: [leg({
         id: 9,
-        facturacion: { comprobante_id: 71, numero: 18, numero_visible: '0001-00000018', estado: 'AUTORIZADO', cae: '74000000000001' },
-        puede_facturar: false,
         cuenta_corriente: accountRow({
           estado_comercial: 'FORMALIZADO', estado_comercial_label: 'Formalizado',
           cargo: { id: 31, modalidad: 'MEMO_AUTORIZADO', modalidad_label: 'Memo autorizado', documento_numero: 'M-77', documento_fecha: '2026-11-10', importe: 2800, moneda: 'USD', cotizacion: 1530, importe_ars: 4284000 },
           puede_formalizar: false,
         }),
       })],
-      facturacion: { estado: 'facturado', estado_label: 'Facturado', puede_emitir: true },
+      facturacion: { estado: 'facturado' },
       settlement: {
         available: true, driver: 'Pérez, Juan', total_ars: 674000,
         payment: { total_ars: 674000, fecha_pago: '2026-12-03 10:00:00' },
@@ -271,7 +242,6 @@ describe('panel Cierre del viaje', () => {
     track(wrapper)
 
     expect(wrapper.get('[data-testid="closing-pending-guide"]').text()).toContain('El viaje está cerrado')
-    expect(wrapper.get('[data-testid="closing-factura-9"]').text()).toContain('Factura 0001-00000018')
     expect(wrapper.get('[data-testid="closing-account-formalized"]').text()).toContain('M-77')
   })
 
@@ -292,58 +262,6 @@ describe('panel Cierre del viaje', () => {
     const action = wrapper.get('[data-testid="closing-pending-action-liquidacion"]')
     expect(action.text()).toBe('Revisar liquidación')
     expect(action.attributes('href')).toBe(`${detailHref}#viaje-liquidacion`)
-  })
-
-  it('la guía lleva directo a facturar los tramos del mismo cliente y vuelve al panel', async () => {
-    const { wrapper } = await mountPanel()
-    track(wrapper)
-
-    const action = wrapper.get('[data-testid="closing-pending-action-facturacion"]')
-    expect(action.element.tagName).toBe('A')
-    expect(action.text()).toBe('Facturar 2 tramos')
-    const url = new URL(action.attributes('href'), 'http://localhost')
-    expect(url.pathname).toBe('/mantenimiento/facturacion/emitir')
-    expect(url.searchParams.get('viaje')).toBe('42')
-    expect(url.searchParams.getAll('tramos[]')).toEqual(['9', '10'])
-    expect(url.searchParams.get('volver')).toBe(returnPath)
-  })
-
-  it('la guía factura solo los tramos del primer cliente facturable', async () => {
-    const payload = summary({
-      legs: [
-        leg(),
-        leg({ id: 10, orden: 2, cliente_id: 5, cliente: 'Otro Cliente', cliente_facturacion_id: 5 }),
-        leg({ id: 11, orden: 3, cliente_id: 5, cliente: 'Otro Cliente', cliente_facturacion_id: 5 }),
-      ],
-    })
-    const { wrapper } = await mountPanel(payload)
-    track(wrapper)
-
-    const action = wrapper.get('[data-testid="closing-pending-action-facturacion"]')
-    expect(action.text()).toBe('Facturar')
-    const url = new URL(action.attributes('href'), 'http://localhost')
-    expect(url.searchParams.getAll('tramos[]')).toEqual(['9'])
-    expect(url.searchParams.get('volver')).toBe(returnPath)
-  })
-
-  it('la guía enlaza al comprobante en proceso de ARCA cuando no hay tramos para facturar', async () => {
-    const payload = summary({
-      legs: [leg({
-        facturacion: { comprobante_id: 71, numero_visible: null, estado: 'PENDIENTE' },
-        puede_facturar: false,
-        cuenta_corriente: accountRow({
-          estado_comercial: 'NO_COBRABLE', estado_comercial_label: 'No cobrable', puede_formalizar: false,
-        }),
-      })],
-      facturacion: { estado: 'en_proceso', estado_label: 'En proceso', puede_emitir: true },
-    })
-    const { wrapper } = await mountPanel(payload)
-    track(wrapper)
-
-    const action = wrapper.get('[data-testid="closing-pending-action-facturacion"]')
-    expect(action.element.tagName).toBe('A')
-    expect(action.text()).toBe('Ver comprobante')
-    expect(action.attributes('href')).toBe('/mantenimiento/facturacion/71')
   })
 
   it('la guía formaliza el tramo pendiente directo en el diálogo', async () => {
@@ -429,16 +347,10 @@ const closingLeg = (overrides = {}) => ({
   cliente: 'Cliente Sur',
   cliente_id: 3,
   cliente_facturacion_id: 3,
-  moneda: 'ARS',
-  cotizacion: 1,
-  flete_facturacion: 1000000,
-  flete_facturacion_ars: 1000000,
   flete_liquidacion_ars: 800000,
   fecha_inicio: '2026-11-01',
   fecha_fin: '2026-11-04',
-  facturacion: { comprobante_id: 7, estado: 'AUTORIZADO', numero_visible: '0001-00000007', cae: '74123456789012' },
-  puede_facturar: false,
-  motivo_bloqueo: null,
+  falta_fecha_fin: false,
   cuenta_corriente: null,
   ...overrides,
 })
@@ -458,7 +370,7 @@ const closingSummary = (overrides = {}) => ({
     choferes: ['Juan Pérez'],
   },
   legs: [closingLeg()],
-  facturacion: { estado: 'facturado', estado_label: 'Facturado', puede_emitir: true },
+  facturacion: { estado: 'facturado' },
   cuentaCorriente: {
     visible: false,
     canFormalize: false,
@@ -486,8 +398,7 @@ const closingSummary = (overrides = {}) => ({
     operationalLegsBase: '/mantenimiento/viajes/operativos/55/tramos/',
     markSettlementPaid: '/mantenimiento/viajes/operativos/55/liquidacion/pagar',
     voidSettlementPayment: '/mantenimiento/viajes/operativos/55/liquidacion/revertir',
-    billingCreate: '/mantenimiento/facturacion/emitir',
-    billingBase: '/mantenimiento/facturacion/',
+    companyResult: '/mantenimiento/viajes/operativos/42/resultado-empresa',
   },
   ...overrides,
 })
@@ -558,12 +469,7 @@ describe('TripClosingPanel · pago pendiente', () => {
 
   it('si hay otros pendientes la nota del pago no aparece en el bloque', async () => {
     const payload = closingSummary({
-      facturacion: { estado: 'sin_facturar', estado_label: 'Sin facturar', puede_emitir: false },
-      legs: [closingLeg({
-        facturacion: null,
-        puede_facturar: false,
-        motivo_bloqueo: 'El tramo no tiene cliente.',
-      })],
+      facturacion: { estado: 'sin_facturar' },
     })
     const wrapper = await mountClosingPanel(payload)
 
@@ -612,10 +518,10 @@ describe('TripClosingPanel · pago pendiente', () => {
 describe('TripClosingPanel · fecha de fin de los tramos', () => {
   it('muestra primero el pendiente de fechas y el formulario con límites, CSRF y retorno', async () => {
     const payload = closingSummary({
-      facturacion: { estado: 'no_facturable', estado_label: 'No facturable', puede_emitir: false },
+      facturacion: { estado: 'no_facturable' },
       legs: [
-        closingLeg({ id: 9, orden: 1, fecha_inicio: '2026-11-01', fecha_fin: null, facturacion: null, cuenta_corriente: null }),
-        closingLeg({ id: 10, orden: 2, fecha_inicio: null, fecha_fin: '', facturacion: null, cuenta_corriente: null }),
+        closingLeg({ id: 9, orden: 1, fecha_inicio: '2026-11-01', fecha_fin: null, falta_fecha_fin: true, cuenta_corriente: null }),
+        closingLeg({ id: 10, orden: 2, fecha_inicio: null, fecha_fin: '', falta_fecha_fin: true, cuenta_corriente: null }),
       ],
     })
     const wrapper = await mountClosingPanel(payload)
@@ -645,8 +551,8 @@ describe('TripClosingPanel · fecha de fin de los tramos', () => {
   it('sin permiso para cargar la fecha no muestra el formulario pero sí el pendiente', async () => {
     const payload = closingSummary({
       canCompleteLegEndDate: false,
-      facturacion: { estado: 'no_facturable', estado_label: 'No facturable', puede_emitir: false },
-      legs: [closingLeg({ id: 9, orden: 1, fecha_fin: null, facturacion: null, cuenta_corriente: null })],
+      facturacion: { estado: 'no_facturable' },
+      legs: [closingLeg({ id: 9, orden: 1, fecha_fin: null, falta_fecha_fin: true, cuenta_corriente: null })],
     })
     const wrapper = await mountClosingPanel(payload)
 
@@ -656,15 +562,5 @@ describe('TripClosingPanel · fecha de fin de los tramos', () => {
     expect(wrapper.find('[data-testid="closing-end-date-form-9"]').exists()).toBe(false)
   })
 
-  it('no pide fecha de fin para un tramo ya vinculado a un comprobante', async () => {
-    const payload = closingSummary({
-      facturacion: { estado: 'facturado', estado_label: 'Facturado', puede_emitir: false },
-      legs: [closingLeg({ id: 9, orden: 1, fecha_fin: null, facturacion: { comprobante_id: 7, estado: 'AUTORIZADO' } })],
-    })
-    const wrapper = await mountClosingPanel(payload)
-
-    expect(wrapper.find('[data-testid="closing-pending-fecha-fin"]').exists()).toBe(false)
-    expect(wrapper.find('[data-testid="closing-end-date-form-9"]').exists()).toBe(false)
-  })
 })
 

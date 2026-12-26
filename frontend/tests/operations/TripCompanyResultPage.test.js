@@ -91,3 +91,58 @@ describe('resultado del viaje para la empresa', () => {
     wrapper.unmount()
   })
 })
+
+describe('facturación al cliente en el resultado para la empresa', () => {
+  const leg = (overrides = {}) => ({ id: 9, orden: 1, origen: 'Rosario', destino: 'Córdoba', cliente: 'Cliente Sur', cliente_facturacion_id: 4, facturacion: null, puede_facturar: true, motivo_bloqueo: null, ...overrides })
+  const billing = (legs, overrides = {}) => mount(TripCompanyResultPage, {
+    props: {
+      data: result({
+        legs,
+        facturacion: { estado: 'sin_facturar', estado_label: 'Sin facturar', puede_emitir: true },
+        links: { back: '/viajes/operativos/42', billingCreate: '/mantenimiento/facturacion/emitir', billingBase: '/mantenimiento/facturacion/' },
+        ...overrides,
+      }),
+    },
+  })
+  const params = (wrapper, id) => new URL(wrapper.get(`[data-testid="${id}"]`).attributes('href'), 'http://localhost').searchParams
+
+  it('muestra el estado y arma la factura con los tramos de un solo cliente', async () => {
+    const wrapper = billing([leg(), leg({ id: 10, orden: 2 }), leg({ id: 11, orden: 3, cliente_facturacion_id: 5 })])
+
+    expect(wrapper.get('[data-testid="billing-state"]').text()).toBe('Sin facturar')
+    expect(wrapper.get('[data-testid="billing-create"]').text()).toBe('Facturar 2 tramos')
+    expect(params(wrapper, 'billing-create').getAll('tramos[]')).toEqual(['9', '10'])
+
+    await wrapper.get('[data-testid="billing-select-11"]').setValue(true)
+    expect(wrapper.get('[data-testid="billing-select-9"]').attributes('disabled')).toBeDefined()
+    const query = params(wrapper, 'billing-create')
+    expect(query.get('viaje')).toBe('42')
+    expect(query.getAll('tramos[]')).toEqual(['11'])
+    expect(query.get('volver')).toBe('/viajes/operativos/42/resultado-empresa')
+    expect(params(wrapper, 'billing-create-10').getAll('tramos[]')).toEqual(['10'])
+    wrapper.unmount()
+  })
+
+  it('muestra los comprobantes emitidos y el motivo de los tramos bloqueados', () => {
+    const wrapper = billing([
+      leg({ puede_facturar: false, facturacion: { comprobante_id: 71, numero_visible: '0001-00000018', estado: 'AUTORIZADO', cae: '74000000000001' } }),
+      leg({ id: 10, orden: 2, puede_facturar: false, motivo_bloqueo: 'El tramo no está cerrado.' }),
+    ])
+
+    const invoice = wrapper.get('[data-testid="billing-invoice-9"]')
+    expect(invoice.text()).toBe('Factura 0001-00000018')
+    expect(invoice.attributes('href')).toBe('/mantenimiento/facturacion/71')
+    expect(wrapper.get('[data-testid="billing-leg-10"]').text()).toContain('El tramo no está cerrado.')
+    expect(wrapper.find('[data-testid="billing-create"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('sin permiso de emitir muestra el estado pero ningún botón', () => {
+    const wrapper = billing([leg()], { facturacion: { estado: 'sin_facturar', estado_label: 'Sin facturar', puede_emitir: false } })
+
+    expect(wrapper.get('[data-testid="billing-readonly"]').text()).toContain('no tenés permiso para emitir')
+    expect(wrapper.html()).not.toContain('facturacion/emitir')
+    expect(wrapper.find('[data-testid="billing-select-9"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+})
