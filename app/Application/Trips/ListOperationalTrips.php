@@ -4,13 +4,15 @@ declare(strict_types=1);
 
 namespace App\Application\Trips;
 
-use App\Application\Facturacion\Port\EstadoFacturacionDeViaje;
-use App\Application\Facturacion\Port\TramoFacturableReader;
 use App\Application\Identity\ActorContext;
 use App\Application\Trips\Port\OperationalTripReadModel;
 use App\Domain\Trips\Trip;
 use DomainException;
 
+/**
+ * Listado de viajes operativos. No informa la facturación al cliente: ese dato
+ * está solo en {@see GetTripCompanyResult} (decisión del cliente, 26/12/2026).
+ */
 final class ListOperationalTrips
 {
     /** Tamaño de página por defecto del listado (#532). */
@@ -36,8 +38,6 @@ final class ListOperationalTrips
 
     public function __construct(
         private readonly OperationalTripReadModel $readModel,
-        private readonly ?EstadoFacturacionDeViaje $estadoFacturacion = null,
-        private readonly ?TramoFacturableReader $tramosFacturables = null,
     ) {
     }
 
@@ -76,99 +76,7 @@ final class ListOperationalTrips
             $result = $this->readModel->list($companyId, $branchIds, $filters, $page, $perPage);
         }
 
-        $result['items'] = $this->conFacturacion($companyId, $branchIds, $result['items']);
-
         return $this->payload($filters, $branches, $equipment, $drivers, $result['items'], $result['total'], $page, $perPage, $canOperate, $canMarkSettlementPaid);
-    }
-
-    /**
-     * Indicador de facturación para los viajes visibles. En esta versión es
-     * solo un indicador: no se filtra por estado de facturación.
-     *
-     * Usa la misma regla que la ficha: cada tramo activo se evalúa con
-     * `TramoFacturableReader` (¿puede facturarse?) y los vínculos con
-     * `EstadoFacturacionDeViaje`, y el agregado lo decide
-     * `EstadoFacturacionDeViajeResumen::porTramos()`. Se consulta la página
-     * visible (acotada a 25 viajes por defecto y 100 como máximo); los tramos
-     * se leen por viaje con el contrato existente de Facturación y los estados
-     * de todos los tramos de la página en una sola llamada. Si no se inyecta
-     * el lector de tramos se conserva el cálculo viejo por conteos, para no
-     * romper llamadores previos.
-     *
-     * @param list<int>|null $branchIds
-     * @param list<array<string,mixed>> $items
-     * @return list<array<string,mixed>>
-     */
-    private function conFacturacion(int $companyId, ?array $branchIds, array $items): array
-    {
-        if ($this->estadoFacturacion === null || $items === []) {
-            return $items;
-        }
-
-        if ($this->tramosFacturables === null) {
-            return $this->conFacturacionPorConteos($companyId, $items);
-        }
-
-        $tramosPorViaje = [];
-        $tramoIds = [];
-        foreach ($items as $item) {
-            $id = (int) $item['id'];
-            $tramos = $this->tramosFacturables->tramosDeViaje($companyId, $id, $branchIds);
-            $tramosPorViaje[$id] = $tramos;
-            foreach (array_keys($tramos) as $tramoId) {
-                $tramoIds[(int) $tramoId] = true;
-            }
-        }
-        $estados = $this->estadoFacturacion->porTramos($companyId, array_keys($tramoIds));
-
-        foreach ($items as &$item) {
-            $id = (int) $item['id'];
-            $resumenTramos = [];
-            foreach ($tramosPorViaje[$id] ?? [] as $tramoId => $tramo) {
-                $resumenTramos[] = [
-                    'facturable' => $tramo->puedeFacturar,
-                    'estado' => ($estados[(int) $tramoId] ?? null)?->estado,
-                ];
-            }
-            $estado = EstadoFacturacionDeViajeResumen::porTramos(
-                (string) ($item['estado'] ?? '') === Trip::CANCELADO,
-                $resumenTramos,
-            );
-            $item['facturacion_estado'] = $estado;
-            $item['facturacion_label'] = EstadoFacturacionDeViajeResumen::label($estado);
-        }
-        unset($item);
-
-        return $items;
-    }
-
-    /**
-     * Cálculo anterior por conteos, conservado solo para llamadores que no
-     * inyectan `TramoFacturableReader`.
-     *
-     * @param list<array<string,mixed>> $items
-     * @return list<array<string,mixed>>
-     */
-    private function conFacturacionPorConteos(int $companyId, array $items): array
-    {
-        $viajeIds = array_map(static fn (array $item): int => (int) $item['id'], $items);
-        $resumen = $this->estadoFacturacion->resumenPorViajes($companyId, $viajeIds);
-
-        foreach ($items as &$item) {
-            $id = (int) $item['id'];
-            $conteos = $resumen[$id] ?? ['autorizados' => 0, 'pendientes' => 0];
-            $estado = EstadoFacturacionDeViajeResumen::porConteos(
-                (string) ($item['estado'] ?? '') === Trip::CANCELADO,
-                (int) ($item['tramos'] ?? 0),
-                (int) $conteos['autorizados'],
-                (int) $conteos['pendientes'],
-            );
-            $item['facturacion_estado'] = $estado;
-            $item['facturacion_label'] = EstadoFacturacionDeViajeResumen::label($estado);
-        }
-        unset($item);
-
-        return $items;
     }
 
     /**

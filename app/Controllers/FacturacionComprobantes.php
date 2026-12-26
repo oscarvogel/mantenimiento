@@ -75,13 +75,15 @@ final class FacturacionComprobantes extends BaseController
             $payload['links'] = $this->links();
             $old = $this->oldFormInput();
 
-            // Volver al panel de cierre del viaje cuando la emisión se abrió
-            // desde el listado de viajes operativos.
+            // Volver al resultado del viaje para la empresa, desde donde se
+            // factura, o al panel de cierre si el enlace es anterior.
             $back = TripClosingReturn::sanitize($this->request->getGet('volver'));
             if ($back !== null) {
                 $payload['back'] = [
                     'href' => base_url(ltrim($back, '/')),
-                    'label' => 'Volver al cierre del viaje',
+                    'label' => str_ends_with($back, '/resultado-empresa')
+                        ? 'Volver al resultado para la empresa'
+                        : 'Volver al cierre del viaje',
                 ];
             }
 

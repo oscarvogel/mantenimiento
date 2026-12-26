@@ -204,6 +204,7 @@ App
 | Técnico u operador | Consultar trabajo asignado, cargar lecturas, iniciar, actualizar y cerrar tareas u órdenes según autorización. |
 | Solicitante | Informar fallas o necesidades, adjuntar evidencia y consultar el estado de sus solicitudes. |
 | Consulta | Visualizar paneles, equipos, órdenes e historial sin modificar información. |
+| Liquidador de choferes | Consultar viajes, ver e imprimir la liquidación del chofer y marcar o revertir su pago. No edita ni anula viajes ni ve datos de la empresa. |
 
 ### 4.2 Reglas de acceso
 

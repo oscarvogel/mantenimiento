@@ -50,6 +50,7 @@ final class InitialSeeder extends Seeder
             'Solicitante' => 'Informar fallas o necesidades, adjuntar evidencia y consultar el estado de sus solicitudes.',
             'Consulta' => 'Visualizar paneles, equipos, órdenes e historial sin modificar información.',
             'Gerencial' => 'Consultar y configurar costos teóricos por kilómetro y análisis gerencial.',
+            'Liquidador de choferes' => 'Consultar viajes, ver e imprimir la liquidación del chofer y marcar o revertir su pago. No edita ni anula viajes ni ve datos de la empresa.',
         ];
         $roleIds = [];
         foreach ($roles as $name => $description) {
@@ -147,6 +148,7 @@ final class InitialSeeder extends Seeder
             'Solicitante' => ['solicitudes.crear', 'notificaciones.ver', 'chatbot.usar'],
             'Consulta' => ['equipos.ver', 'lecturas.ver', 'ordenes.ver', 'reportes.ver', 'importaciones.ver', 'notificaciones.ver', 'viajes.ver', 'neumaticos.ver'],
             'Gerencial' => ['gerencial.costo_km.ver', 'gerencial.costo_km.editar', 'gerencial.flota.ver', 'viajes.ver', 'viajes.economico.ver', 'viajes.liquidacion_chofer.ver', 'clientes.cc.ver', 'clientes.recibos.ver', 'clientes.recibos.imprimir', 'neumaticos.ver'],
+            'Liquidador de choferes' => ['viajes.ver', 'viajes.liquidacion_chofer.ver', 'viajes.liquidar'],
         ];
         foreach ($rolePermissions as $roleName => $keys) {
             foreach ($keys as $key) {

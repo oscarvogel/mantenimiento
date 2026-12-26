@@ -16,10 +16,13 @@ use App\Domain\CustomerAccounts\InvoiceChargeShare;
  * Panel «Cierre del viaje».
  *
  * Reutiliza el detalle del viaje (misma autorización, alcance y cálculos) y
- * proyecta solo lo que hace falta para cerrar: facturación de tramos, estado
- * en la cuenta corriente del cliente y pago de la liquidación del chofer.
+ * proyecta solo lo que hace falta para cerrar: fechas de fin, estado en la
+ * cuenta corriente del cliente y pago de la liquidación del chofer.
  *
- * No expone resultados económicos de la empresa (margen, costos). El estado de
+ * No expone datos económicos de la empresa: el flete, el estado y la emisión de
+ * facturas están en {@see GetTripCompanyResult} (decisión del cliente,
+ * 26/12/2026). Con permiso económico solo avisa si falta facturar, para no dar
+ * por resuelto un viaje sin facturar, y enlaza a esa pantalla. El estado de
  * la cuenta corriente solo viaja si el actor tiene permiso para consultarla.
  */
 final class GetTripClosingSummary
@@ -45,38 +48,28 @@ final class GetTripClosingSummary
             ? $this->accountState->legsForTrip($companyId, $branchIds, $tripId)
             : [];
 
-        // El flete de facturación es de la empresa: sin permiso económico no sale
-        // del servidor (decisión del cliente, 26/12/2026).
         $canViewInvoice = GetTripCompanyResult::canView($actor);
 
         $legs = [];
         foreach ($detail['legs'] ?? [] as $leg) {
             $legId = (int) $leg['id'];
-            $row = [
+            $legs[] = [
                 'id' => $legId,
                 'orden' => (int) ($leg['orden'] ?? 0),
                 'origen' => $leg['origen'] ?? null,
                 'destino' => $leg['destino'] ?? null,
                 'cliente_id' => $leg['cliente_id'] ?? null,
                 'cliente' => $leg['cliente'] ?? null,
-                'cliente_facturacion_id' => $leg['cliente_facturacion_id'] ?? ($leg['cliente_id'] ?? null),
-                'moneda' => $leg['moneda'] ?? 'ARS',
-                'cotizacion' => $leg['cotizacion'] ?? null,
-                'flete_facturacion' => $leg['flete_facturacion'] ?? null,
-                'flete_facturacion_ars' => $leg['flete_facturacion_ars'] ?? null,
                 'flete_liquidacion_ars' => $leg['flete_liquidacion_ars'] ?? null,
                 'fecha_inicio' => $leg['fecha_inicio'] ?? null,
                 'fecha_fin' => $leg['fecha_fin'] ?? null,
-                'facturacion' => $leg['facturacion'] ?? null,
-                'puede_facturar' => (bool) ($leg['puede_facturar'] ?? false),
-                'motivo_bloqueo' => $leg['motivo_bloqueo'] ?? null,
+                // Un tramo con comprobante ya no admite cambiar la fecha.
+                'falta_fecha_fin' => ($leg['facturacion']['comprobante_id'] ?? null) === null
+                    && self::isMissingDate($leg['fecha_fin'] ?? null),
                 'cuenta_corriente' => $canViewAccount
                     ? $this->accountRow($accountLegs[$legId] ?? null, $canFormalize)
                     : null,
             ];
-            $legs[] = $canViewInvoice
-                ? $row
-                : array_diff_key($row, array_flip(OperationalTripOperatorView::INVOICE_LEG_FIELDS));
         }
 
         $tractor = null;
@@ -108,7 +101,6 @@ final class GetTripClosingSummary
 
         return [
             'canCompleteLegEndDate' => $canCompleteLegEndDate,
-            'canViewInvoiceAmounts' => $canViewInvoice,
             'trip' => [
                 'id' => (int) ($trip['id'] ?? $tripId),
                 'numero' => (int) ($trip['numero'] ?? 0),
@@ -122,11 +114,9 @@ final class GetTripClosingSummary
                 'choferes' => $choferes,
             ],
             'legs' => $legs,
-            'facturacion' => $facturacion === null ? null : [
-                'estado' => (string) ($facturacion['estado'] ?? ''),
-                'estado_label' => (string) ($facturacion['estado_label'] ?? ''),
-                'puede_emitir' => (bool) ($facturacion['puede_emitir'] ?? false),
-            ],
+            'facturacion' => $facturacion === null || ! $canViewInvoice
+                ? null
+                : ['estado' => (string) ($facturacion['estado'] ?? '')],
             'cuentaCorriente' => [
                 'visible' => $canViewAccount,
                 'canFormalize' => $canFormalize,
@@ -163,10 +153,15 @@ final class GetTripClosingSummary
                 'operationalLegsBase' => base_url('viajes/operativos/' . $tripId . '/tramos/'),
                 'markSettlementPaid' => base_url('viajes/operativos/' . $tripId . '/liquidacion/pagar'),
                 'voidSettlementPayment' => base_url('viajes/operativos/' . $tripId . '/liquidacion/revertir'),
-                'billingCreate' => base_url('mantenimiento/facturacion/emitir'),
-                'billingBase' => base_url('mantenimiento/facturacion/'),
             ],
         ];
+    }
+
+    private static function isMissingDate(mixed $value): bool
+    {
+        $date = trim((string) ($value ?? ''));
+
+        return $date === '' || str_starts_with($date, '0000-00-00');
     }
 
     /**

@@ -2015,8 +2015,6 @@ public static function getEquipmentTelemetry(bool $getShared = true): \App\Appli
 
         return new \App\Application\Trips\ListOperationalTrips(
             new \App\Infrastructure\Trips\CodeIgniterOperationalTripReadModel(db_connect()),
-            static::estadoFacturacionDeViaje(false),
-            static::tramoFacturableReader(false),
         );
     }
 

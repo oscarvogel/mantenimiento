@@ -41,14 +41,15 @@ final class GetTripClosingSummaryTest extends TestCase
         self::assertSame(['AC222AA'], $summary['trip']['acoplados']);
         self::assertSame(['Pérez, Juan'], $summary['trip']['choferes']);
 
-        self::assertSame('sin_facturar', $summary['facturacion']['estado']);
-        self::assertTrue($summary['facturacion']['puede_emitir']);
+        // Facturar es de la empresa: ni siquiera quien puede emitir recibe el estado acá.
+        self::assertNull($summary['facturacion']);
+        self::assertArrayNotHasKey('billingCreate', $summary['links']);
+        self::assertArrayNotHasKey('billingBase', $summary['links']);
 
         $leg = $summary['legs'][0];
         self::assertSame(1, $leg['id']);
         self::assertSame('Grupo Pluma', $leg['cliente']);
-        self::assertTrue($leg['puede_facturar']);
-        self::assertNull($leg['facturacion']);
+        self::assertFalse($leg['falta_fecha_fin']);
         self::assertTrue($leg['cuenta_corriente']['puede_formalizar']);
         self::assertSame('PENDIENTE', $leg['cuenta_corriente']['estado_comercial']);
         // 605000 × 300000 / 500000 = 363000 (parte proporcional del total de la factura).
@@ -82,20 +83,36 @@ final class GetTripClosingSummaryTest extends TestCase
         self::assertArrayNotHasKey('expenses', $summary);
     }
 
-    public function testElFleteDeFacturacionSoloViajaConPermisoEconomico(): void
+    public function testLaFacturacionNoViajaAlPanelYSoloLaEmpresaRecibeElAvisoConSuEnlace(): void
     {
-        $run = fn (array $permissions): array => $this->summary(new TripClosingSummaryReadModelFake($this->detail()), new TripClosingSummaryAccountStateFake([]), null)
+        $facturables = new InMemoryTramoFacturableReader();
+        $facturables->registrar($this->tramoFacturable(1, true));
+        $run = fn (array $permissions): array => $this->summary(new TripClosingSummaryReadModelFake($this->detail()), new TripClosingSummaryAccountStateFake([]), null, $facturables)
             ->execute(new ActorContext(1, 5, false, false, [], $permissions, [10]), 55);
 
-        $sin = $run(['viajes.ver', 'viajes.liquidar']);
-        self::assertFalse($sin['canViewInvoiceAmounts']);
-        foreach (['flete_facturacion', 'flete_facturacion_ars', 'moneda', 'cotizacion'] as $key) {
-            self::assertArrayNotHasKey($key, $sin['legs'][0]);
-        }
+        $sin = $run(['viajes.ver', 'viajes.liquidar', 'facturacion.emitir']);
+        self::assertNull($sin['facturacion']);
+        self::assertNull($sin['links']['companyResult']);
 
-        $con = $run(['viajes.ver', 'viajes.economico.ver']);
-        self::assertTrue($con['canViewInvoiceAmounts']);
-        self::assertSame(1000000.0, $con['legs'][0]['flete_facturacion_ars']);
+        $con = $run(['viajes.ver', 'viajes.economico.ver', 'facturacion.emitir']);
+        self::assertSame(['estado' => 'sin_facturar'], $con['facturacion']);
+        self::assertSame(base_url('viajes/operativos/55/resultado-empresa'), $con['links']['companyResult']);
+
+        foreach ([$sin, $con] as $summary) {
+            foreach (['flete_facturacion', 'flete_facturacion_ars', 'moneda', 'cotizacion', 'facturacion', 'puede_facturar', 'motivo_bloqueo', 'cliente_facturacion_id'] as $key) {
+                self::assertArrayNotHasKey($key, $summary['legs'][0]);
+            }
+        }
+    }
+
+    public function testMarcaElTramoSinFechaDeFin(): void
+    {
+        $detail = $this->detail();
+        $detail['legs'][0]['fecha_fin'] = null;
+        $summary = $this->summary(new TripClosingSummaryReadModelFake($detail), new TripClosingSummaryAccountStateFake([]), null)
+            ->execute(new ActorContext(1, 5, false, false, [], ['viajes.ver', 'viajes.operar'], [10]), 55);
+
+        self::assertTrue($summary['legs'][0]['falta_fecha_fin']);
     }
 
     public function testSoloHabilitaCargarLaFechaDeFinEnUnViajeFinalizadoConPermisoDeOperar(): void
