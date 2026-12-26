@@ -39,7 +39,7 @@ final class UpdateTripLeg
             throw new DomainException('El viaje solicitado no existe o no está autorizado.');
         }
         $legCommand = $command->leg;
-        if (! $this->directory->currencyExists($legCommand->currency)) {
+        if ($legCommand->invoiceProvided && ! $this->directory->currencyExists($legCommand->currency)) {
             throw new DomainException('La moneda elegida no está disponible.');
         }
         $liquidation = $legCommand->liquidation();
@@ -67,10 +67,13 @@ final class UpdateTripLeg
                 throw new DomainException('El tramo solicitado no pertenece a este viaje.');
             }
 
+            $guardado = $legCommand->invoiceProvided
+                ? null
+                : $this->commercial->find($trip->companyId(), $legCommand->tripId, $command->legId);
             $leg = new TripLeg(
                 $origin['name'],
                 $destination['name'],
-                $legCommand->invoice(),
+                $legCommand->invoiceKeeping($guardado),
                 $liquidation,
                 $legCommand->kilometers,
                 $legCommand->customerId,
@@ -86,7 +89,7 @@ final class UpdateTripLeg
 
             $bloqueo = $this->comprometidos->deTramo($trip->companyId(), $command->legId);
             if ($bloqueo !== null) {
-                $guardado = $this->commercial->find($trip->companyId(), $legCommand->tripId, $command->legId);
+                $guardado ??= $this->commercial->find($trip->companyId(), $legCommand->tripId, $command->legId);
                 if ($guardado === null) {
                     throw new DomainException('No se pudo leer el tramo guardado para verificar si está facturado.');
                 }

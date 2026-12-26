@@ -900,32 +900,23 @@ final class FacturacionComprobantesHttpTest extends CIUnitTestCase
         $this->actingAs(14)->get('mantenimiento/facturacion/500')->assertStatus(403);
     }
 
-    public function testTripDetailShowsTheBillingStateAndTheInvoiceLink(): void
+    public function testTheTripScreenAndTheClosingPanelNeverSendTheCompanyInvoice(): void
     {
-        $this->insertComprobante(700, 7, 10, 'AUTORIZADO', 'fact-detalle-viaje');
-        foreach ([11, 12] as $tramoId) {
-            $this->database->table('comprobantes_venta_viajes')->insert([
-                'empresa_id' => 7,
-                'comprobante_id' => 700,
-                'viaje_id' => 1,
-                'tramo_id' => $tramoId,
-                'cliente_id' => 10,
-                'importe_facturado' => '1000.00',
-            ]);
+        $this->database->table('viaje_operativo_tramos')->where('id', 11)
+            ->update(['flete_facturacion' => 7654321, 'flete_facturacion_ars' => 7654321]);
+
+        foreach (['viajes/operativos/1', 'viajes/operativos/1/cierre'] as $path) {
+            $response = $this->actingAs(12)->get($path);
+            $response->assertStatus(200);
+            $body = (string) $response->response()->getBody();
+            self::assertStringNotContainsString('7654321', $body, $path);
+            self::assertDoesNotMatchRegularExpression('/flete_facturacion(_ars)?(&quot;|\\\\?")/', $body, $path);
         }
-
-        $this->actingAs(12)->get('viajes/operativos/1')->assertStatus(200);
+        // Tampoco con todos los permisos: en esta pantalla no lo ve nadie.
+        $this->actingAs(12)->get('viajes/operativos/1');
         $detalle = $this->payload()['data'];
-
-        self::assertSame('facturado', $detalle['facturacion']['estado']);
-        self::assertSame('Facturado', $detalle['facturacion']['estado_label']);
-        self::assertTrue($detalle['facturacion']['puede_emitir']);
-        self::assertSame(700, $detalle['legs'][0]['facturacion']['comprobante_id']);
-        self::assertSame('74000000000001', $detalle['legs'][0]['facturacion']['cae']);
-        self::assertSame('00001600', $detalle['legs'][0]['facturacion']['numero_visible']);
-        self::assertFalse($detalle['legs'][0]['puede_facturar']);
-        self::assertArrayHasKey('billingCreate', $detalle['links']);
-        self::assertArrayHasKey('billingBase', $detalle['links']);
+        self::assertArrayNotHasKey('facturacion', $detalle);
+        self::assertArrayNotHasKey('billingCreate', $detalle['links']);
     }
 
     public function testPrefillFromTripOpensTheFormWithClientAndOneLinePerLeg(): void

@@ -13,7 +13,6 @@ import TripExpenseCategoryCreateModal from './components/TripExpenseCategoryCrea
 import TripSettlementPaymentModal from './components/TripSettlementPaymentModal.vue'
 import TripLegLiquidationBasisFields from './components/TripLegLiquidationBasisFields.vue'
 import { fieldClass, primaryButton, secondaryButton, dangerButton, nowLocal } from './helpers.js'
-import { billingStateLabel, billingStateTone, puedeSeleccionarAhora, puedeSeleccionarTramo, facturaDeViajeUrl, comprobanteUrl } from './facturacionViaje.js'
 import { legAmountDisplay } from './legAmountDisplay.js'
 import { useAlerts } from '../../composables/useAlerts.js'
 import {
@@ -23,7 +22,6 @@ import {
   liquidationBasisFromServer,
   liquidationCurrency,
   liquidationRateDisabled,
-  onInvoiceCurrencyChange,
   onLiquidationCurrencyChange,
   onLiquidationInPesos,
 } from '../../composables/useTripLegMoney.js'
@@ -67,21 +65,6 @@ const openSettlementPayment = () => { settlementDialog.value = 'pay' }
 const openSettlementVoid = () => { settlementDialog.value = 'void' }
 const totals = computed(() => props.data.totals ?? {})
 const legs = computed(() => props.data.legs ?? [])
-// Facturación desde el viaje (H3c): el backend dice qué tramo es facturable,
-// con qué comprobante y el estado agregado. La selección se limita a un
-// cliente por factura, igual que la regla del servidor.
-const facturacion = computed(() => props.data.facturacion ?? null)
-const canInvoice = computed(() => Boolean(facturacion.value?.puede_emitir && props.data.links?.billingCreate))
-const seleccion = reactive({})
-const tramosSeleccionados = computed(() => legs.value.filter((leg) => Boolean(seleccion[leg.id])))
-const facturarSeleccionadosUrl = computed(() => facturaDeViajeUrl(
-  props.data.links?.billingCreate,
-  trip.value.id,
-  tramosSeleccionados.value.map((leg) => leg.id),
-))
-const puedeSeleccionarLeg = (leg) => puedeSeleccionarAhora(leg, tramosSeleccionados.value)
-const facturarUnoUrl = (leg) => facturaDeViajeUrl(props.data.links?.billingCreate, trip.value.id, [leg.id])
-const facturaLink = (leg) => comprobanteUrl(props.data.links?.billingBase, leg.facturacion?.comprobante_id)
 const consumption = computed(() => props.data.consumption ?? {})
 const options = computed(() => props.data.options ?? { expenseCategories: [], paymentMethods: [], currencies: [] })
 // El listado de viajes envía su propia URL en «volver» para que este regreso
@@ -272,6 +255,8 @@ const applyCreatedLocality = (locality) => {
   closeLocalityModal()
 }
 const newLegBasis = ref(emptyLiquidationBasis())
+// La pantalla del viaje solo carga el flete de liquidación: el de facturación
+// se carga en «Resultado para la empresa».
 const newLegMoney = reactive({
   moneda: 'ARS',
   cotizacion: '1',
@@ -280,17 +265,10 @@ const newLegMoney = reactive({
   liquidacion_segue_facturacion: true,
 })
 const rateFor = (code) => currencies.value.find((currency) => currency.code === code)?.rate
-const setNewLegCurrency = () => {
-  onInvoiceCurrencyChange(newLegMoney)
-  if (newLegMoney.moneda !== 'ARS' && (newLegMoney.cotizacion === '' || newLegMoney.cotizacion === null)) {
-    const rate = rateFor(newLegMoney.moneda)
-    if (rate !== null && rate !== undefined && rate !== '') newLegMoney.cotizacion = String(rate)
-  }
-}
 const setNewLegLiquidationCurrency = () => {
   onLiquidationCurrencyChange(newLegMoney)
   const currency = liquidationCurrency(newLegMoney)
-  if (currency !== 'ARS' && !liquidationFollowsInvoice(newLegMoney) && (newLegMoney.cotizacion_liquidacion === '' || newLegMoney.cotizacion_liquidacion === null)) {
+  if (currency !== 'ARS' && (newLegMoney.cotizacion_liquidacion === '' || newLegMoney.cotizacion_liquidacion === null)) {
     const rate = rateFor(currency)
     if (rate !== null && rate !== undefined && rate !== '') newLegMoney.cotizacion_liquidacion = String(rate)
   }
@@ -386,7 +364,6 @@ const prepareLegDraft = (leg, correction = false) => {
     tonnes: leg.toneladas ?? '',
     km: leg.km ?? '',
     ...legMoneyFromServer(leg),
-    invoiceAmount: leg.flete_facturacion ?? '',
     liquidationAmount: leg.flete_liquidacion ?? '',
     basis: liquidationBasisFromServer(leg),
     startDate: dateValue(leg.fecha_inicio),
@@ -421,20 +398,11 @@ const submitLegEdit = (event) => {
   }
   legFormError.value = ''
 }
-const setLegCurrency = () => {
-  if (legDraft.value) {
-    onInvoiceCurrencyChange(legDraft.value)
-    if (legDraft.value.moneda !== 'ARS' && (legDraft.value.cotizacion === '' || legDraft.value.cotizacion === null)) {
-      const rate = rateFor(legDraft.value.moneda)
-      if (rate !== null && rate !== undefined && rate !== '') legDraft.value.cotizacion = String(rate)
-    }
-  }
-}
 const setLegLiquidationCurrency = () => {
   if (legDraft.value) {
     onLiquidationCurrencyChange(legDraft.value)
     const currency = liquidationCurrency(legDraft.value)
-    if (currency !== 'ARS' && !liquidationFollowsInvoice(legDraft.value) && (legDraft.value.cotizacion_liquidacion === '' || legDraft.value.cotizacion_liquidacion === null)) {
+    if (currency !== 'ARS' && (legDraft.value.cotizacion_liquidacion === '' || legDraft.value.cotizacion_liquidacion === null)) {
       const rate = rateFor(currency)
       if (rate !== null && rate !== undefined && rate !== '') legDraft.value.cotizacion_liquidacion = String(rate)
     }
@@ -445,17 +413,21 @@ const legLiquidationInPesos = () => {
 }
 /** El importe original del flete, con su moneda, para el tooltip de la tabla. */
 const legAmountTitle = (leg, kind) => legAmountDisplay(leg, kind).primary
-const legInvoiceDisplay = (leg) => legAmountDisplay(leg, 'invoice')
 const legLiquidationDisplay = (leg) => legAmountDisplay(leg, 'liquidation')
-const legsWithoutAmounts = computed(() => totals.value.legs_without_amounts ?? [])
+const legsWithoutInvoice = computed(() => totals.value.legs_without_invoice ?? [])
+const legsWithoutLiquidation = computed(() => totals.value.legs_without_liquidation ?? [])
+const canViewCompanyResult = computed(() => Boolean(props.data.canViewCompanyResult && props.data.links?.companyResult))
 const legsWithoutEndDate = computed(() => legs.value.filter((leg) => {
   const end = String(leg.fecha_fin ?? '').trim()
   return end === '' || end.startsWith('0000-00-00')
 }).map((leg) => leg.orden))
 const closeBlockMessages = computed(() => {
   const messages = []
-  if (legsWithoutAmounts.value.length > 0) {
-    messages.push(`Completá el flete de facturación y el de liquidación de los tramos ${legsWithoutAmounts.value.join(', ')} antes de cerrar el viaje.`)
+  if (legsWithoutLiquidation.value.length > 0) {
+    messages.push(`Completá el flete de liquidación de los tramos ${legsWithoutLiquidation.value.join(', ')} antes de cerrar el viaje.`)
+  }
+  if (legsWithoutInvoice.value.length > 0) {
+    messages.push(`Falta el flete de facturación de los tramos ${legsWithoutInvoice.value.join(', ')}. ${canViewCompanyResult.value ? 'Cargalo en «Resultado para la empresa».' : 'Pedíselo a quien tenga acceso a «Resultado para la empresa».'}`)
   }
   if (legsWithoutEndDate.value.length > 0) {
     messages.push(`Cargá la fecha de fin de todos los tramos antes de cerrar el viaje. Faltan los tramos: ${legsWithoutEndDate.value.join(', ')}.`)
@@ -874,8 +846,8 @@ const legLabel = (legId) => {
 }
 const financialNote = computed(() => {
   if (!totals.value.has_legs) return 'Cargá al menos un tramo para calcular la comisión del chofer.'
-  if (legsWithoutAmounts.value.length > 0) {
-    return `Completá los fletes de facturación y liquidación de los tramos ${legsWithoutAmounts.value.join(', ')} para calcular la comisión del chofer.`
+  if (legsWithoutLiquidation.value.length > 0) {
+    return `Completá el flete de liquidación de los tramos ${legsWithoutLiquidation.value.join(', ')} para calcular la comisión del chofer.`
   }
   if (totals.value.driver_percentage_source === 'EMPRESA') {
     return 'El chofer no tiene un porcentaje propio en el maestro: se está usando el porcentaje por defecto de la empresa.'
@@ -1306,58 +1278,26 @@ const facts = computed(() => {
 
     <PanelCard id="viaje-tramos" title="Tramos" :count="legs.length" class="mb-5 scroll-mt-[calc(var(--trip-scroll-offset))]" allow-overflow>
       <template #header-actions>
-        <div class="flex flex-wrap items-center justify-end gap-2">
-          <span v-if="facturacion" class="rounded-pill px-2.5 py-1 text-xs font-bold" :class="billingStateTone(facturacion.estado)" data-testid="viaje-facturacion-estado">{{ facturacion.estado_label || billingStateLabel(facturacion.estado) }}</span>
-          <a v-else class="rounded-pill bg-surface-muted px-2.5 py-1 text-xs font-bold text-ink-muted">Recorrido</a>
-          <a
-            v-if="canInvoice && tramosSeleccionados.length"
-            :href="facturarSeleccionadosUrl"
-            :class="primaryButton"
-            data-testid="facturar-seleccionados"
-          >
-            Facturar seleccionados ({{ tramosSeleccionados.length }})
-          </a>
-        </div>
+        <span class="rounded-pill bg-surface-muted px-2.5 py-1 text-xs font-bold text-ink-muted">Recorrido</span>
       </template>
-      <p v-if="canInvoice" class="mb-4 rounded-lg border border-info/30 bg-info-subtle px-3 py-2 text-xs text-info-strong">
-        Elegí tramos cerrados del mismo cliente para emitir una factura con un renglón por tramo. Un tramo ya facturado no se vuelve a facturar.
-      </p>
-      <p v-else-if="facturacion && !facturacion.puede_emitir" class="mb-4 rounded-lg border border-border bg-surface-muted px-3 py-2 text-xs text-ink-muted">
-        Podés ver la facturación del viaje, pero no tenés permiso para emitir comprobantes de venta.
-      </p>
-      <p v-if="legs.length === 0" class="mb-4 text-sm text-ink-muted">Cargá el primer tramo con origen, destino, el flete de facturación y el acuerdo con el chofer.</p>
+      <p v-if="legs.length === 0" class="mb-4 text-sm text-ink-muted">Cargá el primer tramo con origen, destino y el acuerdo con el chofer.</p>
       <div v-else class="mb-4 overflow-x-auto">
-        <table class="ui-table w-full min-w-[62rem] text-left text-sm" data-testid="trip-legs-table">
+        <table class="ui-table w-full min-w-[48rem] text-left text-sm" data-testid="trip-legs-table">
           <thead class="text-xs font-semibold text-ink-subtle">
             <tr>
               <th class="px-3 py-2">#</th>
-              <th v-if="canInvoice" class="px-3 py-2 text-center">Facturar</th>
               <th class="px-3 py-2">Recorrido</th>
               <th class="px-3 py-2">Fechas</th>
               <th class="px-3 py-2 text-right">Toneladas</th>
               <th class="px-3 py-2 text-right">Km</th>
-              <th class="px-3 py-2 text-right">Flete facturación</th>
               <th class="px-3 py-2 text-right">Flete liquidación</th>
               <th class="px-3 py-2 text-right">Comisión</th>
-              <th class="px-3 py-2">Facturación</th>
               <th v-if="canEdit || canCorrectLegs" class="px-3 py-2">Acciones</th>
             </tr>
           </thead>
           <tbody class="divide-y divide-border-subtle">
             <tr v-for="leg in legs" :key="leg.id">
               <td class="px-3 py-2 text-ink-muted">{{ leg.orden }}</td>
-              <td v-if="canInvoice" class="px-3 py-2 text-center">
-                <input
-                  v-if="puedeSeleccionarTramo(leg)"
-                  v-model="seleccion[leg.id]"
-                  type="checkbox"
-                  class="size-4 rounded border-border text-primary"
-                  :disabled="!puedeSeleccionarLeg(leg)"
-                  :aria-label="`Facturar tramo ${leg.orden}`"
-                  :data-testid="`facturar-tramo-${leg.id}`"
-                />
-                <span v-else class="text-xs text-ink-muted">—</span>
-              </td>
               <td class="px-3 py-2">
                 <p class="font-semibold text-ink">{{ leg.origen }} → {{ leg.destino }}</p>
                 <p v-if="leg.cliente" class="mt-0.5 text-xs text-ink-muted"><span v-if="leg.cliente_codigo">{{ leg.cliente_codigo }} · </span>{{ leg.cliente }}</p>
@@ -1365,33 +1305,12 @@ const facts = computed(() => {
               <td class="px-3 py-2 text-ink-muted" :title="leg.fecha_inicio || leg.fecha_fin ? `Inicio: ${leg.fecha_inicio ?? 'sin fecha'} · Fin: ${leg.fecha_fin ?? 'sin fecha'}` : 'Sin fechas cargadas'">{{ legDates(leg) }}</td>
               <td class="px-3 py-2 text-right text-ink-muted">{{ leg.toneladas === null ? '—' : number(leg.toneladas) }}</td>
               <td class="px-3 py-2 text-right text-ink-muted">{{ leg.km === null ? '—' : number(leg.km) }}</td>
-              <td class="px-3 py-2 text-right text-ink" :title="legAmountTitle(leg, 'invoice')" data-testid="leg-invoice-cell">
-                <span class="block" data-testid="leg-invoice-primary">{{ legInvoiceDisplay(leg).primary }}</span>
-                <span v-if="legInvoiceDisplay(leg).secondary" class="block text-xs font-normal text-ink-muted" data-testid="leg-invoice-ars">{{ legInvoiceDisplay(leg).secondary }}</span>
-              </td>
               <td class="px-3 py-2 text-right text-ink" :title="legAmountTitle(leg, 'liquidation')" data-testid="leg-liquidation-cell">
                 <span class="block" data-testid="leg-liquidation-primary">{{ legLiquidationDisplay(leg).primary }}</span>
                 <span v-if="legLiquidationDisplay(leg).secondary" class="block text-xs font-normal text-ink-muted" data-testid="leg-liquidation-ars">{{ legLiquidationDisplay(leg).secondary }}</span>
                 <span class="block text-xs font-normal text-ink-muted" data-testid="leg-basis-mode">{{ leg.modo_liquidacion_label || 'Monto acordado' }}</span>
               </td>
               <td class="px-3 py-2 text-right text-ink-muted">{{ moneyOrNoData(leg.commission_ars) }}</td>
-              <td class="px-3 py-2 text-xs">
-                <template v-if="leg.facturacion?.comprobante_id">
-                  <span class="block font-semibold" :class="leg.facturacion.estado === 'AUTORIZADO' ? 'text-success-strong' : 'text-info-strong'">
-                    {{ leg.facturacion.estado === 'AUTORIZADO' ? 'Facturado' : 'En proceso' }}
-                  </span>
-                  <a :href="facturaLink(leg)" class="font-semibold text-primary hover:text-primary-hover" :data-testid="`leg-factura-${leg.id}`">
-                    {{ leg.facturacion.numero_visible ? `Factura ${leg.facturacion.numero_visible}` : 'Emisión pendiente' }}
-                  </a>
-                  <span v-if="leg.facturacion.cae" class="mt-0.5 block text-ink-muted">CAE {{ leg.facturacion.cae }}</span>
-                  <span v-else class="mt-0.5 block text-ink-muted">Pendiente de ARCA</span>
-                </template>
-                <template v-else-if="leg.puede_facturar">
-                  <span class="inline-flex rounded-full bg-success-subtle px-2 py-0.5 font-semibold text-success-strong">Listo para facturar</span>
-                  <a v-if="canInvoice" :href="facturarUnoUrl(leg)" class="mt-1 block font-semibold text-primary hover:text-primary-hover" :data-testid="`facturar-solo-${leg.id}`">Facturar</a>
-                </template>
-                <span v-else class="text-ink-muted">{{ leg.motivo_bloqueo || 'No facturable' }}</span>
-              </td>
               <td v-if="canEdit || canCorrectLegs" class="whitespace-nowrap px-3 py-2">
                 <div class="flex gap-2">
                   <button v-if="canEdit" type="button" :class="secondaryButton" :data-testid="`leg-edit-${leg.id}`" @click="openLegEdit(leg)">Editar</button>
@@ -1416,7 +1335,7 @@ const facts = computed(() => {
       <form v-if="canAddLegs" method="post" :action="data.links?.legs" class="rounded-2xl bg-surface-subtle p-4">
         <input type="hidden" :name="csrf.name" :value="csrf.hash" />
         <h3 class="text-sm font-bold text-ink">Agregar tramo</h3>
-        <p class="mt-1 text-xs text-ink-muted">El flete de facturación es el ingreso del viaje. El acuerdo con el chofer, por toneladas o con un monto acordado, es la base para su porcentaje. Los importes son opcionales mientras el viaje está abierto.</p>
+        <p class="mt-1 text-xs text-ink-muted">El acuerdo con el chofer, por toneladas o con un monto acordado, es la base para su porcentaje. Los importes son opcionales mientras el viaje está abierto.</p>
         <div class="mt-3 grid gap-3 md:grid-cols-2 xl:grid-cols-4">
           <label class="block"><span class="mb-1 block text-xs font-semibold text-ink-muted">Localidad de origen</span><AutocompleteSelect v-model="newLegOriginId" name="localidad_origen_id" :options="localityOptions" :search-url="data.links?.localities" placeholder="Buscá la localidad" required allow-create @create="openLocalityModal('localidad_origen_id', $event)" /></label>
           <label class="block"><span class="mb-1 block text-xs font-semibold text-ink-muted">Localidad de destino</span><AutocompleteSelect v-model="newLegDestinationId" name="localidad_destino_id" :options="localityOptions" :search-url="data.links?.localities" placeholder="Buscá la localidad" required allow-create @create="openLocalityModal('localidad_destino_id', $event)" /></label>
@@ -1425,15 +1344,12 @@ const facts = computed(() => {
         </div>
         <div class="mt-3 grid gap-3 md:grid-cols-3">
           <label class="block"><span class="mb-1 block text-xs font-semibold text-ink-muted">Km</span><input type="number" name="km" min="0" step="0.01" :class="fieldClass" /></label>
-          <label class="block"><span class="mb-1 block text-xs font-semibold text-ink-muted">Moneda del flete de facturación</span><select v-model="newLegMoney.moneda" name="moneda" :class="fieldClass" required @change="setNewLegCurrency"><option v-for="currency in currencies" :key="currency.code" :value="currency.code">{{ currency.code }} · {{ currency.label }}</option></select></label>
-          <label class="block"><span class="mb-1 block text-xs font-semibold text-ink-muted">Cotización a ARS (facturación)</span><input v-model="newLegMoney.cotizacion" type="number" name="cotizacion" min="0.000001" step="0.000001" :required="newLegMoney.moneda !== 'ARS'" :disabled="newLegMoney.moneda === 'ARS'" :class="fieldClass" /><span class="mt-1 block text-xs text-ink-muted">{{ newLegMoney.moneda === 'ARS' ? 'Para ARS se usa cotización 1.' : `Ingresá cuántos ARS vale 1 ${newLegMoney.moneda}.` }}</span></label>
         </div>
         <div class="mt-3 grid gap-3 md:grid-cols-2">
-          <label class="block"><span class="mb-1 block text-xs font-semibold text-ink-muted">Flete de facturación ({{ newLegMoney.moneda }}, opcional)</span><input type="number" name="flete_facturacion" min="0" step="0.01" :class="fieldClass" /></label>
-          <label class="block"><span class="mb-1 block text-xs font-semibold text-ink-muted">Moneda del flete de liquidación</span><div class="flex gap-2"><select v-model="newLegMoney.moneda_liquidacion" name="moneda_liquidacion" :class="fieldClass" required @change="setNewLegLiquidationCurrency"><option v-for="currency in currencies" :key="currency.code" :value="currency.code">{{ currency.code }} · {{ currency.label }}</option></select><button type="button" :class="secondaryButton" @click="newLegLiquidationInPesos">En pesos</button></div><span class="mt-1 block text-xs text-ink-muted">El flete de liquidación se puede cargar en pesos aunque el de facturación esté en otra moneda.</span></label>
+          <label class="block"><span class="mb-1 block text-xs font-semibold text-ink-muted">Moneda del flete de liquidación</span><div class="flex gap-2"><select v-model="newLegMoney.moneda_liquidacion" name="moneda_liquidacion" :class="fieldClass" required @change="setNewLegLiquidationCurrency"><option v-for="currency in currencies" :key="currency.code" :value="currency.code">{{ currency.code }} · {{ currency.label }}</option></select><button type="button" :class="secondaryButton" @click="newLegLiquidationInPesos">En pesos</button></div></label>
         </div>
         <div class="mt-3 grid gap-3 md:grid-cols-2">
-          <label class="block"><span class="mb-1 block text-xs font-semibold text-ink-muted">Cotización a ARS (liquidación)</span><input :value="effectiveLiquidationRate(newLegMoney)" type="number" name="cotizacion_liquidacion" min="0.000001" step="0.000001" :required="!liquidationRateDisabled(newLegMoney)" :disabled="liquidationRateDisabled(newLegMoney)" :class="fieldClass" @input="newLegMoney.cotizacion_liquidacion = $event.target.value" /><span class="mt-1 block text-xs text-ink-muted">{{ liquidationRateDisabled(newLegMoney) ? (liquidationCurrency(newLegMoney) === 'ARS' ? 'En pesos se usa cotización 1.' : 'Usa la misma cotización que la de facturación.') : `Ingresá cuántos ARS vale 1 ${liquidationCurrency(newLegMoney)}.` }}</span></label>
+          <label class="block"><span class="mb-1 block text-xs font-semibold text-ink-muted">Cotización a ARS (liquidación)</span><input :value="effectiveLiquidationRate(newLegMoney)" type="number" name="cotizacion_liquidacion" min="0.000001" step="0.000001" :required="!liquidationRateDisabled(newLegMoney)" :disabled="liquidationRateDisabled(newLegMoney)" :class="fieldClass" @input="newLegMoney.cotizacion_liquidacion = $event.target.value" /><span class="mt-1 block text-xs text-ink-muted">{{ liquidationRateDisabled(newLegMoney) ? 'En pesos se usa cotización 1.' : `Ingresá cuántos ARS vale 1 ${liquidationCurrency(newLegMoney)}.` }}</span></label>
         </div>
         <TripLegLiquidationBasisFields v-model="newLegBasis" class="mt-3" id-prefix="new-leg-basis" :currency="liquidationCurrency(newLegMoney)" dense />
         <div class="mt-3 grid gap-3 md:grid-cols-2">
@@ -1793,7 +1709,7 @@ const facts = computed(() => {
           <div>
             <h2 id="leg-edit-title" class="text-lg font-bold text-ink">{{ legDraft.correction ? 'Corregir tramo' : 'Editar tramo' }} del viaje #{{ trip.numero }}</h2>
             <p v-if="legDraft.correction" class="mt-1 text-sm text-ink-muted">El viaje está finalizado: la corrección queda auditada y no cambia su estado ni su regreso.</p>
-            <p v-else class="mt-1 text-sm text-ink-muted">Los fletes se pueden completar ahora o antes de cerrar el viaje.</p>
+            <p v-else class="mt-1 text-sm text-ink-muted">El flete de liquidación se puede completar ahora o antes de cerrar el viaje.</p>
           </div>
           <button type="button" aria-label="Cerrar" @click="legDialog?.close()" class="grid size-9 shrink-0 place-items-center rounded-lg text-ink-muted hover:bg-surface-subtle hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">×</button>
         </div>
@@ -1827,20 +1743,6 @@ const facts = computed(() => {
               <input v-model="legDraft.km" type="number" min="0" step="0.01" name="km" :class="fieldClass" />
             </label>
             <label class="block">
-              <span class="mb-1.5 block text-sm font-semibold text-ink">Moneda del flete de facturación</span>
-              <select v-model="legDraft.moneda" name="moneda" :class="fieldClass" required @change="setLegCurrency">
-                <option v-for="currency in currencies" :key="currency.code" :value="currency.code">{{ currency.code }} · {{ currency.label }}</option>
-              </select>
-            </label>
-            <label class="block">
-              <span class="mb-1.5 block text-sm font-semibold text-ink">Cotización a ARS (facturación)</span>
-              <input v-model="legDraft.cotizacion" type="number" min="0.000001" step="0.000001" name="cotizacion" :required="legDraft.moneda !== 'ARS'" :disabled="legDraft.moneda === 'ARS'" :class="fieldClass" />
-            </label>
-            <label class="block">
-              <span class="mb-1.5 block text-sm font-semibold text-ink">Flete de facturación ({{ legDraft.moneda }}, opcional)</span>
-              <input v-model="legDraft.invoiceAmount" type="number" min="0" step="0.01" name="flete_facturacion" :class="fieldClass" />
-            </label>
-            <label class="block">
               <span class="mb-1.5 block text-sm font-semibold text-ink">Moneda del flete de liquidación</span>
               <div class="flex gap-2">
                 <select v-model="legDraft.moneda_liquidacion" name="moneda_liquidacion" :class="fieldClass" required @change="setLegLiquidationCurrency">
@@ -1848,12 +1750,11 @@ const facts = computed(() => {
                 </select>
                 <button type="button" :class="secondaryButton" @click="legLiquidationInPesos">En pesos</button>
               </div>
-              <span class="mt-1.5 block text-xs text-ink-muted">Se puede cargar en pesos aunque el flete de facturación esté en otra moneda.</span>
             </label>
             <label class="block">
               <span class="mb-1.5 block text-sm font-semibold text-ink">Cotización a ARS (liquidación)</span>
               <input :value="effectiveLiquidationRate(legDraft)" type="number" min="0.000001" step="0.000001" name="cotizacion_liquidacion" :required="!liquidationRateDisabled(legDraft)" :disabled="liquidationRateDisabled(legDraft)" :class="fieldClass" @input="legDraft.cotizacion_liquidacion = $event.target.value" />
-              <span class="mt-1.5 block text-xs text-ink-muted">{{ liquidationRateDisabled(legDraft) ? (liquidationCurrency(legDraft) === 'ARS' ? 'En pesos se usa cotización 1.' : 'Usa la misma cotización que la de facturación.') : `Ingresá cuántos ARS vale 1 ${liquidationCurrency(legDraft)}.` }}</span>
+              <span class="mt-1.5 block text-xs text-ink-muted">{{ liquidationRateDisabled(legDraft) ? 'En pesos se usa cotización 1.' : `Ingresá cuántos ARS vale 1 ${liquidationCurrency(legDraft)}.` }}</span>
             </label>
             <TripLegLiquidationBasisFields v-model="legDraft.basis" class="md:col-span-2" id-prefix="edit-leg-basis" :currency="liquidationCurrency(legDraft)" />
             <label class="block">

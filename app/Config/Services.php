@@ -1555,6 +1555,31 @@ public static function getEquipmentTelemetry(bool $getShared = true): \App\Appli
                 new \App\Infrastructure\CustomerAccounts\CodeIgniterCustomerAccountRepository($db),
             ),
             new \App\Infrastructure\Trips\CustomerAccountsTripCommercialForecast(static::legForecastReconciler()),
+            new \App\Infrastructure\Trips\CodeIgniterTripLegCommercialLookup($db),
+        );
+    }
+
+    public static function setTripLegInvoice(bool $getShared = true): \App\Application\Trips\SetTripLegInvoice
+    {
+        if ($getShared) {
+            return static::getSharedInstance('setTripLegInvoice');
+        }
+
+        $db = db_connect();
+        $legs = new \App\Infrastructure\Trips\CodeIgniterTripLegRepository($db);
+
+        return new \App\Application\Trips\SetTripLegInvoice(
+            new \App\Infrastructure\Trips\CodeIgniterOperationalTripRepository($db),
+            $legs,
+            $legs,
+            new \App\Infrastructure\Trips\CodeIgniterTripDirectoryLookup($db),
+            new \App\Infrastructure\Trips\CodeIgniterTripsUnitOfWork($db),
+            static::estadoFacturacionDeViaje(false),
+            static::tripSettlementPayments(false),
+            new \App\Infrastructure\Trips\CustomerAccountsTripLegFormalizedChargeLookup(
+                new \App\Infrastructure\CustomerAccounts\CodeIgniterCustomerAccountRepository($db),
+            ),
+            new \App\Infrastructure\Trips\CustomerAccountsTripCommercialForecast(static::legForecastReconciler()),
         );
     }
 

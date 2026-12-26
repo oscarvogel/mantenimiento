@@ -32,12 +32,13 @@ final class GetTripCompanyResult
     ];
 
     private const LEG_FIELDS = [
-        'id', 'orden', 'origen', 'destino', 'cliente', 'cliente_codigo', 'km', 'toneladas',
+        'id', 'orden', 'origen', 'destino', 'cliente_id', 'cliente', 'cliente_codigo', 'km', 'toneladas', 'fecha_fin',
         'moneda', 'cotizacion', 'flete_facturacion', 'flete_facturacion_ars',
         'moneda_liquidacion', 'cotizacion_liquidacion', 'flete_liquidacion', 'flete_liquidacion_ars',
         'modo_liquidacion', 'modo_liquidacion_label',
         'commission_ars', 'assigned_fuel_ars', 'assigned_expenses_ars', 'assigned_costs_ars',
         'margin_ars', 'margin_pct',
+        'facturacion', 'puede_facturar', 'motivo_bloqueo', 'cliente_facturacion_id',
     ];
 
     private readonly Closure $today;
@@ -85,12 +86,20 @@ final class GetTripCompanyResult
                 $detail['legs'] ?? [],
             ),
             'consumption' => $detail['consumption'] ?? null,
+            'facturacion' => $detail['facturacion'] ?? null,
+            // El flete de facturación se carga acá: la pantalla del viaje no lo muestra.
+            'canEditInvoice' => true,
+            'invoiceReasonRequired' => $status === Trip::FINALIZADO,
+            'options' => ['currencies' => $detail['options']['currencies'] ?? []],
             'kpis' => TripResultKpis::fromDetail($detail, ($this->today)()),
             'links' => [
                 'back' => base_url('viajes/operativos/' . $tripId),
                 'summaryPdf' => in_array($status, [Trip::EN_CURSO, Trip::FINALIZADO], true)
                     ? base_url('viajes/operativos/' . $tripId . '/resumen.pdf')
                     : null,
+                'legsBase' => base_url('viajes/operativos/' . $tripId . '/tramos/'),
+                'billingCreate' => $detail['links']['billingCreate'] ?? null,
+                'billingBase' => $detail['links']['billingBase'] ?? null,
             ],
         ];
     }

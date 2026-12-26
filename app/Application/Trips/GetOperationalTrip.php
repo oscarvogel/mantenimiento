@@ -338,6 +338,8 @@ final class GetOperationalTrip
         $invoiceComplete = true;
         $liquidationComplete = true;
         $legsWithoutAmounts = [];
+        $legsWithoutInvoice = [];
+        $legsWithoutLiquidation = [];
         foreach ($legs as $leg) {
             $legId = (int) $leg['id'];
             $invoice = $leg['flete_facturacion_ars'] === null ? null : (float) $leg['flete_facturacion_ars'];
@@ -347,11 +349,13 @@ final class GetOperationalTrip
             }
             if ($invoice === null) {
                 $invoiceComplete = false;
+                $legsWithoutInvoice[] = (int) $leg['orden'];
             } else {
                 $totalInvoice += $invoice;
             }
             if ($liquidation === null) {
                 $liquidationComplete = false;
+                $legsWithoutLiquidation[] = (int) $leg['orden'];
             } else {
                 $totalLiquidation += $liquidation;
             }
@@ -413,6 +417,8 @@ final class GetOperationalTrip
             'invoice_complete' => $invoiceComplete,
             'liquidation_complete' => $liquidationComplete,
             'legs_without_amounts' => $legsWithoutAmounts,
+            'legs_without_invoice' => $legsWithoutInvoice,
+            'legs_without_liquidation' => $legsWithoutLiquidation,
             'commission_ars' => $totalCommission,
             'assigned_costs_ars' => round($totalAssigned, 2),
             'unassigned_costs_ars' => $unassigned,

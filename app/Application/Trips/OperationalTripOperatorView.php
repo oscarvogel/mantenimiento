@@ -9,10 +9,10 @@ namespace App\Application\Trips;
  *
  * Con esa pantalla se liquida al chofer, así que no lleva margen, costo
  * operativo ni costos asignados o sin asignar (decisión del cliente,
- * 02/12/2026). Esos valores están en {@see GetTripCompanyResult}.
- *
- * Sí se quedan los datos que se cargan desde la pantalla: el flete de
- * facturación del tramo y el importe de cada carga de combustible.
+ * 02/12/2026). Tampoco el flete de facturación ni la facturación al cliente
+ * (26/12/2026): el dato no sale del servidor, no alcanza con ocultarlo. Esos
+ * valores están en {@see GetTripCompanyResult} y se cargan con
+ * {@see SetTripLegInvoice}.
  */
 final class OperationalTripOperatorView
 {
@@ -20,11 +20,17 @@ final class OperationalTripOperatorView
     public const COMPANY_TOTALS = [
         'assigned_costs_ars', 'unassigned_costs_ars', 'operating_cost_ars',
         'direct_cost_ars', 'margin_ars', 'margin_pct',
+        'invoice_ars', 'invoice_complete',
     ];
+
+    /** Flete de facturación del tramo con su moneda y su cotización. */
+    public const INVOICE_LEG_FIELDS = ['flete_facturacion', 'flete_facturacion_ars', 'moneda', 'cotizacion'];
 
     /** Datos del tramo que solo interesan a la empresa. */
     public const COMPANY_LEG_FIELDS = [
         'assigned_fuel_ars', 'assigned_expenses_ars', 'assigned_costs_ars', 'margin_ars', 'margin_pct',
+        ...self::INVOICE_LEG_FIELDS,
+        'facturacion', 'puede_facturar', 'motivo_bloqueo', 'cliente_facturacion_id',
     ];
 
     /**
@@ -42,13 +48,39 @@ final class OperationalTripOperatorView
                 $legsWithCharges[(int) $row['tramo_id']] = true;
             }
         }
-        $strip = static fn (array $leg): array => array_diff_key($leg, array_flip(self::COMPANY_LEG_FIELDS))
+        $strip = static fn (array $leg): array => array_diff_key(self::withOwnLiquidationCurrency($leg), array_flip(self::COMPANY_LEG_FIELDS))
             + ['tiene_cargas' => isset($legsWithCharges[(int) ($leg['id'] ?? 0)])];
         $detail['legs'] = array_map($strip, $detail['legs'] ?? []);
         $detail['cancelled_legs'] = array_map($strip, $detail['cancelled_legs'] ?? []);
         // El resumen PDF es interno: se descarga desde la pantalla de la empresa.
-        unset($detail['links']['summaryPdf']);
+        // Facturar al cliente también es de la empresa.
+        unset(
+            $detail['links']['summaryPdf'],
+            $detail['links']['billingCreate'],
+            $detail['links']['billingBase'],
+            $detail['facturacion'],
+        );
 
         return $detail;
+    }
+
+    /**
+     * Un tramo puede heredar la moneda de facturación para la liquidación: se
+     * resuelve antes de quitar la de facturación.
+     *
+     * @param array<string,mixed> $leg
+     * @return array<string,mixed>
+     */
+    private static function withOwnLiquidationCurrency(array $leg): array
+    {
+        if (! array_key_exists('moneda', $leg)) {
+            return $leg;
+        }
+        if (trim((string) ($leg['moneda_liquidacion'] ?? '')) === '') {
+            $leg['moneda_liquidacion'] = $leg['moneda'];
+        }
+        $leg['cotizacion_liquidacion'] ??= $leg['cotizacion'] ?? null;
+
+        return $leg;
     }
 }

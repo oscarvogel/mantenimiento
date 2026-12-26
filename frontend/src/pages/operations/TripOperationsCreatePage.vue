@@ -13,7 +13,6 @@ import {
   emptyLiquidationBasis,
   liquidationCurrency,
   liquidationRateDisabled,
-  onInvoiceCurrencyChange,
   onLiquidationCurrencyChange,
   onLiquidationInPesos,
 } from '../../composables/useTripLegMoney.js'
@@ -38,7 +37,7 @@ const old = computed(() => props.data.old ?? {})
 const newLeg = () => ({
   localidad_origen_id: '', localidad_destino_id: '', cliente_id: '',
   km: '', toneladas: '',
-  flete_facturacion: '', flete_liquidacion: '',
+  flete_liquidacion: '',
   moneda: 'ARS', cotizacion: '1',
   moneda_liquidacion: 'ARS', cotizacion_liquidacion: '',
   liquidacion_segue_facturacion: true,
@@ -46,17 +45,10 @@ const newLeg = () => ({
   fecha_inicio: '', fecha_fin: '', observaciones: '',
 })
 const rateFor = (code) => currencies.value.find((currency) => currency.code === code)?.rate
-const setLegCurrency = (leg) => {
-  onInvoiceCurrencyChange(leg)
-  if (leg.moneda !== 'ARS' && (leg.cotizacion === '' || leg.cotizacion === null)) {
-    const rate = rateFor(leg.moneda)
-    if (rate !== null && rate !== undefined && rate !== '') leg.cotizacion = String(rate)
-  }
-}
 const setLegLiquidationCurrency = (leg) => {
   onLiquidationCurrencyChange(leg)
   const currency = liquidationCurrency(leg)
-  if (currency !== 'ARS' && !liquidationFollowsInvoice(leg) && (leg.cotizacion_liquidacion === '' || leg.cotizacion_liquidacion === null)) {
+  if (currency !== 'ARS' && (leg.cotizacion_liquidacion === '' || leg.cotizacion_liquidacion === null)) {
     const rate = rateFor(currency)
     if (rate !== null && rate !== undefined && rate !== '') leg.cotizacion_liquidacion = String(rate)
   }
@@ -339,7 +331,7 @@ const applyCreatedLocality = (locality) => {
       </PanelCard>
 
       <PanelCard title="Tramos de flete" :count="legs.length" allow-overflow>
-        <p class="mb-4 text-sm text-ink-muted">Completá origen, destino y un solo cliente por tramo. Los fletes de facturación y liquidación son opcionales mientras el viaje está abierto; se pueden completar antes de cerrarlo.</p>
+        <p class="mb-4 text-sm text-ink-muted">Completá origen, destino y un solo cliente por tramo. El flete de liquidación es opcional mientras el viaje está abierto; se puede completar antes de cerrarlo.</p>
         <div class="space-y-4">
           <article v-for="(leg, index) in legs" :key="index" class="rounded-2xl bg-surface-subtle p-4">
             <div class="mb-3 flex items-center justify-between gap-3">
@@ -356,15 +348,12 @@ const applyCreatedLocality = (locality) => {
             </div>
             <div class="mt-4 grid gap-4 md:grid-cols-3">
               <label class="block"><span class="mb-1.5 block text-sm font-semibold text-ink">Km del tramo (opcional)</span><input v-model="leg.km" type="number" min="0" step="0.01" :name="`tramos[${index}][km]`" :class="fieldClass" /></label>
-              <label class="block"><span class="mb-1.5 block text-sm font-semibold text-ink">Moneda del flete de facturación</span><select v-model="leg.moneda" :name="`tramos[${index}][moneda]`" :class="fieldClass" required @change="setLegCurrency(leg)"><option v-for="currency in currencies" :key="currency.code" :value="currency.code">{{ currency.code }} · {{ currency.label }}</option></select></label>
-              <label class="block"><span class="mb-1.5 block text-sm font-semibold text-ink">Cotización a ARS (facturación)</span><input v-model="leg.cotizacion" type="number" min="0.000001" step="0.000001" :name="`tramos[${index}][cotizacion]`" :required="leg.moneda !== 'ARS'" :disabled="leg.moneda === 'ARS'" :class="fieldClass" /><span class="mt-1 block text-xs text-ink-muted">{{ leg.moneda === 'ARS' ? 'Para ARS se usa cotización 1.' : `Ingresá cuántos ARS vale 1 ${leg.moneda}.` }}</span></label>
             </div>
             <div class="mt-4 grid gap-4 md:grid-cols-2">
-              <label class="block"><span class="mb-1.5 block text-sm font-semibold text-ink">Flete de facturación ({{ leg.moneda }}, opcional)</span><input v-model="leg.flete_facturacion" type="number" min="0" step="0.01" :name="`tramos[${index}][flete_facturacion]`" :class="fieldClass" /></label>
-              <label class="block"><span class="mb-1.5 block text-sm font-semibold text-ink">Moneda del flete de liquidación</span><div class="flex gap-2"><select v-model="leg.moneda_liquidacion" :name="`tramos[${index}][moneda_liquidacion]`" :class="fieldClass" required @change="setLegLiquidationCurrency(leg)"><option v-for="currency in currencies" :key="currency.code" :value="currency.code">{{ currency.code }} · {{ currency.label }}</option></select><button type="button" :class="secondaryButton" @click="legLiquidationInPesos(leg)">En pesos</button></div><span class="mt-1 block text-xs text-ink-muted">Se puede cargar en pesos aunque el flete de facturación esté en otra moneda.</span></label>
+              <label class="block"><span class="mb-1.5 block text-sm font-semibold text-ink">Moneda del flete de liquidación</span><div class="flex gap-2"><select v-model="leg.moneda_liquidacion" :name="`tramos[${index}][moneda_liquidacion]`" :class="fieldClass" required @change="setLegLiquidationCurrency(leg)"><option v-for="currency in currencies" :key="currency.code" :value="currency.code">{{ currency.code }} · {{ currency.label }}</option></select><button type="button" :class="secondaryButton" @click="legLiquidationInPesos(leg)">En pesos</button></div></label>
             </div>
             <div class="mt-4 grid gap-4 md:grid-cols-2">
-              <label class="block"><span class="mb-1.5 block text-sm font-semibold text-ink">Cotización a ARS (liquidación)</span><input :value="effectiveLiquidationRate(leg)" type="number" min="0.000001" step="0.000001" :name="`tramos[${index}][cotizacion_liquidacion]`" :required="!liquidationRateDisabled(leg)" :disabled="liquidationRateDisabled(leg)" :class="fieldClass" @input="leg.cotizacion_liquidacion = $event.target.value" /><span class="mt-1 block text-xs text-ink-muted">{{ liquidationRateDisabled(leg) ? (liquidationCurrency(leg) === 'ARS' ? 'En pesos se usa cotización 1.' : 'Usa la misma cotización que la de facturación.') : `Ingresá cuántos ARS vale 1 ${liquidationCurrency(leg)}.` }}</span></label>
+              <label class="block"><span class="mb-1.5 block text-sm font-semibold text-ink">Cotización a ARS (liquidación)</span><input :value="effectiveLiquidationRate(leg)" type="number" min="0.000001" step="0.000001" :name="`tramos[${index}][cotizacion_liquidacion]`" :required="!liquidationRateDisabled(leg)" :disabled="liquidationRateDisabled(leg)" :class="fieldClass" @input="leg.cotizacion_liquidacion = $event.target.value" /><span class="mt-1 block text-xs text-ink-muted">{{ liquidationRateDisabled(leg) ? 'En pesos se usa cotización 1.' : `Ingresá cuántos ARS vale 1 ${liquidationCurrency(leg)}.` }}</span></label>
             </div>
             <TripLegLiquidationBasisFields v-model="leg.basis" class="mt-4" :id-prefix="`create-leg-${index}-basis`" :name-prefix="`tramos[${index}]`" :currency="liquidationCurrency(leg)" />
             <div class="mt-4 grid gap-4 md:grid-cols-2">

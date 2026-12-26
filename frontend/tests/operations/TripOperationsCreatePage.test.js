@@ -54,13 +54,14 @@ describe('alta de viaje operativo', () => {
     expect(wrapper.text()).toContain('Tramos de flete')
     expect(wrapper.text()).toContain('Localidad de origen')
     expect(wrapper.text()).toContain('Localidad de destino')
-    expect(wrapper.get('input[name="tramos[0][flete_facturacion]"]').attributes('required')).toBeUndefined()
+    // El flete de facturación se carga en «Resultado para la empresa».
+    for (const name of ['flete_facturacion', 'moneda', 'cotizacion']) expect(wrapper.find(`[name="tramos[0][${name}]"]`).exists()).toBe(false)
     // La modalidad de liquidación se elige de forma explícita (#533).
     expect(wrapper.find('input[name="tramos[0][flete_liquidacion]"]').exists()).toBe(false)
     expect(wrapper.get('input[name="tramos[0][modo_liquidacion]"][value="MONTO_ACORDADO"]').attributes('required')).toBeDefined()
     await wrapper.get('input[name="tramos[0][modo_liquidacion]"][value="MONTO_ACORDADO"]').setValue(true)
     expect(wrapper.get('input[name="tramos[0][flete_liquidacion]"]').attributes('required')).toBeUndefined()
-    expect(wrapper.text()).toContain('Flete de facturación')
+    expect(wrapper.text()).not.toContain('Flete de facturación')
     expect(wrapper.text()).toContain('Acuerdo con el chofer')
     expect(wrapper.text()).toContain('Monto acordado (ARS, opcional)')
     const customer = wrapper.findAllComponents(AutocompleteSelect).find((component) => component.props('name') === 'tramos[0][cliente_id]')
@@ -116,7 +117,7 @@ describe('alta de viaje operativo', () => {
     wrapper.unmount()
   })
 
-  it('carga el flete de liquidación en pesos aunque la facturación esté en dólares', async () => {
+  it('permite volver a pesos el flete de liquidación', async () => {
     const wrapper = mount(TripOperationsCreatePage, {
       props: {
         data: {
@@ -126,12 +127,10 @@ describe('alta de viaje operativo', () => {
       },
     })
 
-    await wrapper.get('select[name="tramos[0][moneda]"]').setValue('USD')
+    await wrapper.get('select[name="tramos[0][moneda_liquidacion]"]').setValue('USD')
     await wrapper.vm.$nextTick()
 
-    // Mientras la liquidación sigue a la facturación, comparte su cotización.
-    expect(wrapper.get('select[name="tramos[0][moneda_liquidacion]"]').element.value).toBe('USD')
-    expect(wrapper.get('input[name="tramos[0][cotizacion_liquidacion]"]').attributes('disabled')).toBeDefined()
+    expect(wrapper.get('input[name="tramos[0][cotizacion_liquidacion]"]').attributes('disabled')).toBeUndefined()
 
     const pesos = wrapper.findAll('button').find((button) => button.text() === 'En pesos')
     await pesos.trigger('click')

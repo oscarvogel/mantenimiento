@@ -23,6 +23,8 @@ final class OperationalTripLegCorrectionHttpTest extends CIUnitTestCase
 {
     use FeatureTestTrait;
 
+    private const INVOICE_ROUTE = 'viajes/operativos/55/tramos/9/flete-facturacion';
+
     private \CodeIgniter\Database\BaseConnection $database;
     private InMemoryEstadoFacturacionDeViaje $estados;
     private CorrectionHttpSettlementPayments $payments;
@@ -54,6 +56,17 @@ final class OperationalTripLegCorrectionHttpTest extends CIUnitTestCase
             $this->payments,
             $this->charges,
             null,
+            new \App\Infrastructure\Trips\CodeIgniterTripLegCommercialLookup($db),
+        ));
+        Services::injectMock('setTripLegInvoice', new \App\Application\Trips\SetTripLegInvoice(
+            new CodeIgniterOperationalTripRepository($db),
+            new CodeIgniterTripLegRepository($db),
+            new CodeIgniterTripLegRepository($db),
+            new CodeIgniterTripDirectoryLookup($db),
+            new CodeIgniterTripsUnitOfWork($db),
+            $this->estados,
+            $this->payments,
+            $this->charges,
         ));
         Services::injectMock('completeTripLegEndDate', new \App\Application\Trips\CompleteTripLegEndDate(
             new CodeIgniterOperationalTripRepository($db),
@@ -113,8 +126,8 @@ final class OperationalTripLegCorrectionHttpTest extends CIUnitTestCase
                 'cotizacion' => '290',
                 'flete_facturacion' => '4970',
                 'moneda_liquidacion' => 'ARS',
-                'flete_liquidacion' => '800000',
-                'motivo_correccion' => 'Error en la moneda del flete',
+                'flete_liquidacion' => '750000',
+                'motivo_correccion' => 'Error en el flete del chofer',
             ])),
         );
 
@@ -122,10 +135,13 @@ final class OperationalTripLegCorrectionHttpTest extends CIUnitTestCase
         self::assertStringContainsString('corregido', (string) session()->getFlashdata('success'));
 
         $leg = $this->database->table('viaje_operativo_tramos')->where('id', 9)->get()->getRowArray();
-        self::assertSame('BRL', $leg['moneda']);
-        self::assertEquals(290.0, (float) $leg['cotizacion']);
-        self::assertEquals(4_970.0, (float) $leg['flete_facturacion']);
-        self::assertEquals(1_441_300.0, (float) $leg['flete_facturacion_ars']);
+        self::assertEquals(750_000.0, (float) $leg['flete_liquidacion']);
+        // El flete de facturación no se toca desde la pantalla del viaje, ni
+        // aunque alguien lo agregue al formulario a mano (26/12/2026).
+        self::assertSame('ARS', $leg['moneda']);
+        self::assertEquals(1.0, (float) $leg['cotizacion']);
+        self::assertEquals(1_000_000.0, (float) $leg['flete_facturacion']);
+        self::assertEquals(1_000_000.0, (float) $leg['flete_facturacion_ars']);
 
         $trip = $this->database->table('viajes_operativos')->where('id', 55)->get()->getRowArray();
         self::assertSame('FINALIZADO', $trip['estado']);
@@ -139,11 +155,147 @@ final class OperationalTripLegCorrectionHttpTest extends CIUnitTestCase
         self::assertSame(12, (int) $audit[0]['usuario_id']);
         $before = json_decode((string) $audit[0]['datos_anteriores'], true, 512, JSON_THROW_ON_ERROR);
         $after = json_decode((string) $audit[0]['datos_nuevos'], true, 512, JSON_THROW_ON_ERROR);
-        self::assertSame('ARS', $before['moneda']);
-        self::assertEquals(1_000_000.0, (float) $before['flete_facturacion']);
-        self::assertSame('BRL', $after['moneda']);
-        self::assertEquals(4_970.0, (float) $after['flete_facturacion']);
-        self::assertSame('Error en la moneda del flete', $after['motivo_correccion']);
+        self::assertEquals(800_000.0, (float) $before['flete_liquidacion']);
+        self::assertEquals(750_000.0, (float) $after['flete_liquidacion']);
+        self::assertSame('Error en el flete del chofer', $after['motivo_correccion']);
+    }
+
+    public function testCorrectingFromTheTripScreenKeepsAForeignInvoice(): void
+    {
+        $this->database->table('viaje_operativo_tramos')->where('id', 9)->update([
+            'moneda' => 'USD', 'cotizacion' => 1530, 'flete_facturacion' => 2800, 'flete_facturacion_ars' => 4_284_000,
+        ]);
+        $payload = $this->payload(['flete_liquidacion' => '750000']);
+        unset($payload['moneda'], $payload['cotizacion'], $payload['flete_facturacion']);
+
+        $this->actingAs(12)->post('viajes/operativos/55/tramos/9/corregir', $this->form($payload));
+
+        $leg = $this->leg();
+        self::assertSame('USD', $leg['moneda']);
+        self::assertEquals(1530.0, (float) $leg['cotizacion']);
+        self::assertEquals(2_800.0, (float) $leg['flete_facturacion']);
+        self::assertEquals(4_284_000.0, (float) $leg['flete_facturacion_ars']);
+        self::assertEquals(750_000.0, (float) $leg['flete_liquidacion']);
+    }
+
+    public function testInvoiceRouteIsDeniedToWhoOperatesTripsWithoutEconomics(): void
+    {
+        foreach ([12, 13] as $userId) {
+            $this->actingAs($userId)->post(self::INVOICE_ROUTE, $this->form($this->invoice()))->assertStatus(403);
+        }
+
+        $this->assertLegUnchanged();
+    }
+
+    public function testInvoiceRouteRequiresCsrf(): void
+    {
+        try {
+            $this->actingAs(14)->post(self::INVOICE_ROUTE, $this->invoice());
+            self::fail('Sin CSRF el flete debe rechazarse.');
+        } catch (SecurityException) {
+        }
+
+        $this->assertLegUnchanged();
+    }
+
+    public function testCompanyLoadsTheInvoiceOfAnOpenTripWithoutTouchingTheDriverSide(): void
+    {
+        $this->database->table('viajes_operativos')->where('id', 55)->update(['estado' => 'EN_CURSO']);
+        // Tramo que heredaba la moneda de facturación para liquidar al chofer.
+        $this->database->table('viaje_operativo_tramos')->where('id', 9)->update([
+            'moneda_liquidacion' => null, 'cotizacion_liquidacion' => null,
+            'flete_facturacion' => null, 'flete_facturacion_ars' => null,
+        ]);
+
+        $this->actingAs(14)->post(self::INVOICE_ROUTE, $this->form($this->invoice(['motivo_correccion' => ''])))
+            ->assertRedirectTo(base_url('viajes/operativos/55/resultado-empresa'));
+
+        $leg = $this->leg();
+        self::assertSame('USD', $leg['moneda']);
+        self::assertEquals(1530.0, (float) $leg['cotizacion']);
+        self::assertEquals(2_800.0, (float) $leg['flete_facturacion']);
+        self::assertEquals(4_284_000.0, (float) $leg['flete_facturacion_ars']);
+        self::assertSame('ARS', $leg['moneda_liquidacion']);
+        self::assertEquals(1.0, (float) $leg['cotizacion_liquidacion']);
+        self::assertEquals(800_000.0, (float) $leg['flete_liquidacion']);
+        self::assertEquals(800_000.0, (float) $leg['flete_liquidacion_ars']);
+        self::assertSame(['EDICION'], array_column($this->audit(), 'accion'));
+    }
+
+    public function testAFinalizedTripNeedsAReasonToChangeTheInvoice(): void
+    {
+        $this->actingAs(14)->post(self::INVOICE_ROUTE, $this->form($this->invoice(['motivo_correccion' => ''])));
+        self::assertStringContainsString('motivo', (string) session()->getFlashdata('error'));
+        $this->assertLegUnchanged();
+
+        $this->actingAs(14)->post(self::INVOICE_ROUTE, $this->form($this->invoice()));
+        self::assertEquals(2_800.0, (float) $this->leg()['flete_facturacion']);
+        $audit = $this->audit();
+        self::assertSame(['CORRECCION'], array_column($audit, 'accion'));
+        self::assertStringContainsString('Flete mal cargado', (string) $audit[0]['datos_nuevos']);
+    }
+
+    public function testInvoiceIsBlockedWhenTheLegIsAlreadyCommitted(): void
+    {
+        $blocks = [
+            'liquidación del chofer' => fn () => $this->payments->active = ['id' => 7],
+            'cargo formalizado' => function (): void { $this->payments->active = null; $this->charges->active = true; },
+            'comprobante' => function (): void {
+                $this->charges->active = false;
+                $this->estados->registrarTramo(new EstadoTramoFacturado(9, 100, 42, '00000042', 'AUTORIZADO', '74123456789012'));
+            },
+        ];
+        foreach ($blocks as $message => $arrange) {
+            $arrange();
+            $this->actingAs(14)->post(self::INVOICE_ROUTE, $this->form($this->invoice()));
+            self::assertStringContainsString($message, (string) session()->getFlashdata('error'));
+            $this->assertLegUnchanged();
+        }
+
+        // Con el viaje abierto, un comprobante autorizado también bloquea.
+        $this->database->table('viajes_operativos')->where('id', 55)->update(['estado' => 'EN_CURSO']);
+        $this->actingAs(14)->post(self::INVOICE_ROUTE, $this->form($this->invoice()));
+        self::assertStringContainsString('no se puede cambiar', (string) session()->getFlashdata('error'));
+        $this->assertLegUnchanged();
+    }
+
+    public function testInvoiceRejectsInvalidInputAndTripsOutOfReach(): void
+    {
+        foreach ([['flete_facturacion' => ''], ['flete_facturacion' => '-1'], ['cotizacion' => ''], ['cotizacion' => '0'], ['moneda' => 'XXX']] as $bad) {
+            $this->actingAs(14)->post(self::INVOICE_ROUTE, $this->form($this->invoice($bad)));
+            self::assertNotSame('', (string) session()->getFlashdata('error'), json_encode($bad, JSON_THROW_ON_ERROR));
+            $this->assertLegUnchanged();
+        }
+
+        $this->database->table('viajes_operativos')->where('id', 55)->update(['estado' => 'CANCELADO']);
+        $this->actingAs(14)->post(self::INVOICE_ROUTE, $this->form($this->invoice()));
+        self::assertStringContainsString('cancelado', (string) session()->getFlashdata('error'));
+        $this->assertLegUnchanged();
+
+        $this->database->table('viajes_operativos')->where('id', 55)->update(['estado' => 'EN_CURSO', 'empresa_id' => 8, 'sucursal_id' => 20]);
+        $this->actingAs(14)->post(self::INVOICE_ROUTE, $this->form($this->invoice()));
+        self::assertStringContainsString('no está autorizado', (string) session()->getFlashdata('error'));
+        $this->assertLegUnchanged();
+    }
+
+    /** @return array<string,mixed> */
+    private function leg(): array
+    {
+        return (array) $this->database->table('viaje_operativo_tramos')->where('id', 9)->get()->getRowArray();
+    }
+
+    /** @return list<array<string,mixed>> */
+    private function audit(): array
+    {
+        return $this->database->table('viaje_operativo_movimientos_auditoria')->get()->getResultArray();
+    }
+
+    /** @param array<string,string> $overrides @return array<string,string> */
+    private function invoice(array $overrides = []): array
+    {
+        return array_replace([
+            'flete_facturacion' => '2800', 'moneda' => 'USD', 'cotizacion' => '1530', 'motivo_correccion' => 'Flete mal cargado',
+        ], $overrides);
     }
 
     public function testMissingOrShortReasonIsRejectedWithHumanMessageAndNoChanges(): void
@@ -415,27 +567,34 @@ final class OperationalTripLegCorrectionHttpTest extends CIUnitTestCase
         $this->database->table('usuarios')->insertBatch([
             ['id' => 12, 'empresa_id' => 7, 'nombre' => 'Operador', 'email' => 'operador@example.test', 'activo' => 1, 'es_superadmin' => 0, 'deleted_at' => null],
             ['id' => 13, 'empresa_id' => 7, 'nombre' => 'Consulta', 'email' => 'consulta@example.test', 'activo' => 1, 'es_superadmin' => 0, 'deleted_at' => null],
+            ['id' => 14, 'empresa_id' => 7, 'nombre' => 'Gerencia', 'email' => 'gerencia@example.test', 'activo' => 1, 'es_superadmin' => 0, 'deleted_at' => null],
         ]);
         $this->database->table('roles')->insertBatch([
             ['id' => 1, 'nombre' => 'Operador de viajes'],
             ['id' => 2, 'nombre' => 'Consulta de viajes'],
+            ['id' => 3, 'nombre' => 'Gerencial'],
         ]);
         $this->database->table('permisos')->insertBatch([
             ['id' => 1, 'clave' => 'viajes.ver'],
             ['id' => 2, 'clave' => 'viajes.operar'],
+            ['id' => 3, 'clave' => 'viajes.economico.ver'],
         ]);
         $this->database->table('usuario_roles')->insertBatch([
             ['usuario_id' => 12, 'rol_id' => 1],
             ['usuario_id' => 13, 'rol_id' => 2],
+            ['usuario_id' => 14, 'rol_id' => 3],
         ]);
         $this->database->table('rol_permisos')->insertBatch([
             ['rol_id' => 1, 'permiso_id' => 1],
             ['rol_id' => 1, 'permiso_id' => 2],
             ['rol_id' => 2, 'permiso_id' => 1],
+            ['rol_id' => 3, 'permiso_id' => 1],
+            ['rol_id' => 3, 'permiso_id' => 3],
         ]);
         $this->database->table('usuario_sucursales')->insertBatch([
             ['usuario_id' => 12, 'sucursal_id' => 10],
             ['usuario_id' => 13, 'sucursal_id' => 10],
+            ['usuario_id' => 14, 'sucursal_id' => 10],
         ]);
 
         $this->database->query('CREATE TABLE clientes (id INTEGER PRIMARY KEY, empresa_id INTEGER NOT NULL, nombre TEXT NOT NULL, activo INTEGER NOT NULL DEFAULT 1, deleted_at DATETIME NULL)');

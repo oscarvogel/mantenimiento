@@ -4,13 +4,15 @@ declare(strict_types=1);
 
 namespace App\Infrastructure\Trips;
 
+use App\Application\Trips\Port\TripLegInvoiceStore;
 use App\Application\Trips\Port\TripLegRepository;
 use App\Domain\Trips\TripLeg;
+use App\Domain\Trips\TripLegAmount;
 use CodeIgniter\Database\BaseConnection;
 use DateTimeImmutable;
 use RuntimeException;
 
-final class CodeIgniterTripLegRepository implements TripLegRepository
+final class CodeIgniterTripLegRepository implements TripLegRepository, TripLegInvoiceStore
 {
     public function __construct(private readonly BaseConnection $database)
     {
@@ -61,6 +63,61 @@ final class CodeIgniterTripLegRepository implements TripLegRepository
     public function correct(int $companyId, int $branchId, int $tripId, int $legId, TripLeg $leg, int $actorUserId, string $reason): void
     {
         $this->persist($companyId, $branchId, $tripId, $legId, $leg, $actorUserId, 'CORRECCION', $reason);
+    }
+
+    public function updateInvoice(
+        int $companyId,
+        int $branchId,
+        int $tripId,
+        int $legId,
+        TripLegAmount $invoice,
+        int $actorUserId,
+        ?string $reason,
+    ): void {
+        if ($companyId <= 0 || $branchId <= 0 || $tripId <= 0 || $legId <= 0) {
+            throw new RuntimeException('No se puede cargar el flete de facturación sin identificar empresa, sucursal, viaje y tramo.');
+        }
+
+        $before = $this->database->table('viaje_operativo_tramos')
+            ->where('empresa_id', $companyId)
+            ->where('viaje_id', $tripId)
+            ->where('id', $legId)
+            ->where('anulado_at', null)
+            ->get()->getRowArray();
+        if ($before === null) {
+            throw new RuntimeException('No se pudo cargar el flete de facturación del tramo.');
+        }
+
+        $now = date('Y-m-d H:i:s');
+        $changes = [
+            ...$this->invoicePayload($invoice),
+            'updated_at' => $now,
+            'updated_by' => $actorUserId,
+        ];
+        // Un tramo viejo puede heredar la moneda o la cotización de facturación
+        // para la liquidación: se fijan antes de que cambien.
+        if (trim((string) ($before['moneda_liquidacion'] ?? '')) === '') {
+            $changes['moneda_liquidacion'] = $before['moneda'];
+        }
+        if (($before['cotizacion_liquidacion'] ?? null) === null) {
+            $changes['cotizacion_liquidacion'] = $before['cotizacion'];
+        }
+
+        $updated = $this->database->table('viaje_operativo_tramos')
+            ->where('empresa_id', $companyId)
+            ->where('viaje_id', $tripId)
+            ->where('id', $legId)
+            ->where('anulado_at', null)
+            ->update($changes);
+        if (! $updated) {
+            throw new RuntimeException('No se pudo cargar el flete de facturación del tramo.');
+        }
+
+        $after = array_merge($before, $changes);
+        if ($reason !== null) {
+            $after['motivo_correccion'] = $reason;
+        }
+        $this->audit($companyId, $branchId, $tripId, $legId, $reason === null ? 'EDICION' : 'CORRECCION', $before, $after, $actorUserId, $now);
     }
 
     private function persist(int $companyId, int $branchId, int $tripId, int $legId, TripLeg $leg, int $actorUserId, string $action, ?string $reason): void
@@ -259,7 +316,6 @@ final class CodeIgniterTripLegRepository implements TripLegRepository
     /** @return array<string,mixed> */
     private function payload(TripLeg $leg): array
     {
-        $invoice = $leg->invoice();
         $liquidation = $leg->liquidation();
         $basis = $leg->liquidationBasis();
 
@@ -272,10 +328,7 @@ final class CodeIgniterTripLegRepository implements TripLegRepository
             'destino' => $leg->destination(),
             'km' => $leg->kilometers() === null ? null : $this->decimal($leg->kilometers(), 2),
             'toneladas' => $leg->tonnes() === null ? null : $this->decimal($leg->tonnes(), 2),
-            'moneda' => $invoice->currency(),
-            'cotizacion' => $this->decimal($invoice->exchangeRate(), 6),
-            'flete_facturacion' => $invoice->amount() === null ? null : $this->decimal($invoice->amount(), 4),
-            'flete_facturacion_ars' => $invoice->amountArs() === null ? null : $this->decimal($invoice->amountArs(), 4),
+            ...$this->invoicePayload($leg->invoice()),
             'moneda_liquidacion' => $liquidation->currency(),
             'cotizacion_liquidacion' => $this->decimal($liquidation->exchangeRate(), 6),
             'flete_liquidacion' => $liquidation->amount() === null ? null : $this->decimal($liquidation->amount(), 4),
@@ -286,6 +339,17 @@ final class CodeIgniterTripLegRepository implements TripLegRepository
             'fecha_inicio' => $leg->startDate()?->format('Y-m-d'),
             'fecha_fin' => $leg->endDate()?->format('Y-m-d'),
             'observaciones' => $leg->notes(),
+        ];
+    }
+
+    /** @return array<string,?string> */
+    private function invoicePayload(TripLegAmount $invoice): array
+    {
+        return [
+            'moneda' => $invoice->currency(),
+            'cotizacion' => $this->decimal($invoice->exchangeRate(), 6),
+            'flete_facturacion' => $invoice->amount() === null ? null : $this->decimal($invoice->amount(), 4),
+            'flete_facturacion_ars' => $invoice->amountArs() === null ? null : $this->decimal($invoice->amountArs(), 4),
         ];
     }
 

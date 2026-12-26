@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { mount } from '@vue/test-utils'
+import { nextTick } from 'vue'
 import TripCompanyResultPage from './TripCompanyResultPage.vue'
 
 const baseLeg = (overrides = {}) => ({
@@ -85,5 +86,49 @@ describe('TripCompanyResultPage · margen por tramo', () => {
     expect(wrapper.find('[data-testid="company-leg-liquidation-primary"]').text()).toBe('USD 640,00')
     expect(wrapper.find('[data-testid="company-leg-liquidation-ars"]').text()).toBe('ARS $ 800.000,00')
     expect(wrapper.find('[data-testid="company-leg-basis-mode"]').text()).toBe('Monto acordado')
+  })
+})
+
+describe('TripCompanyResultPage · carga del flete de facturación', () => {
+  const editable = (leg = {}, extra = {}) => ({
+    ...baseData([baseLeg(leg)]),
+    canEditInvoice: true,
+    invoiceReasonRequired: true,
+    csrf: { name: 'csrf_test_name', hash: 'abc' },
+    options: { currencies: [{ code: 'ARS', label: 'Peso' }, { code: 'USD', label: 'Dólar', rate: 1530 }] },
+    links: { back: '/v/55', summaryPdf: null, legsBase: '/viajes/operativos/55/tramos/' },
+    ...extra,
+  })
+  const open = async (data) => {
+    HTMLDialogElement.prototype.showModal ??= function showModal() { this.open = true }
+    const wrapper = mount(TripCompanyResultPage, { props: { data }, attachTo: document.body })
+    await wrapper.get('[data-testid="company-leg-invoice-edit-1"]').trigger('click')
+    await nextTick()
+    return wrapper
+  }
+
+  it('envía importe, moneda, cotización y motivo del tramo elegido', async () => {
+    const wrapper = await open(editable({ flete_facturacion: null, flete_facturacion_ars: null }))
+    const form = wrapper.get('[data-testid="company-invoice-form"]')
+    expect(form.attributes('action')).toBe('/viajes/operativos/55/tramos/1/flete-facturacion')
+    expect(form.get('input[name="csrf_test_name"]').element.value).toBe('abc')
+    expect(form.text()).toContain('Cargar flete de facturación')
+    await form.get('select[name="moneda"]').setValue('USD')
+    expect(form.get('input[name="cotizacion"]').element.value).toBe('1530')
+    expect(form.get('input[name="motivo_correccion"]').attributes('required')).toBeDefined()
+    wrapper.unmount()
+  })
+
+  it('no pide motivo con el viaje abierto', async () => {
+    const wrapper = await open(editable({}, { invoiceReasonRequired: false }))
+    expect(wrapper.find('input[name="motivo_correccion"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('no ofrece editar un tramo con comprobante ni sin permiso', () => {
+    for (const data of [editable({ facturacion: { comprobante_id: 7 } }), editable({}, { canEditInvoice: false })]) {
+      const wrapper = mount(TripCompanyResultPage, { props: { data } })
+      expect(wrapper.find('[data-testid="company-leg-invoice-edit-1"]').exists()).toBe(false)
+    }
   })
 })
