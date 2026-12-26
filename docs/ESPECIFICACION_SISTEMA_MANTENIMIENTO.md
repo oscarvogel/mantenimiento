@@ -856,7 +856,36 @@ interno `notificaciones:ciclo:facturacion_pendientes`. N se configura con `factu
 defecto 10 minutos). Por cada pendiente se consulta el estado ante ARCA usando su referencia externa, sin reemitir
 nunca el comprobante. Si la consulta sigue en `PENDIENTE`, no se cambia el estado ni se liberan los tramos; si ARCA lo
 autoriza, el comprobante pasa a `AUTORIZADO`; si lo rechaza o el portal devuelve `ERROR` definitivo, el comprobante
-queda en `RECHAZADO` o `ERROR` y los tramos vinculados se liberan en la misma transacción.
+queda en `RECHAZADO` o `ERROR` y los tramos vinculados se liberan en la misma transacción. PENDIENTE sobre PENDIENTE
+solo agrega una novedad al historial cuando cambia el código conocido, para que el barrido repetido no llene el
+historial de repeticiones.
+
+**Códigos del estado pendiente y salida segura.** El portal distingue tres situaciones en un pendiente:
+`NO_RECIBIDA` (404 con `detail.status = no_recibida`: el portal nunca registró el pedido), `EMISION_INCIERTA`
+(el portal reservó un número `cbte_nro` o respondió 409 con `EMISION_ESTADO_INCIERTO`: ARCA pudo haber autorizado y
+el código original se normaliza a `EMISION_INCIERTA`) y `EMISION_EN_PROCESO` (409: el portal todavía está
+procesando la referencia). Un 404 sin `no_recibida` es `ArcaUnavailableException`, porque no prueba que ARCA no
+haya recibido la emisión (URL o proxy mal configurado); una respuesta con `environment` distinto al de la conexión
+es `ArcaConfigurationException`. Mientras el estado no sea definitivo, ningún tramo se libera salvo rechazo o error
+definitivo con número ausente.
+
+Desde la ficha, un comprobante `PENDIENTE` ofrece dos salidas, ambas con permiso `facturacion.emitir`, CSRF y
+auditoría: **reintentar emisión** (`POST /mantenimiento/facturacion/{id}/reintentar`) reconstruye el mismo pedido
+(misma referencia, fecha, tipo, punto de venta e importes) con el cliente actual, consulta primero el estado por
+referencia y reenvía con `authorize()` cuando el portal responde `NO_RECIBIDA` o `EMISION_INCIERTA`; si la
+consulta devuelve `PENDIENTE` con otro código (o sin código) distinto de `REFERENCIA_INCONSISTENTE`, reenvía solo
+si pasaron más de diez minutos desde la creación del comprobante (con diez minutos o menos informa que todavía se está
+procesando y que hay que esperar). Nunca reenvía con código `REFERENCIA_INCONSISTENTE`. Audita
+`facturacion.emision_reintentada` antes de reenviar y, si la consulta ya trae un resultado definitivo, lo aplica sin
+reemitir. Si el portal no responde o la emisión queda incierta, el comprobante sigue `PENDIENTE` con una novedad en
+el historial y los tramos reservados; una configuración inválida se informa sin descartar ni liberar nada.
+**Descartar** (`POST /mantenimiento/facturacion/{id}/descartar`) exige un motivo de 5 a 255 caracteres, que el
+comprobante tenga más de diez minutos desde su creación y que el portal confirme `NO_RECIBIDA`; con
+`EMISION_INCIERTA`, en proceso, portal caído o configuración inválida no descarta y explica por qué; si el portal ya
+tiene un resultado definitivo, lo aplica. El descarte no borra el comprobante: lo pasa a `ERROR` con código
+`DESCARTADO`, guarda el motivo en el historial y en la auditoría `facturacion.comprobante_descartado` (antes,
+después y motivo) y libera los tramos en la misma transacción. La ficha expone `puedeReintentar`, `puedeDescartar`
+(solo con último código `NO_RECIBIDA`) y el ambiente de la conexión para la confirmación.
 
 ### 5.15 Interfaz agéntica (Agentic First)
 

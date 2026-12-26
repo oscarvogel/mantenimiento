@@ -65,6 +65,8 @@ final class EmitirComprobante
 
     private const MENSAJE_PORTAL_SIN_RESPUESTA = 'El portal de facturación no respondió: el estado de la emisión es incierto. Consultá el estado del comprobante antes de reintentar y no reemitas.';
 
+    private readonly ArmadorComprobanteParaAutorizar $armador;
+
     public function __construct(
         private readonly ComprobanteRepository $comprobantes,
         private readonly ClienteFiscalReader $clientes,
@@ -74,7 +76,9 @@ final class EmitirComprobante
         private readonly AplicadorResultadoArca $aplicador,
         private readonly ?EmisorFiscalReader $emisoresFiscales = null,
         private readonly ?FacturacionConnectionStore $conexiones = null,
+        ?ArmadorComprobanteParaAutorizar $armador = null,
     ) {
+        $this->armador = $armador ?? new ArmadorComprobanteParaAutorizar();
     }
 
     public function execute(
@@ -108,41 +112,10 @@ final class EmitirComprobante
 
                 $esExportacion = $command->tipoComprobante === 19;
 
-                if ($esExportacion) {
-                    $condicionIva = $cliente->condicionIvaReceptorId;
-                    if ($condicionIva === null || $condicionIva <= 0) {
-                        throw new DomainException(
-                            'El cliente no tiene condición de IVA. Completá sus datos fiscales antes de facturar.'
-                        );
-                    }
-
-                    if ($condicionIva !== 9) {
-                        throw new DomainException(
-                            'La Factura E solo se emite a clientes del exterior (condición de IVA "Cliente del Exterior").'
-                        );
-                    }
-
-                    try {
-                        $documento = DocumentoFiscal::desde(
-                            $cliente->identificacionFiscalTipo,
-                            $cliente->identificacionFiscal,
-                        );
-                    } catch (DomainException) {
-                        $documento = DocumentoFiscal::desde(99, '0');
-                    }
-                } else {
-                    $documento = DocumentoFiscal::desde(
-                        $cliente->identificacionFiscalTipo,
-                        $cliente->identificacionFiscal,
-                    );
-
-                    $condicionIva = $cliente->condicionIvaReceptorId;
-                    if ($condicionIva === null || $condicionIva <= 0) {
-                        throw new DomainException(
-                            'El cliente no tiene condición de IVA. Completá sus datos fiscales antes de facturar.'
-                        );
-                    }
-                }
+                [$clienteNombre, $condicionIva, $documento] = $this->armador->resolverReceptor(
+                    $cliente,
+                    $command->tipoComprobante,
+                );
 
                 $exportacion = $esExportacion
                     ? $this->exportacionDesde($command, $cliente)
@@ -223,7 +196,7 @@ final class EmitirComprobante
                     $reserva->validar($companyId, $comprobante);
                 }
 
-                $paraAutorizar = $this->paraAutorizar($comprobante, $cliente->nombre, $condicionIva, $documento);
+                $paraAutorizar = $this->armador->armar($comprobante, $clienteNombre, $condicionIva, $documento);
 
                 $this->comprobantes->createDraft($comprobante, $this->emisorSnapshot($companyId));
 
@@ -529,105 +502,6 @@ final class EmitirComprobante
             fechaPago: $exportacion->fechaPago,
             permisoExistente: $exportacion->permisoExistente,
             fechaComprobante: $command->fecha,
-        );
-    }
-
-    private function paraAutorizar(
-        Comprobante $comprobante,
-        string $clienteNombre,
-        int $condicionIvaReceptorId,
-        DocumentoFiscal $documento,
-    ): ComprobanteParaAutorizar {
-        $alicuotas = [];
-        $exportacion = null;
-
-        if ($comprobante->tipoComprobante() === 19) {
-            $datosExportacion = $comprobante->exportacion();
-            if ($datosExportacion === null) {
-                throw new DomainException('La Factura E necesita los datos de exportación.');
-            }
-
-            $items = [];
-            foreach ($comprobante->renglones() as $renglon) {
-                $umed = $renglon->umed();
-                if ($umed === null || $umed <= 0) {
-                    throw new DomainException(
-                        'El renglón ' . $renglon->secuencia() . ' necesita la unidad de medida de exportación.'
-                    );
-                }
-
-                $items[] = [
-                    'descripcion' => TextoEnriquecido::desde($renglon->descripcion())->textoPlano(),
-                    'cantidad' => $renglon->cantidad()->valor(),
-                    'precioUnitario' => $renglon->precioUnitario()->valor(),
-                    'umed' => $umed,
-                    'codigo' => $renglon->codigoExportacion(),
-                    'bonificacion' => $renglon->bonificacion()->valor(),
-                ];
-            }
-
-            $exportacion = new ExportacionParaAutorizar(
-                tipoExpo: $datosExportacion->tipoExpo(),
-                dstCmp: $datosExportacion->dstCmp(),
-                domicilioCliente: $datosExportacion->domicilioCliente(),
-                cuitPaisCliente: $datosExportacion->cuitPaisCliente(),
-                idImpositivo: $datosExportacion->idImpositivo(),
-                formaPago: $datosExportacion->formaPago(),
-                incoterms: $datosExportacion->incoterms(),
-                incotermsDs: $datosExportacion->incotermsDs(),
-                idiomaCbte: $datosExportacion->idiomaCbte(),
-                fechaPago: $datosExportacion->fechaPago()?->format('Ymd'),
-                permisoExistente: $datosExportacion->permisoExistente() ?? '',
-                items: $items,
-                dstCmpNombre: $datosExportacion->dstCmpNombre(),
-            );
-        } else {
-            foreach ($comprobante->calculoNetos()->alicuotas as $alicuota) {
-                if ($alicuota->alicuotaIvaId === null) {
-                    throw new DomainException('La alícuota de IVA del renglón no tiene un identificador de catálogo.');
-                }
-
-                if ($alicuota->codigoArca === null || $alicuota->codigoArca <= 0) {
-                    throw new DomainException(
-                        'La alícuota de IVA del comprobante no tiene código de ARCA configurado. '
-                        . 'Cargá las alícuotas estándar de ARCA en Configuración de facturación.'
-                    );
-                }
-
-                $alicuotas[] = [
-                    // ARCA (WSFEv1) recibe el código del catálogo de alícuotas
-                    // (3 = 0 %, 5 = 21 %, ...), nunca el id interno de la empresa.
-                    'id' => $alicuota->codigoArca,
-                    'baseImponible' => $alicuota->baseImponible->valor(),
-                    'importe' => $alicuota->importe->valor(),
-                ];
-            }
-        }
-
-        return new ComprobanteParaAutorizar(
-            companyId: $comprobante->empresaId(),
-            tipoComprobante: $comprobante->tipoComprobante(),
-            puntoVenta: $comprobante->puntoVenta(),
-            fecha: $comprobante->fecha(),
-            externalReference: $comprobante->referenciaExterna()->valor(),
-            clienteNombre: $clienteNombre,
-            condicionIvaReceptorId: $condicionIvaReceptorId,
-            impTotal: $comprobante->impTotal()->valor(),
-            impNeto: $comprobante->impNeto()->valor(),
-            concepto: $comprobante->concepto(),
-            docTipo: $documento->tipo(),
-            docNro: $documento->numero(),
-            moneda: $comprobante->moneda(),
-            cotizacion: $comprobante->cotizacion(),
-            impTotConc: $comprobante->impTotConc()->valor(),
-            impOpEx: $comprobante->impOpEx()->valor(),
-            impIva: $comprobante->impIva()->valor(),
-            impTrib: $comprobante->impTrib()->valor(),
-            alicuotasIva: $alicuotas,
-            fechaServicioDesde: $comprobante->fechaServicioDesde(),
-            fechaServicioHasta: $comprobante->fechaServicioHasta(),
-            fechaVencimientoPago: $comprobante->fechaVencimientoPago(),
-            exportacion: $exportacion,
         );
     }
 

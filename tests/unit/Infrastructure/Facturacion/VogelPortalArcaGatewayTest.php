@@ -529,17 +529,130 @@ final class VogelPortalArcaGatewayTest extends TestCase
         self::assertNull($result->numero);
     }
 
-    public function testStatusByReference404DevuelvePendienteConMensajeDelContrato(): void
+    /**
+     * El contrato del portal solo permite tratar un 404 como "no recibida"
+     * cuando trae detail.status = no_recibida. Antes se aceptaba cualquier
+     * 404 como pendiente, lo que podía ocultar una URL o un proxy mal
+     * configurado y liberar un tramo que ARCA sí había recibido.
+     */
+    public function testStatusByReference404ConNoRecibidaDevuelvePendienteNoRecibida(): void
     {
         $http = new VogelPortalFakeHttpClient();
-        $http->queueGet($this->response(404, ['ok' => false, 'error_code' => 'no_encontrada']));
+        $http->queueGet($this->response(404, [
+            'ok' => false,
+            'detail' => ['status' => 'no_recibida'],
+        ]));
 
         $result = $this->gateway($http)->statusByReference(7, 'ref con espacios');
 
         self::assertTrue($result->pendiente());
+        self::assertSame(AutorizacionResult::CODIGO_NO_RECIBIDA, $result->codigo);
         self::assertSame('El portal no tiene un comprobante con esa referencia.', $result->mensaje);
         self::assertSame('ref con espacios', $result->referenciaExterna);
         self::assertStringContainsString('ref%20con%20espacios', $http->calls[0]['url']);
+    }
+
+    public function testStatusByReference404AjenoAlContratoLanzaNoDisponible(): void
+    {
+        $http = new VogelPortalFakeHttpClient();
+        $http->queueGet($this->response(404, ['ok' => false, 'error_code' => 'no_encontrada']));
+
+        $this->assertUnavailable(fn () => $this->gateway($http)->statusByReference(7, 'facturacion-test-0001'));
+
+        $httpPost = new VogelPortalFakeHttpClient();
+        $httpPost->queuePost($this->response(404, ['ok' => false, 'error_code' => 'no_encontrada']));
+
+        $this->assertUnavailable(fn () => $this->gateway($httpPost)->authorize($this->comprobante()));
+    }
+
+    public function testAuthorize404ConNoRecibidaDevuelvePendienteNoRecibida(): void
+    {
+        $http = new VogelPortalFakeHttpClient();
+        $http->queuePost($this->response(404, [
+            'ok' => false,
+            'detail' => ['status' => 'no_recibida'],
+        ]));
+
+        $result = $this->gateway($http)->authorize($this->comprobante());
+
+        self::assertTrue($result->pendiente());
+        self::assertSame(AutorizacionResult::CODIGO_NO_RECIBIDA, $result->codigo);
+    }
+
+    public function testErrorConNumeroReservadoEsPendienteInciertaEnEmisionYConsulta(): void
+    {
+        $body = [
+            'ok' => false,
+            'status' => 'error',
+            'error_code' => 'TIMEOUT_WSFE',
+            'error_message' => 'ARCA no respondio pero reservo numero.',
+            'cbte_nro' => 123,
+        ];
+
+        $httpEmision = new VogelPortalFakeHttpClient();
+        $httpEmision->queuePost($this->response(200, $body));
+
+        $emision = $this->gateway($httpEmision)->authorize($this->comprobante());
+
+        self::assertTrue($emision->pendiente());
+        self::assertFalse($emision->error());
+        self::assertSame(AutorizacionResult::ESTADO_PENDIENTE, $emision->estado);
+        self::assertSame(AutorizacionResult::CODIGO_EMISION_INCIERTA, $emision->codigo);
+        self::assertNull($emision->numero);
+
+        $httpConsulta = new VogelPortalFakeHttpClient();
+        $httpConsulta->queueGet($this->response(200, $body));
+
+        $consulta = $this->gateway($httpConsulta)->statusByReference(7, 'facturacion-test-0001');
+
+        self::assertTrue($consulta->pendiente());
+        self::assertFalse($consulta->error());
+        self::assertSame(AutorizacionResult::CODIGO_EMISION_INCIERTA, $consulta->codigo);
+    }
+
+    public function test409ConservaCodigoYNormalizaEmisionEstadoIncierto(): void
+    {
+        $http = new VogelPortalFakeHttpClient();
+        $http->queuePost($this->response(409, [
+            'ok' => false,
+            'error_code' => 'EMISION_ESTADO_INCIERTO',
+        ]));
+        $http->queueGet($this->response(409, [
+            'ok' => false,
+            'error_code' => 'EMISION_EN_PROCESO',
+        ]));
+
+        $gateway = $this->gateway($http);
+
+        $incierta = $gateway->authorize($this->comprobante());
+        self::assertTrue($incierta->pendiente());
+        self::assertSame(AutorizacionResult::CODIGO_EMISION_INCIERTA, $incierta->codigo);
+        self::assertLessThanOrEqual(20, mb_strlen((string) $incierta->codigo));
+
+        $enProceso = $gateway->statusByReference(7, 'facturacion-test-0001');
+        self::assertTrue($enProceso->pendiente());
+        self::assertSame(AutorizacionResult::CODIGO_EMISION_EN_PROCESO, $enProceso->codigo);
+    }
+
+    public function testStatusByReferenceConAmbienteDistintoLanzaConfiguracion(): void
+    {
+        $http = new VogelPortalFakeHttpClient();
+        $http->queueGet($this->response(200, [
+            'ok' => true,
+            'status' => 'autorizada',
+            'cbte_nro' => 123,
+            'cae' => '70400000000001',
+            'cae_vencimiento' => '20261220',
+            'environment' => 'produccion',
+        ]));
+
+        try {
+            $this->gateway($http)->statusByReference(7, 'facturacion-test-0001');
+            self::fail('El ambiente distinto debia lanzar ArcaConfigurationException.');
+        } catch (ArcaConfigurationException $exception) {
+            self::assertStringContainsString('ambiente', $exception->getMessage());
+            self::assertStringNotContainsString(self::API_KEY, $exception->getMessage());
+        }
     }
 
     public function testStatusByReferenceSinConexionNoLlamaHttp(): void

@@ -4114,6 +4114,49 @@ return new AsignarPlan(
         );
     }
 
+    /**
+     * Reintento manual de una emisión pendiente con la misma referencia.
+     * La auditoría se inyecta: el reintento se audita antes de reenviar.
+     */
+    public static function reintentarEmisionComprobante(bool $getShared = true): \App\Application\Facturacion\ReintentarEmisionComprobante
+    {
+        if ($getShared) {
+            return static::getSharedInstance('reintentarEmisionComprobante');
+        }
+
+        return new \App\Application\Facturacion\ReintentarEmisionComprobante(
+            static::comprobanteRepository(false),
+            static::clienteFiscalReader(false),
+            static::facturacionUnitOfWork(false),
+            static::facturacionClock(false),
+            static::arcaGateway(false),
+            static::aplicadorResultadoArca(false),
+            static::auditTrail(false),
+            static::comprobanteViajeRepository(false),
+        );
+    }
+
+    /**
+     * Descarte operativo de un comprobante pendiente que ARCA no recibió.
+     * Solo lo habilita el portal con NO_RECIBIDA y queda auditado.
+     */
+    public static function descartarComprobantePendiente(bool $getShared = true): \App\Application\Facturacion\DescartarComprobantePendiente
+    {
+        if ($getShared) {
+            return static::getSharedInstance('descartarComprobantePendiente');
+        }
+
+        return new \App\Application\Facturacion\DescartarComprobantePendiente(
+            static::comprobanteRepository(false),
+            static::facturacionUnitOfWork(false),
+            static::facturacionClock(false),
+            static::arcaGateway(false),
+            static::aplicadorResultadoArca(false),
+            static::auditTrail(false),
+            static::comprobanteViajeRepository(false),
+        );
+    }
+
     public static function reconciliarComprobantesPendientes(bool $getShared = true): ReconciliarComprobantesPendientes
     {
         if ($getShared) {
@@ -4155,6 +4198,7 @@ return new AsignarPlan(
             static::facturacionComprobanteReadModel(false),
             static::comprobanteViajeRepository(false),
             static::tramoFacturableReader(false),
+            static::facturacionConnectionStore(false),
         );
     }
 

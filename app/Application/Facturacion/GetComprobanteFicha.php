@@ -6,6 +6,7 @@ namespace App\Application\Facturacion;
 
 use App\Application\Facturacion\Port\ComprobanteReadModel;
 use App\Application\Facturacion\Port\ComprobanteViajeRepository;
+use App\Application\Facturacion\Port\FacturacionConnectionStore;
 use App\Application\Facturacion\Port\TramoFacturableReader;
 use App\Application\Identity\ActorContext;
 use App\Domain\Facturacion\Comprobante;
@@ -26,6 +27,7 @@ final class GetComprobanteFicha
         private readonly ComprobanteReadModel $readModel,
         private readonly ?ComprobanteViajeRepository $vinculos = null,
         private readonly ?TramoFacturableReader $tramos = null,
+        private readonly ?FacturacionConnectionStore $conexiones = null,
     ) {
     }
 
@@ -48,9 +50,19 @@ final class GetComprobanteFicha
             && ($ficha['numero'] ?? null) !== null
             && trim((string) ($ficha['cae'] ?? '')) !== '';
 
+        $permisoEmitir = $actor->hasPermission(FacturacionAccess::EMIT);
+        $esPendiente = $ficha['estado'] === Comprobante::PENDIENTE;
+        $codigoResultado = trim((string) ($ficha['codigo_resultado'] ?? ''));
+
         $ficha['puedeReimprimir'] = $permisoImprimir;
-        $ficha['puedeConsultar'] = $ficha['estado'] === 'PENDIENTE'
-            && $actor->hasPermission(FacturacionAccess::EMIT);
+        $ficha['puedeConsultar'] = $esPendiente && $permisoEmitir;
+        // Reintentar y descartar son escrituras: exigen el permiso de emisión.
+        // El descarte además solo se ofrece cuando el portal confirmó que no
+        // recibió la factura; el caso de uso vuelve a validar todo.
+        $ficha['puedeReintentar'] = $esPendiente && $permisoEmitir;
+        $ficha['puedeDescartar'] = $esPendiente && $permisoEmitir
+            && $codigoResultado === AutorizacionResult::CODIGO_NO_RECIBIDA;
+        $ficha['ambiente'] = $this->conexiones?->forCompany($companyId)?->ambiente;
         $ficha['reimpresionDisponible'] = $permisoImprimir && $autorizado;
         $ficha['avisoReimpresion'] = $ficha['reimpresionDisponible']
             ? null
@@ -132,23 +144,31 @@ final class GetComprobanteFicha
     private function resultado(array $ficha): ?array
     {
         $estado = (string) ($ficha['estado'] ?? '');
-        $titulos = [
-            'RECHAZADO' => 'ARCA rechazó el comprobante',
-            'PENDIENTE' => 'La emisión quedó pendiente',
-            'ERROR' => 'La emisión quedó con error',
-        ];
+        $codigo = (string) ($ficha['codigo_resultado'] ?? '');
 
-        if (! isset($titulos[$estado])) {
-            return null;
+        if ($estado === 'ERROR' && $codigo === AutorizacionResult::CODIGO_DESCARTADO) {
+            $titulo = 'Comprobante descartado';
+        } else {
+            $titulos = [
+                'RECHAZADO' => 'ARCA rechazó el comprobante',
+                'PENDIENTE' => 'La emisión quedó pendiente',
+                'ERROR' => 'La emisión quedó con error',
+            ];
+
+            if (! isset($titulos[$estado])) {
+                return null;
+            }
+
+            $titulo = $titulos[$estado];
         }
 
         $historial = is_array($ficha['historial'] ?? null) ? $ficha['historial'] : [];
         $ultimo = $historial === [] ? null : $historial[array_key_last($historial)];
 
         return [
-            'titulo' => $titulos[$estado],
+            'titulo' => $titulo,
             'detalle' => (string) (($ultimo['detalle'] ?? null) ?? ''),
-            'codigo' => (string) ($ficha['codigo_resultado'] ?? ''),
+            'codigo' => $codigo,
         ];
     }
 }

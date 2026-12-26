@@ -129,6 +129,27 @@ final class ConsultarEstadoComprobanteTest extends TestCase
         self::assertCount(1, $vinculos->links());
     }
 
+    public function testEmisionInciertaConNumeroSiguePendienteYNoLiberaElVinculo(): void
+    {
+        $repositorio = new InMemoryComprobanteRepository();
+        $id = $repositorio->createDraft($this->comprobantePendiente());
+
+        $vinculos = new InMemoryComprobanteViajeRepository();
+        $vinculos->sembrar(7, $id, 11);
+
+        $arca = new GuionArcaGateway();
+        $arca->encolarConsulta($this->incierta());
+
+        $resultado = $this->caso($repositorio, $arca, $vinculos)->execute($this->actor(), $id);
+
+        self::assertSame(Comprobante::PENDIENTE, $resultado->estado);
+        self::assertSame(AutorizacionResult::CODIGO_EMISION_INCIERTA, $resultado->codigo);
+        self::assertSame(0, $vinculos->liberaciones);
+        self::assertCount(1, $vinculos->links());
+        self::assertSame([], $arca->authorizeCalls);
+        self::assertSame(AutorizacionResult::CODIGO_EMISION_INCIERTA, $repositorio->findForUpdate(7, $id)?->ultimoEstado()?->codigo());
+    }
+
     public function testUnAutorizadoConservaElVinculo(): void
     {
         $repositorio = new InMemoryComprobanteRepository();
@@ -209,6 +230,17 @@ final class ConsultarEstadoComprobanteTest extends TestCase
         return new AutorizacionResult(
             aprobado: false,
             mensaje: 'El portal todavía está procesando el comprobante.',
+            estado: AutorizacionResult::ESTADO_PENDIENTE,
+            referenciaExterna: 'ref-1',
+        );
+    }
+
+    private function incierta(): AutorizacionResult
+    {
+        return new AutorizacionResult(
+            aprobado: false,
+            codigo: AutorizacionResult::CODIGO_EMISION_INCIERTA,
+            mensaje: 'El portal informó un error con un número reservado.',
             estado: AutorizacionResult::ESTADO_PENDIENTE,
             referenciaExterna: 'ref-1',
         );

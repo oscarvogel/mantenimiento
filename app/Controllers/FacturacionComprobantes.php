@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Controllers;
 
 use App\Application\Facturacion\ArcaConfigurationException;
+use App\Application\Facturacion\AutorizacionResult;
 use App\Application\Facturacion\ComprobanteEmisionInput;
 use App\Application\Facturacion\ComprobanteEmitido;
 use App\Application\Facturacion\ComprobanteFilters;
@@ -181,6 +182,49 @@ final class FacturacionComprobantes extends BaseController
             return $this->failure(
                 $exception,
                 'No se pudo consultar el estado del comprobante.',
+                self::LIST . '/' . $comprobanteId,
+            );
+        }
+    }
+
+    /**
+     * Reintenta la emisión de un comprobante pendiente con su misma
+     * referencia. El caso de uso valida permiso, empresa, estado y consulta
+     * el portal antes de reenviar; el controlador solo traduce la respuesta.
+     */
+    public function retry(int $comprobanteId): RedirectResponse
+    {
+        try {
+            $resultado = service('reintentarEmisionComprobante')->execute($this->actor(), $comprobanteId);
+            [$level, $message] = $this->emissionMessage($resultado);
+
+            return redirect()->to(self::LIST . '/' . $comprobanteId)->with($level, $message);
+        } catch (Throwable $exception) {
+            return $this->failure(
+                $exception,
+                'No se pudo reintentar la emisión del comprobante.',
+                self::LIST . '/' . $comprobanteId,
+            );
+        }
+    }
+
+    /**
+     * Descarta un comprobante pendiente que el portal confirma como no
+     * recibido. El motivo viaja en el POST y se valida en el caso de uso.
+     */
+    public function discard(int $comprobanteId): RedirectResponse
+    {
+        try {
+            $motivo = (string) ($this->request->getPost('motivo') ?? '');
+            $resultado = service('descartarComprobantePendiente')
+                ->execute($this->actor(), $comprobanteId, $motivo);
+            [$level, $message] = $this->emissionMessage($resultado);
+
+            return redirect()->to(self::LIST . '/' . $comprobanteId)->with($level, $message);
+        } catch (Throwable $exception) {
+            return $this->failure(
+                $exception,
+                'No se pudo descartar el comprobante.',
                 self::LIST . '/' . $comprobanteId,
             );
         }
@@ -377,6 +421,10 @@ final class FacturacionComprobantes extends BaseController
     /** @return array{0:string,1:string} */
     private function emissionMessage(ComprobanteEmitido $resultado): array
     {
+        if ($resultado->estado === 'ERROR' && $resultado->codigo === AutorizacionResult::CODIGO_DESCARTADO) {
+            return ['success', 'Comprobante descartado. Si era de un viaje, ya podés volver a facturarlo.'];
+        }
+
         $mensaje = $resultado->mensaje === null ? '' : ' ' . mb_substr($resultado->mensaje, 0, 600);
         $codigo = $resultado->codigo === null ? '' : ' (código ' . $resultado->codigo . ')';
         $existente = $resultado->existente ? 'Ese comprobante ya estaba emitido con la misma referencia. ' : '';
@@ -395,12 +443,21 @@ final class FacturacionComprobantes extends BaseController
             'PENDIENTE' => [
                 'warning',
                 $existente . 'La emisión quedó pendiente' . $codigo . ':' . ($mensaje === '' ? '' : $mensaje)
-                    . ' No reemitas con otra referencia: consultá el estado de este comprobante.',
+                    . ' ' . $this->mensajePendiente($resultado->codigo) . ' No reemitas con otra referencia.',
             ],
             default => [
                 'warning',
                 $existente . 'La emisión quedó con error' . $codigo . ':' . ($mensaje === '' ? ' consultá el detalle en la ficha.' : $mensaje),
             ],
+        };
+    }
+
+    private function mensajePendiente(?string $codigo): string
+    {
+        return match ($codigo) {
+            AutorizacionResult::CODIGO_NO_RECIBIDA => 'La factura no llegó a ARCA. Podés reintentarla o descartarla.',
+            AutorizacionResult::CODIGO_EMISION_INCIERTA => 'ARCA pudo haberla autorizado. No hagas otra factura por este viaje. Reintentá: el sistema comprueba antes de emitir. Si sigue igual, verificá el comprobante en ARCA.',
+            default => 'Todavía se está procesando. Consultá el estado en unos minutos; si sigue igual después de 10, reintentá la emisión.',
         };
     }
 

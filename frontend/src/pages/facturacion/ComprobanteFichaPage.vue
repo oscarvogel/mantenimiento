@@ -76,6 +76,31 @@ const periodoServicio = computed(() => {
 
   return desde && hasta ? `${desde} – ${hasta}` : (desde || hasta)
 })
+
+const esPendiente = computed(() => props.data.estado === 'PENDIENTE')
+const codigoResultado = computed(() => String(props.data.codigo_resultado ?? resultado.value?.codigo ?? ''))
+// Texto por estado del pendiente: el mismo código que usa la ficha en el backend.
+const mensajePendiente = computed(() => {
+  if (codigoResultado.value === 'NO_RECIBIDA') {
+    return 'La factura no llegó a ARCA. Podés reintentarla o descartarla.'
+  }
+  if (codigoResultado.value === 'EMISION_INCIERTA') {
+    return 'ARCA pudo haberla autorizado. No hagas otra factura por este viaje. Reintentá: el sistema comprueba antes de emitir. Si sigue igual, verificá el comprobante en ARCA.'
+  }
+
+  return 'Todavía se está procesando. Consultá el estado en unos minutos; si sigue igual después de 10, reintentá la emisión.'
+})
+const ambiente = computed(() => String(props.data.ambiente ?? ''))
+const ambienteLabel = computed(() => {
+  if (ambiente.value === 'produccion') return 'producción'
+  if (ambiente.value === 'homologacion') return 'homologación (pruebas)'
+
+  return 'sin configurar'
+})
+const esProduccion = computed(() => ambiente.value === 'produccion')
+const resumenComprobante = computed(() => `${props.data.tipo_label} de ${cliente.value.nombre || 'Cliente'} por ${money(props.data.imp_total)}`)
+const confirmarReintento = computed(() => `Se reenvía ${resumenComprobante.value} a ARCA en ambiente ${ambienteLabel.value} con la misma referencia. ${esProduccion.value ? 'En producción es una factura real: confirmá que los datos son correctos.' : 'Es un ambiente de pruebas: no genera una factura real.'}`)
+const confirmarDescarte = computed(() => `Se descarta ${resumenComprobante.value}. Quedará con error y se liberará el tramo para poder facturarlo de nuevo. ¿Continuar?`)
 </script>
 
 <template>
@@ -96,6 +121,23 @@ const periodoServicio = computed(() => {
           <input type="hidden" :name="csrf.name" :value="csrf.hash" />
           <button type="submit" :class="secondaryButton" data-testid="consultar-estado">
             Consultar estado en ARCA
+          </button>
+        </form>
+        <form
+          v-if="data.puedeReintentar"
+          method="post"
+          :action="`${links.base}${data.id}/reintentar`"
+          data-confirm
+          data-confirm-title="Reintentar emisión"
+          :data-confirm-text="confirmarReintento"
+          data-confirm-button="Reintentar emisión"
+          data-confirm-cancel="Cancelar"
+          data-confirm-danger="true"
+          data-testid="reintentar-emision"
+        >
+          <input type="hidden" :name="csrf.name" :value="csrf.hash" />
+          <button type="submit" :class="secondaryButton" data-testid="reintentar-button">
+            Reintentar emisión
           </button>
         </form>
         <a
@@ -120,7 +162,48 @@ const periodoServicio = computed(() => {
       <h2 class="text-sm font-bold" :class="data.estado === 'RECHAZADO' ? 'text-danger-strong' : 'text-warning-foreground'">{{ resultado.titulo }}</h2>
       <p v-if="resultado.codigo" class="mt-1 text-xs font-semibold">Código {{ resultado.codigo }}</p>
       <p class="mt-1 whitespace-pre-line text-sm">{{ resultado.detalle || 'Consultá el historial para ver el detalle registrado.' }}</p>
-      <p v-if="data.estado === 'PENDIENTE'" class="mt-2 text-xs font-semibold">No reemitas con otra referencia: consultá el estado de este comprobante antes de reintentar.</p>
+      <p v-if="esPendiente" class="mt-2 text-xs font-semibold" data-testid="pendiente-mensaje">{{ mensajePendiente }}</p>
+    </section>
+
+    <section v-if="esPendiente && (data.puedeReintentar || data.puedeDescartar)" class="mb-4 rounded-xl border border-border bg-surface-muted px-4 py-3" data-testid="pendiente-salida">
+      <h2 class="text-sm font-bold text-ink">Qué podés hacer</h2>
+      <p class="mt-1 text-sm text-ink-muted">
+        Reintentar reenvía la factura a ARCA con la misma referencia, en ambiente {{ ambienteLabel }}.
+        <template v-if="esProduccion">En producción es una factura real.</template>
+      </p>
+      <p v-if="data.puedeReintentar" class="mt-2 text-xs text-ink-muted" data-testid="reintentar-ayuda">
+        {{ resumenComprobante }} · Ambiente {{ ambienteLabel }}
+      </p>
+      <form
+        v-if="data.puedeDescartar"
+        method="post"
+        :action="`${links.base}${data.id}/descartar`"
+        class="mt-3 space-y-2"
+        data-confirm
+        data-confirm-title="Descartar comprobante"
+        :data-confirm-text="confirmarDescarte"
+        data-confirm-button="Descartar"
+        data-confirm-cancel="Cancelar"
+        data-confirm-danger="true"
+        data-testid="descartar-form"
+      >
+        <input type="hidden" :name="csrf.name" :value="csrf.hash" />
+        <label class="block text-xs font-semibold text-ink" :for="`motivo-${data.id}`">Motivo del descarte</label>
+        <textarea
+          :id="`motivo-${data.id}`"
+          name="motivo"
+          rows="2"
+          required
+          minlength="5"
+          maxlength="255"
+          class="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-ink"
+          placeholder="Ej.: el cliente pidió anularla antes de enviarla"
+          data-testid="descartar-motivo"
+        ></textarea>
+        <button type="submit" :class="secondaryButton" data-testid="descartar-button">
+          Descartar comprobante
+        </button>
+      </form>
     </section>
 
     <div class="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_22rem]">
