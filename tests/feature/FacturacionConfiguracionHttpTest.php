@@ -6,6 +6,13 @@ use App\Application\Facturacion\CargarAlicuotasIvaEstandar;
 use App\Application\Facturacion\GetConfiguracionFacturacion;
 use App\Application\Facturacion\GuardarConexionFacturacion;
 use App\Application\Facturacion\GuardarEmisorFiscal;
+use App\Application\Facturacion\Port\DiagnosticoPortalFacturacion;
+use App\Application\Facturacion\ProbarConexionFacturacion;
+use App\Application\Facturacion\ResultadoParametrosPortal;
+use App\Application\Facturacion\ResultadoVerificacionPortal;
+use App\Infrastructure\Facturacion\CodeIgniterComprobanteReadModel;
+use App\Infrastructure\Facturacion\CodeIgniterEmisorFiscalReader;
+use App\Infrastructure\Facturacion\CodeIgniterFacturacionConnectionSettings;
 use App\Infrastructure\Facturacion\CodeIgniterFacturacionConnectionStore;
 use CodeIgniter\Test\CIUnitTestCase;
 use CodeIgniter\Test\FeatureTestTrait;
@@ -71,6 +78,7 @@ final class FacturacionConfiguracionHttpTest extends CIUnitTestCase
         self::assertInstanceOf(GuardarConexionFacturacion::class, service('guardarConexionFacturacion'));
         self::assertInstanceOf(GuardarEmisorFiscal::class, service('guardarEmisorFiscal'));
         self::assertInstanceOf(CargarAlicuotasIvaEstandar::class, service('cargarAlicuotasIvaEstandar'));
+        self::assertInstanceOf(ProbarConexionFacturacion::class, service('probarConexionFacturacion'));
     }
 
     public function testAnonymousIsSentToLogin(): void
@@ -81,6 +89,7 @@ final class FacturacionConfiguracionHttpTest extends CIUnitTestCase
         $this->post('mantenimiento/facturacion/configuracion/conexion', $this->form($this->conexionPayload()))->assertRedirect();
         $this->post('mantenimiento/facturacion/configuracion/emisor', $this->form($this->emisorPayload()))->assertRedirect();
         $this->post('mantenimiento/facturacion/configuracion/alicuotas', $this->form([]))->assertRedirect();
+        $this->get('mantenimiento/facturacion/configuracion/probar')->assertRedirect();
     }
 
     public function testEveryConfigRouteRequiresTheConfigurePermission(): void
@@ -88,6 +97,7 @@ final class FacturacionConfiguracionHttpTest extends CIUnitTestCase
         $routes = (string) file_get_contents(APPPATH . 'Config/Routes.php');
         $expected = [
             "get('facturacion/configuracion'" => 'facturacion.configurar',
+            "get('facturacion/configuracion/probar'" => 'facturacion.configurar',
             "post('facturacion/configuracion/conexion'" => 'facturacion.configurar',
             "post('facturacion/configuracion/emisor'" => 'facturacion.configurar',
             "post('facturacion/configuracion/alicuotas'" => 'facturacion.configurar',
@@ -109,6 +119,7 @@ final class FacturacionConfiguracionHttpTest extends CIUnitTestCase
         $this->actingAs(12)->post('mantenimiento/facturacion/configuracion/conexion', $this->form($this->conexionPayload()))->assertStatus(403);
         $this->actingAs(12)->post('mantenimiento/facturacion/configuracion/emisor', $this->form($this->emisorPayload()))->assertStatus(403);
         $this->actingAs(12)->post('mantenimiento/facturacion/configuracion/alicuotas', $this->form([]))->assertStatus(403);
+        $this->actingAs(12)->get('mantenimiento/facturacion/configuracion/probar')->assertStatus(403);
 
         self::assertSame(0, $this->database->table('facturacion_conexiones')->countAllResults());
     }
@@ -116,6 +127,7 @@ final class FacturacionConfiguracionHttpTest extends CIUnitTestCase
     public function testSuperAdminWithoutCompanyCannotConfigure(): void
     {
         $this->actingAs(15)->get('mantenimiento/facturacion/configuracion')->assertStatus(403);
+        $this->actingAs(15)->get('mantenimiento/facturacion/configuracion/probar')->assertStatus(403);
     }
 
     public function testConfigurerOnlySeesTheConfigPageWithItsCompanyData(): void
@@ -135,6 +147,7 @@ final class FacturacionConfiguracionHttpTest extends CIUnitTestCase
         self::assertSame('CUIT', $data['tiposDocumento'][80]);
         self::assertSame([
             'conexion' => base_url('mantenimiento/facturacion/configuracion/conexion'),
+            'probar' => base_url('mantenimiento/facturacion/configuracion/probar'),
             'emisor' => base_url('mantenimiento/facturacion/configuracion/emisor'),
             'alicuotas' => base_url('mantenimiento/facturacion/configuracion/alicuotas'),
             'list' => base_url('mantenimiento/facturacion'),
@@ -330,6 +343,189 @@ final class FacturacionConfiguracionHttpTest extends CIUnitTestCase
         $this->withSession(['usuario_id' => $userId]);
 
         return $this;
+    }
+
+    public function testProbarConexionSinConexionDevuelve200ConErrorYNoLlamaAlPortal(): void
+    {
+        $diagnostico = new FacturacionConfiguracionHttpFakeDiagnostico();
+        $this->injectarPrueba($diagnostico);
+
+        $resultado = $this->actingAs(17)->get('mantenimiento/facturacion/configuracion/probar');
+        $response = $resultado->response();
+
+        self::assertSame(200, $response->getStatusCode());
+        self::assertStringContainsString('no-store', strtolower($response->getHeaderLine('Cache-Control')));
+        $body = json_decode((string) $response->getBody(), true);
+        self::assertSame('error', $body['estado']);
+        self::assertSame('Hay algo que corregir', $body['titulo']);
+        self::assertSame('conexion', $body['controles'][0]['clave']);
+        self::assertSame('error', $body['controles'][0]['estado']);
+        self::assertSame('emisor', $body['controles'][5]['clave']);
+        self::assertSame('ok', $body['controles'][5]['estado']);
+        self::assertSame('alicuotas', $body['controles'][6]['clave']);
+        self::assertSame('ok', $body['controles'][6]['estado']);
+        self::assertNull($body['nota']);
+        self::assertSame([], $diagnostico->companies, 'Sin conexión guardada no se consulta el Portal.');
+    }
+
+    public function testProbarConexionConfiguradaDevuelveChecklistSinCacheYSinCambiarTablas(): void
+    {
+        $this->actingAs(17)->post(
+            'mantenimiento/facturacion/configuracion/conexion',
+            $this->form($this->conexionPayload()),
+        )->assertRedirect();
+
+        $cifrada = (string) $this->database->table('facturacion_conexiones')
+            ->where('empresa_id', 7)->get()->getRowArray()['api_key_cifrada'];
+        $diagnostico = new FacturacionConfiguracionHttpFakeDiagnostico();
+        $this->injectarPrueba($diagnostico);
+        $antes = $this->conteosFacturacion();
+
+        $resultado = $this->actingAs(17)->get('mantenimiento/facturacion/configuracion/probar');
+        $response = $resultado->response();
+
+        self::assertSame(200, $response->getStatusCode());
+        self::assertStringContainsString('no-store', strtolower($response->getHeaderLine('Cache-Control')));
+        self::assertStringContainsString('application/json', strtolower($response->getHeaderLine('Content-Type')));
+
+        $crudo = (string) $response->getBody();
+        self::assertStringNotContainsString(self::CLAVE, $crudo);
+        self::assertStringNotContainsString($cifrada, $crudo);
+        $body = json_decode($crudo, true);
+        self::assertSame('ok', $body['estado']);
+        self::assertSame('Todo listo para facturar', $body['titulo']);
+        self::assertSame('produccion', $body['ambiente']);
+        self::assertSame('Producción (facturas reales)', $body['ambiente_label']);
+        self::assertSame(
+            'No se emitió ninguna factura. La habilitación de cada punto de venta y tipo de comprobante la confirma ARCA al emitir.',
+            $body['nota'],
+        );
+        self::assertSame(
+            ['conexion', 'portal', 'clave', 'empresa', 'certificado', 'emisor', 'alicuotas'],
+            array_column($body['controles'], 'clave'),
+        );
+        foreach ($body['controles'] as $control) {
+            self::assertSame('ok', $control['estado'], $control['clave']);
+        }
+
+        self::assertSame([7, 7], $diagnostico->companies, 'Usa solo la empresa del actor.');
+        self::assertCount(1, $diagnostico->referencias);
+        self::assertStringStartsWith('prueba-conexion-', $diagnostico->referencias[0]);
+        self::assertSame(1, $diagnostico->parametrosCalls);
+        self::assertSame($antes, $this->conteosFacturacion(), 'La prueba no cambia ninguna tabla.');
+    }
+
+    public function testProbarConexionConErroresEsHttp200YNoFiltraLaClave(): void
+    {
+        $this->actingAs(17)->post(
+            'mantenimiento/facturacion/configuracion/conexion',
+            $this->form($this->conexionPayload()),
+        )->assertRedirect();
+
+        $diagnostico = new FacturacionConfiguracionHttpFakeDiagnostico();
+        $diagnostico->verificacion = new ResultadoVerificacionPortal(
+            ResultadoVerificacionPortal::CLAVE_RECHAZADA,
+            'La clave ' . self::CLAVE . ' fue rechazada',
+        );
+        $this->injectarPrueba($diagnostico);
+        $antes = $this->conteosFacturacion();
+
+        $resultado = $this->actingAs(17)->get('mantenimiento/facturacion/configuracion/probar');
+        $response = $resultado->response();
+
+        self::assertSame(200, $response->getStatusCode(), 'Un resultado con errores es HTTP 200: la prueba se hizo.');
+        self::assertStringContainsString('no-store', strtolower($response->getHeaderLine('Cache-Control')));
+        $crudo = (string) $response->getBody();
+        self::assertStringNotContainsString(self::CLAVE, $crudo);
+        self::assertStringContainsString('***', $crudo);
+        $body = json_decode($crudo, true);
+        self::assertSame('error', $body['estado']);
+        self::assertSame('Hay algo que corregir', $body['titulo']);
+        self::assertNull($body['nota']);
+        self::assertSame('ok', $body['controles'][1]['estado']);
+        self::assertSame('error', $body['controles'][2]['estado']);
+        self::assertSame('sin_comprobar', $body['controles'][3]['estado']);
+        self::assertSame('sin_comprobar', $body['controles'][4]['estado']);
+        self::assertSame(0, $diagnostico->parametrosCalls);
+        self::assertSame($antes, $this->conteosFacturacion());
+    }
+
+    public function testProbarConexionUsaSoloLaConexionYLosDatosDeLaEmpresaDelActor(): void
+    {
+        $this->actingAs(17)->post(
+            'mantenimiento/facturacion/configuracion/conexion',
+            $this->form($this->conexionPayload(['ambiente' => 'produccion'])),
+        )->assertRedirect();
+        $this->actingAs(18)->post(
+            'mantenimiento/facturacion/configuracion/conexion',
+            $this->form($this->conexionPayload([
+                'base_url' => 'https://portal8.example.test',
+                'ambiente' => 'homologacion',
+            ])),
+        )->assertRedirect();
+
+        $diagnostico = new FacturacionConfiguracionHttpFakeDiagnostico();
+        $this->injectarPrueba($diagnostico);
+
+        $resultado = $this->actingAs(18)->get('mantenimiento/facturacion/configuracion/probar');
+        $response = $resultado->response();
+        self::assertSame(200, $response->getStatusCode());
+        $body = json_decode((string) $response->getBody(), true);
+
+        self::assertSame('homologacion', $body['ambiente']);
+        self::assertSame('Homologación (pruebas)', $body['ambiente_label']);
+        self::assertSame('error', $body['controles'][5]['estado'], 'El emisor de la empresa 8 no está cargado: no usa el de la 7.');
+        self::assertSame('error', $body['controles'][6]['estado'], 'Las alícuotas de la empresa 8 no están cargadas: no usa las de la 7.');
+        self::assertSame([8, 8], $diagnostico->companies);
+        self::assertNotContains(7, $diagnostico->companies);
+    }
+
+    public function testProbarConexionFallaInesperadaDevuelve500GenericoSinLaClave(): void
+    {
+        $this->actingAs(17)->post(
+            'mantenimiento/facturacion/configuracion/conexion',
+            $this->form($this->conexionPayload()),
+        )->assertRedirect();
+
+        $diagnostico = new FacturacionConfiguracionHttpFakeDiagnostico();
+        $diagnostico->falla = new RuntimeException('Falla inesperada con ' . self::CLAVE);
+        $this->injectarPrueba($diagnostico);
+        $antes = $this->conteosFacturacion();
+
+        $resultado = $this->actingAs(17)->get('mantenimiento/facturacion/configuracion/probar');
+        $response = $resultado->response();
+
+        self::assertSame(500, $response->getStatusCode());
+        self::assertStringContainsString('no-store', strtolower($response->getHeaderLine('Cache-Control')));
+        $crudo = (string) $response->getBody();
+        self::assertStringNotContainsString(self::CLAVE, $crudo);
+        self::assertStringNotContainsString('Falla inesperada', $crudo);
+        $body = json_decode($crudo, true);
+        self::assertArrayHasKey('error', $body);
+        self::assertStringContainsString('No se pudo completar la prueba de conexión', $body['error']);
+        self::assertSame($antes, $this->conteosFacturacion());
+    }
+
+    private function injectarPrueba(FacturacionConfiguracionHttpFakeDiagnostico $diagnostico): void
+    {
+        Services::injectMock('probarConexionFacturacion', new ProbarConexionFacturacion(
+            new CodeIgniterFacturacionConnectionStore($this->database),
+            new CodeIgniterFacturacionConnectionSettings($this->database),
+            $diagnostico,
+            new CodeIgniterEmisorFiscalReader($this->database),
+            new CodeIgniterComprobanteReadModel($this->database),
+        ));
+    }
+
+    /** @return array<string,int> */
+    private function conteosFacturacion(): array
+    {
+        $conteos = [];
+        foreach (['facturacion_conexiones', 'facturacion_emisores', 'facturacion_referencias_contables', 'auditoria'] as $tabla) {
+            $conteos[$tabla] = $this->database->table($tabla)->countAllResults();
+        }
+
+        return $conteos;
     }
 
     /** @param array<string,mixed> $fields @return array<string,mixed> */
@@ -556,3 +752,47 @@ final class FacturacionConfiguracionEncrypterHttpFake
         return $decoded === false ? '' : $decoded;
     }
 }
+/** Diagnóstico remoto falso para el HTTP de Configuración de facturación. */
+final class FacturacionConfiguracionHttpFakeDiagnostico implements DiagnosticoPortalFacturacion
+{
+    public ResultadoVerificacionPortal $verificacion;
+
+    public ResultadoParametrosPortal $parametros;
+
+    /** @var list<int> */
+    public array $companies = [];
+
+    /** @var list<string> */
+    public array $referencias = [];
+
+    public int $parametrosCalls = 0;
+
+    public ?Throwable $falla = null;
+
+    public function __construct()
+    {
+        $this->verificacion = new ResultadoVerificacionPortal(ResultadoVerificacionPortal::CLAVE_VALIDA);
+        $this->parametros = new ResultadoParametrosPortal(ResultadoParametrosPortal::OK, '', '20233472035');
+    }
+
+    public function verificarReferencia(int $companyId, string $referencia): ResultadoVerificacionPortal
+    {
+        $this->companies[] = $companyId;
+        $this->referencias[] = $referencia;
+
+        if ($this->falla !== null) {
+            throw $this->falla;
+        }
+
+        return $this->verificacion;
+    }
+
+    public function parametrosExportacion(int $companyId): ResultadoParametrosPortal
+    {
+        $this->companies[] = $companyId;
+        $this->parametrosCalls++;
+
+        return $this->parametros;
+    }
+}
+

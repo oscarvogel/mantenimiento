@@ -3992,6 +3992,30 @@ return new AsignarPlan(
         return new \App\Infrastructure\Facturacion\VogelPortalArcaGateway(static::facturacionConnectionStore(false));
     }
 
+    public static function diagnosticoPortalFacturacion(bool $getShared = true): \App\Application\Facturacion\Port\DiagnosticoPortalFacturacion
+    {
+        if ($getShared) {
+            return static::getSharedInstance('diagnosticoPortalFacturacion');
+        }
+
+        return new \App\Infrastructure\Facturacion\VogelPortalArcaGateway(static::facturacionConnectionStore(false));
+    }
+
+    public static function probarConexionFacturacion(bool $getShared = true): \App\Application\Facturacion\ProbarConexionFacturacion
+    {
+        if ($getShared) {
+            return static::getSharedInstance('probarConexionFacturacion');
+        }
+
+        return new \App\Application\Facturacion\ProbarConexionFacturacion(
+            static::facturacionConnectionStore(false),
+            static::facturacionConnectionSettings(false),
+            static::diagnosticoPortalFacturacion(false),
+            static::emisorFiscalReader(false),
+            static::facturacionComprobanteReadModel(false),
+        );
+    }
+
     public static function obtenerParametrosExportacion(bool $getShared = true): \App\Application\Facturacion\ObtenerParametrosExportacion
     {
         if ($getShared) {

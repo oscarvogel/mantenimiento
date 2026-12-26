@@ -11,7 +11,10 @@ use App\Application\Facturacion\ComprobanteParaAutorizar;
 use App\Application\Facturacion\ExportacionParaAutorizar;
 use App\Application\Facturacion\FacturacionConnection;
 use App\Application\Facturacion\ParametrosExportacion;
+use App\Application\Facturacion\ResultadoParametrosPortal;
+use App\Application\Facturacion\ResultadoVerificacionPortal;
 use App\Application\Facturacion\Port\ArcaGateway;
+use App\Application\Facturacion\Port\DiagnosticoPortalFacturacion;
 use App\Application\Facturacion\Port\ExportacionParametrosReader;
 use App\Application\Facturacion\Port\FacturacionConnectionStore;
 use CodeIgniter\HTTP\CURLRequest;
@@ -31,7 +34,7 @@ use Throwable;
  * La API key de la empresa viaja unicamente en el header `X-API-Key`: nunca
  * en el body, nunca en un mensaje de excepcion ni en un resultado.
  */
-final class VogelPortalArcaGateway implements ArcaGateway, ExportacionParametrosReader
+final class VogelPortalArcaGateway implements ArcaGateway, ExportacionParametrosReader, DiagnosticoPortalFacturacion
 {
     public function __construct(
         private readonly FacturacionConnectionStore $connections,
@@ -210,6 +213,267 @@ final class VogelPortalArcaGateway implements ArcaGateway, ExportacionParametros
         throw new ArcaUnavailableException(
             $mensaje . ($detail === null || $detail === '' ? '' : ' Detalle: ' . $detail)
         );
+    }
+
+    /**
+     * Diagnóstico remoto: consulta una referencia inexistente por
+     * `GET /api/v1/facturacion/por-referencia/{referencia}`. Solo lee.
+     */
+    public function verificarReferencia(int $companyId, string $referencia): ResultadoVerificacionPortal
+    {
+        $connection = $this->connectionFor($companyId);
+        $url = rtrim($connection->baseUrl, '/') . '/api/v1/facturacion/por-referencia/' . rawurlencode($referencia);
+
+        try {
+            $response = $this->client()->get($url, [
+                'timeout' => $this->timeoutDiagnostico($connection),
+                'http_errors' => false,
+                'headers' => [
+                    'Accept' => 'application/json',
+                    'X-API-Key' => $connection->apiKey,
+                ],
+            ]);
+        } catch (Throwable $exception) {
+            return new ResultadoVerificacionPortal(
+                ResultadoVerificacionPortal::SIN_RESPUESTA,
+                $this->sanitize($exception->getMessage(), $connection->apiKey),
+            );
+        }
+
+        $statusCode = $response->getStatusCode();
+        $body = $this->decode((string) $response->getBody());
+
+        if ($statusCode === 404 && $body !== null && $this->esNoRecibida($body)) {
+            return new ResultadoVerificacionPortal(ResultadoVerificacionPortal::CLAVE_VALIDA);
+        }
+
+        if ($statusCode === 401 && $body !== null) {
+            $detalle = $this->detallePortalRespuesta($body, $connection->apiKey);
+            if ($detalle !== '') {
+                return new ResultadoVerificacionPortal(ResultadoVerificacionPortal::CLAVE_RECHAZADA, $detalle);
+            }
+        }
+
+        if ($statusCode >= 500) {
+            $detalle = $body !== null ? $this->detallePortalRespuesta($body, $connection->apiKey) : '';
+
+            return new ResultadoVerificacionPortal(
+                ResultadoVerificacionPortal::ERROR_PORTAL,
+                trim('HTTP ' . $statusCode . ($detalle === '' ? '' : ': ' . $detalle)),
+            );
+        }
+
+        // Una URL equivocada puede devolver 200 con HTML y otro 404 puede
+        // venir de un proxy: sin el formato esperado no es el Portal Vogel.
+        return new ResultadoVerificacionPortal(ResultadoVerificacionPortal::URL_INVALIDA);
+    }
+
+    /**
+     * Diagnóstico remoto: consulta los parámetros de exportación del ambiente
+     * configurado. Solo lee; reutiliza el cliente, el saneado y la lectura de
+     * errores del gateway.
+     */
+    public function parametrosExportacion(int $companyId): ResultadoParametrosPortal
+    {
+        $connection = $this->connectionFor($companyId);
+        $url = rtrim($connection->baseUrl, '/')
+            . '/api/v1/facturacion/exportacion/parametros?environment='
+            . rawurlencode($connection->ambiente);
+
+        try {
+            $response = $this->client()->get($url, [
+                'timeout' => $this->timeoutDiagnostico($connection),
+                'http_errors' => false,
+                'headers' => [
+                    'Accept' => 'application/json',
+                    'X-API-Key' => $connection->apiKey,
+                ],
+            ]);
+        } catch (Throwable $exception) {
+            return new ResultadoParametrosPortal(
+                ResultadoParametrosPortal::SIN_RESPUESTA,
+                $this->sanitize($exception->getMessage(), $connection->apiKey),
+            );
+        }
+
+        $statusCode = $response->getStatusCode();
+        $body = $this->decode((string) $response->getBody());
+
+        if ($statusCode === 200) {
+            if ($body === null) {
+                return new ResultadoParametrosPortal(ResultadoParametrosPortal::URL_INVALIDA);
+            }
+
+            try {
+                $this->parametrosFromOkBody($body);
+            } catch (ArcaUnavailableException) {
+                return new ResultadoParametrosPortal(ResultadoParametrosPortal::URL_INVALIDA);
+            }
+
+            return new ResultadoParametrosPortal(
+                ResultadoParametrosPortal::OK,
+                '',
+                $this->cuitDevuelto($body),
+            );
+        }
+
+        if ($statusCode === 422 || $statusCode === 503) {
+            return new ResultadoParametrosPortal(
+                ResultadoParametrosPortal::CERTIFICADO_INCIERTO,
+                $body !== null ? $this->detallePortalRespuesta($body, $connection->apiKey) : '',
+            );
+        }
+
+        if (in_array($statusCode, [400, 403], true)) {
+            if ($body === null) {
+                return new ResultadoParametrosPortal(ResultadoParametrosPortal::URL_INVALIDA);
+            }
+
+            $mensaje = $this->detallePortalRespuesta($body, $connection->apiKey);
+            $normalizado = $this->normalizarTexto($mensaje);
+
+            if (
+                $statusCode === 400
+                && str_contains($normalizado, 'produccion arca no esta habilitada')
+            ) {
+                return new ResultadoParametrosPortal(ResultadoParametrosPortal::EMPRESA_NO_HABILITADA, $mensaje);
+            }
+
+            if (
+                $statusCode === 400
+                && str_contains($normalizado, 'no existe certificado fiscal activo')
+            ) {
+                return new ResultadoParametrosPortal(ResultadoParametrosPortal::SIN_CERTIFICADO, $mensaje);
+            }
+
+            if (
+                $statusCode === 403
+                && str_contains($normalizado, 'tipo de comprobante solicitado')
+            ) {
+                return new ResultadoParametrosPortal(ResultadoParametrosPortal::EXPORTACION_NO_PERMITIDA, $mensaje);
+            }
+
+            if (
+                $statusCode === 403
+                && (
+                    str_contains($normalizado, 'entidad')
+                    || str_contains($normalizado, 'servicio')
+                    || str_contains($normalizado, 'ambiente')
+                    || str_contains($normalizado, 'perfil')
+                )
+            ) {
+                return new ResultadoParametrosPortal(ResultadoParametrosPortal::EMPRESA_NO_HABILITADA, $mensaje);
+            }
+
+            return new ResultadoParametrosPortal(
+                ResultadoParametrosPortal::RECHAZO_DESCONOCIDO,
+                $mensaje !== '' ? $mensaje : 'El Portal respondió HTTP ' . $statusCode . '.',
+            );
+        }
+
+        if ($statusCode === 401) {
+            if ($body === null) {
+                return new ResultadoParametrosPortal(ResultadoParametrosPortal::URL_INVALIDA);
+            }
+
+            $detalle = $this->detallePortalRespuesta($body, $connection->apiKey);
+
+            return new ResultadoParametrosPortal(
+                ResultadoParametrosPortal::RECHAZO_DESCONOCIDO,
+                $detalle !== '' ? $detalle : 'El Portal respondió HTTP 401.',
+            );
+        }
+
+        if ($statusCode >= 500) {
+            $detalle = $body !== null ? $this->detallePortalRespuesta($body, $connection->apiKey) : '';
+
+            return new ResultadoParametrosPortal(
+                ResultadoParametrosPortal::ERROR_PORTAL,
+                trim('HTTP ' . $statusCode . ($detalle === '' ? '' : ': ' . $detalle)),
+            );
+        }
+
+        return new ResultadoParametrosPortal(ResultadoParametrosPortal::URL_INVALIDA);
+    }
+
+    /** Tiempo máximo por llamada de diagnóstico: el configurado, sin pasar de 15 segundos. */
+    private function timeoutDiagnostico(FacturacionConnection $connection): int
+    {
+        return max(1, min($connection->timeoutSegundos, 15));
+    }
+
+    /** @param array<string, mixed>|null $body */
+    private function detallePortalRespuesta(?array $body, string $apiKey): string
+    {
+        if ($body === null) {
+            return '';
+        }
+
+        foreach (['error_message', 'mensaje', 'message', 'detail', 'error', 'motivo'] as $key) {
+            if (array_key_exists($key, $body)) {
+                $texto = $this->textoDetalle($body[$key], $apiKey);
+                if ($texto !== '') {
+                    return $texto;
+                }
+            }
+        }
+
+        return $this->textoDetalle($body, $apiKey);
+    }
+
+    private function textoDetalle(mixed $valor, string $apiKey): string
+    {
+        if (is_string($valor) || is_int($valor) || is_float($valor)) {
+            return $this->sanitize((string) $valor, $apiKey);
+        }
+
+        if (! is_array($valor)) {
+            return '';
+        }
+
+        foreach (['message', 'mensaje', 'error_message', 'error', 'detail', 'detalle', 'descripcion', 'motivo', 'reason', 'status', 'estado'] as $key) {
+            if (array_key_exists($key, $valor)) {
+                $texto = $this->textoDetalle($valor[$key], $apiKey);
+                if ($texto !== '') {
+                    return $texto;
+                }
+            }
+        }
+
+        foreach ($valor as $item) {
+            $texto = $this->textoDetalle($item, $apiKey);
+            if ($texto !== '') {
+                return $texto;
+            }
+        }
+
+        return '';
+    }
+
+    private function normalizarTexto(string $texto): string
+    {
+        return strtr(mb_strtolower($texto), [
+            'á' => 'a', 'é' => 'e', 'í' => 'i', 'ó' => 'o', 'ú' => 'u', 'ü' => 'u', 'ñ' => 'n',
+        ]);
+    }
+
+    /**
+     * El CUIT del certificado es solo el campo `cuit` de primer nivel de la
+     * respuesta, validado a 11 dígitos. Se ignoran los campos anidados (por
+     * ejemplo, un CUIT dentro del catálogo de países).
+     *
+     * @param array<string, mixed> $body
+     */
+    private function cuitDevuelto(array $body): ?string
+    {
+        $valor = $body['cuit'] ?? null;
+        if (! is_string($valor) && ! is_int($valor)) {
+            return null;
+        }
+
+        $digitos = preg_replace('/\D+/', '', (string) $valor) ?? '';
+
+        return strlen($digitos) === 11 ? $digitos : null;
     }
 
     private function client(): CURLRequest

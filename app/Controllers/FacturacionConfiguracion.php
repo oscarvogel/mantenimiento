@@ -7,6 +7,7 @@ namespace App\Controllers;
 use App\Application\Identity\ActorContext;
 use App\Infrastructure\Identity\SessionActorContext;
 use CodeIgniter\HTTP\RedirectResponse;
+use CodeIgniter\HTTP\ResponseInterface;
 use DomainException;
 use Throwable;
 
@@ -31,6 +32,7 @@ final class FacturacionConfiguracion extends BaseController
             $payload = service('getConfiguracionFacturacion')->execute($actor);
             $payload['urls'] = [
                 'conexion' => base_url('mantenimiento/facturacion/configuracion/conexion'),
+                'probar' => base_url('mantenimiento/facturacion/configuracion/probar'),
                 'emisor' => base_url('mantenimiento/facturacion/configuracion/emisor'),
                 'alicuotas' => base_url('mantenimiento/facturacion/configuracion/alicuotas'),
                 'list' => base_url('mantenimiento/facturacion'),
@@ -60,6 +62,40 @@ final class FacturacionConfiguracion extends BaseController
             );
         } catch (Throwable $exception) {
             return $this->failure($exception, 'No se pudo cargar la configuración de facturación.', '/inicio');
+        }
+    }
+
+
+    /**
+     * Prueba la configuración guardada contra el Portal Vogel y responde JSON.
+     *
+     * Un resultado con errores de configuración es HTTP 200: la prueba se
+     * hizo y el cuerpo explica qué corregir. Sin permiso, 403; falla
+     * inesperada, 500 con mensaje genérico y registro sin secretos.
+     */
+    public function testConnection(): ResponseInterface
+    {
+        try {
+            $actor = $this->actor();
+            $resultado = service('probarConexionFacturacion')->execute($actor);
+
+            return $this->response
+                ->setHeader('Cache-Control', 'no-store')
+                ->setJSON($resultado->toArray());
+        } catch (DomainException $exception) {
+            return $this->response
+                ->setStatusCode(403)
+                ->setHeader('Cache-Control', 'no-store')
+                ->setJSON(['error' => $exception->getMessage()]);
+        } catch (Throwable $exception) {
+            log_message('error', 'Falló la prueba de conexión de facturación ({clase}).', [
+                'clase' => $exception::class,
+            ]);
+
+            return $this->response
+                ->setStatusCode(500)
+                ->setHeader('Cache-Control', 'no-store')
+                ->setJSON(['error' => 'No se pudo completar la prueba de conexión. Intentá de nuevo y, si sigue fallando, revisá el registro del servidor.']);
         }
     }
 

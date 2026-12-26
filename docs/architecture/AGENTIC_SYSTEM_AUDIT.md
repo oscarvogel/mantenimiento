@@ -15,8 +15,8 @@ Vogel-Flotas es hoy un sistema operativo multiempresa amplio —mantenimiento, a
 
 Hallazgos principales verificados contra el árbol auditado:
 
-1. **Inventario:** `296` operaciones de negocio inventariadas en 18 agrupaciones funcionales; `68` pantallas/unidades renderizables contabilizadas (detalle de metodología en §2). *(20/12/2026: +5 filas FAC-08…FAC-12 de la pantalla de configuración de Facturación y los datos fiscales del cliente. 21/12/2026: +3 filas NEU-16…NEU-18 del armado del camión y sus semis. 23/12/2026: +1 fila FAC-13 de parámetros de exportación de Factura E. 24/12/2026: +2 filas FAC-14…FAC-15 de reintento y descarte de comprobantes pendientes.)*
-2. **Cobertura agéntica actual:** `13` operaciones en `AGENT_READY` (12 herramientas de lectura registradas + briefing proactivo), `4,42 %` del inventario y `4,59 %` sobre operaciones de negocio elegibles (excluyendo excepciones documentadas y bloqueos de seguridad). **No hay ninguna herramienta de escritura registrada.**
+1. **Inventario:** `298` operaciones de negocio inventariadas en 18 agrupaciones funcionales; `68` pantallas/unidades renderizables contabilizadas (detalle de metodología en §2). *(20/12/2026: +5 filas FAC-08…FAC-12 de la pantalla de configuración de Facturación y los datos fiscales del cliente. 21/12/2026: +3 filas NEU-16…NEU-18 del armado del camión y sus semis. 23/12/2026: +1 fila FAC-13 de parámetros de exportación de Factura E. 24/12/2026: +2 filas FAC-14…FAC-15 de reintento y descarte de comprobantes pendientes. 26/12/2026: +1 fila FAC-16 de prueba de conexión de Facturación; totales recalculados desde las filas de §4.)*
+2. **Cobertura agéntica actual:** `13` operaciones en `AGENT_READY` (12 herramientas de lectura registradas + briefing proactivo), `4,36 %` del inventario y `4,58 %` sobre operaciones de negocio elegibles (excluyendo excepciones documentadas y bloqueos de seguridad). **No hay ninguna herramienta de escritura registrada.**
 3. **Seguridad transaccional P0:** `ProcessMessageHandler::executeConfirmedToolCalls` y los endpoints `Chatbot::confirmTool`, `sendMessage` y `sendMessageStream` aceptan del cliente el nombre y los argumentos de la herramienta confirmada, sin propuesta previa persistida, sin vínculo servidor, sin vencimiento, sin idempotencia y sin garantía antialteración. La revalidación de permisos existe, pero no alcanza para habilitar escrituras. Se documentan riesgos y controles objetivo en §5. **No se implementaron correcciones por alcance de esta tarea.**
 4. **Reutilización:** existen `226` clases de aplicación con método `execute()`, de las cuales `196` reciben `ActorContext`; hay casos de uso maduros para lecturas, viajes, gastos, combustible, neumáticos, cuenta corriente, facturación y órdenes. Sin embargo, varias operaciones aún tienen lógica o SQL en controladores (`CorrectiveWorkOrders`, `PublicEquipmentReadings`, `Providers`, `Expirations`, `LibraryTaskLinks`, parte de `SuperAdmin`/`NotificationSettings`/`Telemetria`), lo que exige refactor antes de exponerlas al agente.
 5. **Menú IA actual:** el acceso real es el widget flotante (`ApplicationShell.vue` → `LazyChatWidget.vue` → `ChatWidget.vue`). La ruta `GET /mantenimiento/chatbot` existe, pero `page: 'chatbot'` no está registrada en el perfil base de Vue y cae al dashboard; el módulo «Inteligencia Artificial» del portal figura siempre como «Próximamente». No existe Centro de Operaciones IA de pantalla completa.
@@ -86,17 +86,17 @@ Cálculo exclusivamente a partir de las filas de §4 (operaciones de negocio; no
 
 | Estado | Filas | % del inventario |
 |---|---:|---:|
-| `AGENT_READY` | 13 | 4,42 % |
-| `REUSABLE_USE_CASE` | 155 | 52,72 % |
-| `REQUIRES_ADAPTER` | 84 | 28,57 % |
-| `REQUIRES_REFACTOR` | 29 | 9,86 % |
-| `REQUIRES_NEW_USE_CASE` | 2 | 0,68 % |
-| `SECURITY_BLOCKED` | 5 | 1,70 % |
-| `DOCUMENTED_EXCEPTION` | 6 | 2,04 % |
-| **Total operaciones de negocio** | **294** | **100,00 %** |
+| `AGENT_READY` | 13 | 4,36 % |
+| `REUSABLE_USE_CASE` | 155 | 52,01 % |
+| `REQUIRES_ADAPTER` | 85 | 28,52 % |
+| `REQUIRES_REFACTOR` | 29 | 9,73 % |
+| `REQUIRES_NEW_USE_CASE` | 2 | 0,67 % |
+| `SECURITY_BLOCKED` | 8 | 2,68 % |
+| `DOCUMENTED_EXCEPTION` | 6 | 2,01 % |
+| **Total operaciones de negocio** | **298** | **100,00 %** |
 
-**Cobertura agéntica actual:** `AGENT_READY / Total = 4,42 %`.
-**Cobertura sobre operaciones elegibles** (excluyendo `DOCUMENTED_EXCEPTION` y `SECURITY_BLOCKED` del denominador): `4,59 %` (`13` de `283`).
+**Cobertura agéntica actual:** `AGENT_READY / Total = 4,36 %`.
+**Cobertura sobre operaciones elegibles** (excluyendo `DOCUMENTED_EXCEPTION` y `SECURITY_BLOCKED` del denominador): `4,58 %` (`13` de `284`).
 No se publican porcentajes estimados ni redondeados manualmente: los valores se recalculan desde las filas de §4.
 
 ### 3.1 Capacidades agénticas actuales (12 herramientas + briefing)
@@ -480,6 +480,8 @@ Todas las herramientas son de solo lectura, declaradas en `app/Infrastructure/Ch
 | FAC-13 | Consultar parámetros de exportación de Factura E (23/12/2026) | `GET /mantenimiento/facturacion/exportacion/parametros` | `FacturacionComprobantes::exportParameters` → `ObtenerParametrosExportacion` | `facturacion.emitir` | E | — | R | B | No | REQUIRES_ADAPTER | Caso de uso existente sobre `ExportacionParametrosReader` / Portal Vogel; tool de lectura de catálogos y cotización del dólar | E: `FacturacionComprobantesHttpTest`, `VogelPortalArcaGatewayTest` · F: contrato de capacidad y paridad |
 | FAC-14 | Reintentar emisión de comprobante pendiente (24/12/2026) | `POST /mantenimiento/facturacion/{id}/reintentar` | `FacturacionComprobantes::retry` → `ReintentarEmisionComprobante` | `facturacion.emitir` | E | id | W/IR | C | Sí | SECURITY_BLOCKED | Emite contra ARCA con la misma referencia: requiere confirmación persistida del servidor vinculada a los argumentos canónicos (Fase 1, P0 de `AGENTIC_SYSTEM_AUDIT`). No expuesto al agente | E: `ReintentarEmisionComprobanteTest`, `FacturacionComprobantesHttpTest` · F: paridad/tool tras P0 |
 | FAC-15 | Descartar comprobante pendiente no recibido (24/12/2026) | `POST /mantenimiento/facturacion/{id}/descartar` | `FacturacionComprobantes::discard` → `DescartarComprobantePendiente` | `facturacion.emitir` | E | id, motivo (5-255) | W | A | Sí | SECURITY_BLOCKED | Escritura sensible con motivo y auditoría transaccional; prohibida mientras sigan abiertos los riesgos P0 de confirmación (Fase 1). No expuesto al agente | E: `DescartarComprobantePendienteTest`, `FacturacionComprobantesHttpTest` · F: paridad/tool tras P0 |
+
+| FAC-16 | Probar la conexión con el Portal Vogel (26/12/2026) | `GET /mantenimiento/facturacion/configuracion/probar` | `FacturacionConfiguracion::testConnection` → `ProbarConexionFacturacion` | `facturacion.configurar` | E | — (solo lectura: nunca devuelve la API key ni emite) | R | M | No | REQUIRES_ADAPTER | Caso de uso existente sobre `DiagnosticoPortalFacturacion` / Portal Vogel; tool de lectura sin secretos | E: `FacturacionConfiguracionHttpTest`, `ProbarConexionFacturacionTest`, `VogelPortalDiagnosticoTest`, `ConfiguracionFacturacionPage.test` · F: contrato de capacidad y paridad |
 
 ### 4.16 Gerencial, reportes, automatizaciones y telemetría
 
