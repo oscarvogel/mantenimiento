@@ -559,17 +559,17 @@ def load_ftp_credentials(credentials: pathlib.Path) -> configparser.ConfigParser
     return parser
 
 
-def resolve_mantenimiento_remote_path(credentials: pathlib.Path, relative_path: str) -> str:
-    """Arma una ruta remota relativa a paths.mantenimiento_dir (si existe)."""
-    parser = load_ftp_credentials(credentials)
-    base = ""
-    if parser.has_section("paths"):
-        base = parser["paths"].get("mantenimiento_dir", "").strip()
-    base = base.replace("\\", "/").rstrip("/")
-    relative = relative_path.replace("\\", "/").lstrip("/")
-    if base:
-        return f"{base}/{relative}" if relative else base
-    return "/" + relative if relative else "/"
+def remote_app_path(relative_path: str) -> str:
+    """Ruta FTP de un archivo de la app, desde la misma raíz que usa la subida.
+
+    La cuenta FTPS entra directo a la carpeta de la app: ``/`` es la app. No se
+    usa ``paths.mantenimiento_dir``: es la ruta del disco del servidor y por FTP
+    lleva a una copia vieja anidada, no al sitio publicado.
+    """
+    parts = [part for part in relative_path.replace("\\", "/").split("/") if part]
+    if any(part in {".", ".."} for part in parts):
+        raise RuntimeError(f"Ruta remota inválida: {relative_path}")
+    return "/" + "/".join(parts)
 
 
 def connect_ftps(credentials: pathlib.Path) -> ftplib.FTP_TLS:
@@ -611,7 +611,7 @@ def download_remote_file(
     local_path: pathlib.Path,
 ) -> bool:
     """Descarga un archivo remoto. Devuelve False si el server responde 550."""
-    remote = resolve_mantenimiento_remote_path(credentials, remote_path)
+    remote = remote_app_path(remote_path)
     local_path = pathlib.Path(local_path)
     local_path.parent.mkdir(parents=True, exist_ok=True)
     temporary = local_path.with_name(local_path.name + ".part")
@@ -637,7 +637,7 @@ def download_remote_file(
 def remove_remote_file(credentials: pathlib.Path, remote_path: str) -> None:
     # El helper FTPS actual no ofrece delete. Se usa una operación puntual aquí,
     # leyendo las mismas credenciales locales sin imprimirlas.
-    remote = resolve_mantenimiento_remote_path(credentials, remote_path)
+    remote = remote_app_path(remote_path)
     client = connect_ftps(credentials)
     try:
         client.delete(remote)
@@ -647,7 +647,7 @@ def remove_remote_file(credentials: pathlib.Path, remote_path: str) -> None:
 
 def list_remote_directory_files(credentials: pathlib.Path, remote_dir: str) -> list[str]:
     """Lista solo archivos directos de un directorio remoto (ignora subcarpetas)."""
-    remote = resolve_mantenimiento_remote_path(credentials, remote_dir)
+    remote = remote_app_path(remote_dir)
     client = connect_ftps(credentials)
     try:
         try:

@@ -411,26 +411,43 @@ class DeployPreflightTests(unittest.TestCase):
         download.assert_not_called()
         self.assert_no_remote_work(mocks)
 
-    def test_remote_delete_path_resolves_relative_to_mantenimiento_dir(self) -> None:
+    def write_credentials_with_server_path(self) -> None:
+        """Como las reales: traen la ruta del disco, que por FTP no es la app."""
         self.credentials.write_text(
             "[ftp]\nhost = ftp.example.test\nuser = u\npassword = p\n"
-            "[paths]\nmantenimiento_dir = /public_html/mantenimiento/\n",
+            "[paths]\nmantenimiento_dir = /home/u/example.test/public_html/mantenimiento\n",
             encoding="utf-8",
         )
 
-        self.assertEqual(
-            deploy.resolve_mantenimiento_remote_path(self.credentials, "app/Old/Thing.php"),
-            "/public_html/mantenimiento/app/Old/Thing.php",
-        )
-        self.assertEqual(
-            deploy.resolve_mantenimiento_remote_path(self.credentials, r"app\Old\Thing.php"),
-            "/public_html/mantenimiento/app/Old/Thing.php",
-        )
-        self.credentials.write_text("[ftp]\nhost = ftp.example.test\n", encoding="utf-8")
-        self.assertEqual(
-            deploy.resolve_mantenimiento_remote_path(self.credentials, "app/Old/Thing.php"),
-            "/app/Old/Thing.php",
-        )
+    def test_remote_paths_start_at_the_same_root_as_the_upload(self) -> None:
+        self.assertEqual(deploy.remote_app_path("app/Old/Thing.php"), "/app/Old/Thing.php")
+        self.assertEqual(deploy.remote_app_path(r"app\Old\Thing.php"), "/app/Old/Thing.php")
+        self.assertEqual(deploy.remote_app_path("/migrate.php"), "/migrate.php")
+        self.assertEqual(deploy.remote_app_path("/"), "/")
+        with self.assertRaisesRegex(RuntimeError, "Ruta remota inválida"):
+            deploy.remote_app_path("app/../.env")
+
+    def test_migrator_is_deleted_where_it_was_uploaded(self) -> None:
+        self.write_credentials_with_server_path()
+        fake_client = mock.Mock()
+        with mock.patch.object(deploy.ftplib, "FTP_TLS", return_value=fake_client), \
+                mock.patch.object(deploy, "call_ftps_upload") as upload:
+            deploy.upload_migrator(self.credentials)
+            deploy.remove_remote_file(self.credentials, "/migrate.php")
+
+        self.assertEqual(upload.call_args.args[2], "/")
+        fake_client.delete.assert_called_once_with("/migrate.php")
+
+    def test_backup_is_downloaded_from_the_published_app(self) -> None:
+        self.write_credentials_with_server_path()
+        fake_client = mock.Mock()
+        target = self.credentials.parent / "backup" / "Thing.php"
+        with mock.patch.object(deploy.ftplib, "FTP_TLS", return_value=fake_client):
+            self.assertTrue(
+                deploy.download_remote_file(self.credentials, "app/Old/Thing.php", target)
+            )
+
+        self.assertEqual(fake_client.retrbinary.call_args.args[0], "RETR /app/Old/Thing.php")
 
     # --- Publicación de vendor preparado ---------------------------------
 
@@ -817,11 +834,7 @@ class DeployPreflightTests(unittest.TestCase):
         self.assertIn("composer.lock cambió. vendor/ NO se publicará", output)
 
     def test_list_remote_directory_files_ignores_subdirectories(self) -> None:
-        self.credentials.write_text(
-            "[ftp]\nhost = ftp.example.test\nuser = u\npassword = p\n"
-            "[paths]\nmantenimiento_dir = /public_html/mantenimiento\n",
-            encoding="utf-8",
-        )
+        self.write_credentials_with_server_path()
         fake_client = mock.Mock()
         fake_client.mlsd.return_value = [
             ("installed.json", {"type": "file"}),
@@ -836,7 +849,7 @@ class DeployPreflightTests(unittest.TestCase):
 
         self.assertEqual(files, ["InstalledVersions.php", "installed.json"])
         fake_client.mlsd.assert_called_once_with(
-            "/public_html/mantenimiento/vendor/composer", facts=["type"]
+            "/vendor/composer", facts=["type"]
         )
 
 
