@@ -2,6 +2,8 @@
 
 > **Seguimiento del 18/12/2026.** La [implementación parcial de P0](../BITACORA_2026-12-18_AGENTE_P0.md) bloquea las llamadas suministradas por el cliente. Las escrituras continúan en `SECURITY_BLOCKED` hasta validar la fase 1. Los hallazgos originales corresponden al SHA indicado debajo.
 
+> **Seguimiento del 26/12/2026.** Primera escritura confirmable `registrar_lectura` (LEC-01) con propuesta persistida en el servidor, vista previa, idempotencia, auditoría e historial, detrás del interruptor `ai.agentWritesEnabled` (**apagado por defecto**). El resto de las escrituras sigue bloqueado y la validación en MariaDB y en staging `fasa_189` continúa pendiente. Ver [bitácora](../BITACORA_2026-12-26_AGENTE_REGISTRAR_LECTURA.md).
+
 > **Fecha de auditoría:** 17 de diciembre de 2026.  
 > **Repositorio:** `oscarvogel/mantenimiento`.  
 > **SHA auditado:** `0244d6da83d3eed5f4235745b8104ff7294edb3f` (`origin/main`, merge PR #666).  
@@ -101,7 +103,7 @@ No se publican porcentajes estimados ni redondeados manualmente: los valores se 
 
 ### 3.1 Capacidades agénticas actuales (12 herramientas + briefing)
 
-Todas las herramientas son de solo lectura, declaradas en `app/Infrastructure/Chatbot/Tools/StaticToolRegistry.php` y despachadas por `ToolExecutor`:
+Las herramientas de lectura están declaradas en `app/Infrastructure/Chatbot/Tools/StaticToolRegistry.php` y despachadas por `ToolExecutor`. La primera escritura confirmable, `registrar_lectura`, vive en un registro separado (`AgentWriteCapabilities`) y solo se ofrece con `ai.agentWritesEnabled` encendido y permiso `lecturas.cargar`:
 
 | # | Tool | Permiso | Qué cubre | Pruebas |
 |---:|---|---|---|---|
@@ -257,7 +259,7 @@ Todas las herramientas son de solo lectura, declaradas en `app/Infrastructure/Ch
 
 | ID | Pantalla / acción | Endpoint / tool | Controlador → caso de uso | Permiso | Scope | Params obligatorios | Tipo | Riesgo | Conf. | Cobertura | Reutilización · refactor | Pruebas (E/F) |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| LEC-01 | Registrar lectura individual desde ficha | `POST /mantenimiento/equipos/{id}/lecturas` | `MaintenanceCircuit::registerReading` → `RegisterReadingHandler` | `lecturas.cargar` | E+S | equipo, fecha, km u horas | W | B | Sí | REUSABLE_USE_CASE | Caso de uso existente; tool de escritura tras P0 | E: Measurement/HTTP suite · F: paridad agéntica |
+| LEC-01 | Registrar lectura individual desde ficha o agente | `POST /mantenimiento/equipos/{id}/lecturas`; tool `registrar_lectura` (interruptor `ai.agentWritesEnabled`, apagado por defecto) | `MaintenanceCircuit::registerReading` → `RegisterReadingHandler`; agente `RegisterReadingCapability` → `RegisterReadingAndReevaluate` | `lecturas.cargar` | E+S | equipo, fecha, km u horas | W | B | Sí | AGENT_READY | Primera escritura confirmable con propuesta persistida, vista previa, idempotencia, auditoría e historial; validación MariaDB/staging pendiente | E: `RegisterReadingCapabilityTest`, `RegisterReadingConfirmationTest`, `ProcessMessageAgentWritesTest`, `ChatbotRegisterReadingHttpTest` · F: paridad cubierta; validación MariaDB/staging |
 | LEC-02 | Consultar última lectura | tool `consultar_ultima_lectura` | `ConsultLatestReadingTool` → read model/DB | `lecturas.ver` | E+S | equipment_id | R | B | No | AGENT_READY | Tool existente; resolver equipo antes | E: `ProcessMessageHandlerTest`, `ProcessMessageHistoryAndGuardTest` · F: contrato de salida |
 | LEC-03 | Ver historial de lecturas del equipo | `GET /mantenimiento/equipos/{id}` (sección) | `EquipmentManagement::show` → `ListReadingHistoryHandler` | `lecturas.ver` | E+S | id, paginación | R | B | No | REQUIRES_ADAPTER | Caso de uso existente; tool de historial | E: Measurement suite · F: paridad/tool |
 | LEC-04 | Corregir lectura con motivo | `POST /mantenimiento/equipos/{id}/lecturas/{lid}/corregir` | `EquipmentManagement::correctReading` → `CorrectReadingHandler` | `lecturas.corregir` | E+S | id, lid, valores, motivo | W | A | Sí+motivo | REUSABLE_USE_CASE | Caso de uso existente; vista previa/lectura; confirmación reforzada | E: Measurement suite, `EquipmentManagementTest` · F: paridad/tool |
@@ -537,6 +539,8 @@ Todas las herramientas son de solo lectura, declaradas en `app/Infrastructure/Ch
 ## 5. Auditoría de seguridad transaccional P0 — confirmación de herramientas
 
 Esta sección documenta riesgos comprobados en el código auditado (`0244d6da`). **No se implementaron correcciones en esta tarea documental.** Cualquier implementación de herramientas de escritura queda bloqueada hasta cerrar estos controles (Fase 1).
+
+**Estado P0 al 26/12/2026:** la primera escritura confirmable (`registrar_lectura`, LEC-01) ya usa propuesta persistida en el servidor, argumentos canónicos, vínculo actor/empresa/sucursal/conversación, vencimiento, idempotencia, revalidación previa, auditoría transaccional con rollback y rechazo de argumentos/nombres enviados por el cliente. Se probó con SQLite en memoria y HTTP simulado. La validación en MariaDB, concurrencia InnoDB y staging `fasa_189` sigue pendiente; el interruptor `ai.agentWritesEnabled` permanece **apagado por defecto** y las demás escrituras continúan en `SECURITY_BLOCKED`.
 
 ### 5.1 Evidencia verificada
 
