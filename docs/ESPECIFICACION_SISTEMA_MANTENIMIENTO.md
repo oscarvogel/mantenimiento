@@ -1068,6 +1068,16 @@ Filtros:
   muestra—, emisor fiscal (CUIT, razón social, domicilio, condición de IVA, ingresos brutos e
   inicio de actividades) y carga idempotente de las alícuotas estándar de ARCA. Pensada para
   entornos sin CLI (Ferozo): reemplaza al comando de conexión y al seeder.
+- Prueba de conexión desde la configuración (`facturacion.configurar`, solo lectura):
+  `GET /mantenimiento/facturacion/configuracion/probar` comprueba la configuración guardada
+  —conexión activa y clave legible, Portal Vogel con una referencia inexistente y los parámetros
+  de exportación, clave de API, empresa/servicio/ambiente, certificado y CUIT devuelto, datos
+  obligatorios del emisor y alícuotas activas con código de ARCA— y devuelve un checklist tipado
+  con estados `ok`, `error`, `aviso` y `sin_comprobar`. Informa el ambiente (Homologación
+  (pruebas) o Producción (facturas reales)) y nunca emite, reserva ni guarda nada; la API key
+  nunca aparece en la respuesta. Cada llamada remota usa como máximo el menor entre el timeout
+  configurado y 15 segundos, con hasta dos llamadas. Un resultado con errores es HTTP 200; sin
+  permiso es 403 y una falla inesperada, 500 con mensaje genérico y registro sin secretos.
 - Datos fiscales del cliente receptor editables desde Viajes → Maestros: tipo de documento
   (CUIT/DNI/otro) y condición de IVA de ARCA, validados con la misma regla de documento de la
   emisión. Un cliente sin tipo o sin condición queda «incompleto para facturar» y no puede ser
